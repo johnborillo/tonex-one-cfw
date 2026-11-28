@@ -247,3 +247,43 @@ LPI2C3 AD_B1_07/06, LPI2C4 AD_B0_12/13. Earlier scan read these "clean/empty" =>
 held in RESET (PDN low; our fw doesn't drive it). Remaining unknowns: which of the 5 buses, and
 the PDN GPIO. Next: re-scan with explicit LPI2C clock-root setup (don't rely on board_init), and
 attempt to wake PDN; or trace SDA/SCL/PDN from a sharp AK4619 macro.
+
+---
+
+# Test-pad survey from high-res photos (2026-11-28)
+
+Source: 8 Fuji X-T3 photos (6240x4160) in `incoming/PCB Photos/` (git-ignored). Annotated
+crops in `docs/board/`.
+
+**SWD/JTAG: no dedicated debug port.** No labeled SWDIO/SWCLK pads, no 2x5/2x3 header, no
+Tag-Connect footprint anywhere on PCB A or B. (The 2x8 through-holes on PCB A's top side are
+the back of the through-hole USB-C receptacle, not a header.) There ARE ~8 unlabeled round
+test pads on PCB A's bottom side near the RT1061/SDRAM/USB-C (`docs/board/A_bottom_unlabeled_pads.jpg`)
+— factory test points, likely mostly power rails / boot or reset lines. SWD on RT106x defaults to
+GPIO_AD_B0_06 (SWDIO) / AD_B0_07 (SWCLK); whether either is broken out to one of these pads is
+unknown and can be checked with the logic analyzer + a pin-toggle firmware. Also still to check:
+the JTAG_SMODE / SJC_DISABLE fuse bits in CFG5 (0x401F4460, already read by `tools/sdp_read.py`
+but not decoded). => SWD is "maybe, unproven", not a plan to bet on.
+
+**Logic analyzer: YES, the board is made for it.** PCB A's codec side has labeled, bare gold
+~1 mm round test pads for every signal we need (`docs/board/A_top_audio_pads.jpg`,
+`A_top_i2c_pads.jpg`):
+- `SCL`, `SDA` — side by side next to "QR CODE AREA".
+- `BCLK`, `SYNC`, `TX` (silk box beside the encoder), `RX`, `MCLK` (next to the AK4619).
+  Six pads around the encoder/codec for five labels; exact pad<->label pairing to be confirmed
+  by the pin-ID firmware (one pad may be an extra/unlabeled line, possibly PDN).
+That is 7 signals + GND = an 8-channel LA exactly.
+
+Practical notes:
+- Pads are flat: grabber hooks won't grip them. Solder short 30 AWG wires (pads are large and
+  easy) or use spring/needle probes. GND: USB-C shell or a mounting-hole ring.
+- Codec side of PCB A faces outward when A and B are mated, so the pedal can run assembled
+  (keeps PCB B's power/analog path intact) with wires routed out.
+- A 24 MHz FX2-class LA: I2C and SYNC trivially; BCLK (~2.8–3.1 MHz) fine at 24 MS/s with few
+  channels enabled; MCLK (~11–12 MHz) is at/above Nyquist — expect "it's toggling", infer its
+  rate from BCLK/SYNC ratio instead.
+
+Plan with LA: (1) capture stock boot on SCL/SDA → AK4619 address + full register init; (2)
+capture BCLK/SYNC/TX/RX → sample rate, TDM/I2S format; (3) run a pin-ID firmware that makes
+every safe GPIO emit its own pad name as slow open-drain UART → probe each pad, decode, done:
+that maps I2C bus, SAI pins and (if exposed) SWD pads in one pass.
