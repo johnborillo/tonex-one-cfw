@@ -71,3 +71,19 @@ A SYSRESETREQ (SCB->AIRCR) resets the chip -> ROM boots stock from flash -> devi
 as 1963:00d1 on its own. So place a reset after init step N: device->stock means step N was
 reached; device stays hung means it hangs in step N. Bisect board_init -> clocks -> tud_init
 -> enumeration. First suspects: 24 MHz xtal assumption, OCRAM runtime access, USB1 vs USB2.
+
+## MILESTONE 1 REACHED: custom firmware runs + USB enumerates
+Bisected board_init with the reset-beacon: clock config (BEACON 13) PASSES; the hang was
+**BOARD_ConfigMPU()** (EVK MPU map faults our DTCM-resident code). Fix: build with
+`-DPROBE_SKIP_MPU` (we run D-cache off, so no MPU needed). Result:
+
+  make BOARD=mimxrt1060_evk LD_FILE=../tonex_dtcm.ld CFLAGS_CLI=-DPROBE_SKIP_MPU
+  python3 tools/ramload.py <elf>
+  -> enumerates as cafe:4007 (CDC + MSC), MSC disk visible on host.
+
+Confirms: boot from RAM, EVK 24 MHz clock config works on this board, USB1/OTG1 is the
+wired port, OCRAM USB DMA buffers coherent with D-cache off. Flash untouched; power cycle
+(or an in-fw SYSRESETREQ) returns to stock.
+
+Working recipe = D-cache OFF + skip MPU + DTCM/OCRAM split linker + SDP RAM-load.
+Next: milestone 2 — LPI2C scan for the AK4619 (print results over the CDC port).

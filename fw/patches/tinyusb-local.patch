@@ -1,8 +1,41 @@
+diff --git a/examples/device/cdc_msc/src/main.c b/examples/device/cdc_msc/src/main.c
+index b00a0e3..c426f4a 100644
+--- a/examples/device/cdc_msc/src/main.c
++++ b/examples/device/cdc_msc/src/main.c
+@@ -48,14 +48,28 @@ void led_blinking_task(void);
+ void cdc_task(void);
+ 
+ /*------------- MAIN -------------*/
++// ToneX RAM-probe debug beacon: SYSRESETREQ (full chip reset -> ROM boots stock
++// firmware -> device returns as 1963:00d1). Reaching a beacon => that stage completed.
++#ifdef BEACON
++#define _AIRCR (*(volatile uint32_t *)0xE000ED0C)
++#define BEACON_HIT(n) do { if ((n) == BEACON) { __asm volatile("dsb"); \
++  _AIRCR = (0x5FAUL << 16) | (1UL << 2); __asm volatile("dsb"); for (;;) {} } } while (0)
++#else
++#define BEACON_HIT(n)
++#endif
++
+ int main(void) {
++  BEACON_HIT(0);
+   board_init();
++  BEACON_HIT(1);
+ 
+   // init device stack on configured roothub port
+   tusb_rhport_init_t dev_init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO};
+   tusb_init(BOARD_TUD_RHPORT, &dev_init);
++  BEACON_HIT(2);
+ 
+   board_init_after_tusb();
++  BEACON_HIT(3);
+ 
+   while (1) {
+     tud_task(); // tinyusb device task
 diff --git a/hw/bsp/imxrt/family.c b/hw/bsp/imxrt/family.c
-index 4bd7993..862e57b 100644
+index 4bd7993..9c2301a 100644
 --- a/hw/bsp/imxrt/family.c
 +++ b/hw/bsp/imxrt/family.c
-@@ -177,9 +177,7 @@ static void trace_etm_init(void) {
+@@ -177,17 +177,33 @@ static void trace_etm_init(void) {
  void board_init(void) {
  // make sure the dcache is on.
  #if defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
@@ -12,4 +45,30 @@ index 4bd7993..862e57b 100644
 +  SCB_DisableDCache(); // ToneX RAM probe: run with D-cache OFF so OCRAM USB DMA buffers stay coherent
  #endif
  
++// ToneX RAM-probe: beacon (SYSRESETREQ) + granular skip of init steps for bisection
++#ifdef BEACON
++#define _AIRCR2 (*(volatile uint32_t *)0xE000ED0C)
++#define BK(n) do { if ((n) == BEACON) { __asm volatile("dsb"); _AIRCR2 = (0x5FAUL<<16)|(1UL<<2); __asm volatile("dsb"); for(;;){} } } while (0)
++#else
++#define BK(n)
++#endif
++  BK(11);
    BOARD_InitBootPins();
++  BK(12);
++#ifndef PROBE_SKIP_CLOCK
+   BOARD_BootClockRUN();
++#endif
+   SystemCoreClockUpdate();
++  BK(13);
+ 
++#ifndef PROBE_SKIP_MPU
+   BOARD_ConfigMPU(); // defined in board.h
++#endif
++  BK(14);
++#ifndef PROBE_SKIP_ETM
+   trace_etm_init();
++#endif
++  BK(15);
+ 
+ #if CFG_TUSB_OS == OPT_OS_NONE
+   // 1ms tick timer
