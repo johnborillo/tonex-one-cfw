@@ -1,8 +1,8 @@
 diff --git a/examples/device/cdc_msc/src/main.c b/examples/device/cdc_msc/src/main.c
-index b00a0e3..92bf12a 100644
+index b00a0e3..664eb8d 100644
 --- a/examples/device/cdc_msc/src/main.c
 +++ b/examples/device/cdc_msc/src/main.c
-@@ -48,20 +48,105 @@ void led_blinking_task(void);
+@@ -48,20 +48,109 @@ void led_blinking_task(void);
  void cdc_task(void);
  
  /*------------- MAIN -------------*/
@@ -77,21 +77,25 @@ index b00a0e3..92bf12a 100644
 -  while (1) {
 -    tud_task(); // tinyusb device task
 -    led_blinking_task();
-+  // enable LPI2C1..4 clock gates (Lpi2c1-3 = CCGR2 CG3/4/5, Lpi2c4 = CCGR6 CG12)
-+  CCM->CCGR2 |= (3u << 6) | (3u << 8) | (3u << 10);
-+  CCM->CCGR6 |= (3u << 24);
++  // enable LPI2C1-4 clock gates
++  CCM->CCGR2 |= (3u << 6) | (3u << 8) | (3u << 10);  // LPI2C1-3
++  CCM->CCGR6 |= (3u << 24);                          // LPI2C4
 +
 +  g_rlen = 0;
-+  rp("\r\n=== ToneX One LPI2C scan (AK4619 expected @0x10/0x11) ===\r\n");
++  // explicit LPI2C clock root so the peripheral definitely clocks (CSCDR2 @ 0x400FC038):
++  // LPI2C_CLK_SEL bit18 (1=OSC 24 MHz), LPI2C_CLK_PODF bits24:19 (divider). OSC24M, PODF=0.
++  {
++    volatile uint32_t *CSCDR2 = (volatile uint32_t *)0x400FC038u;
++    *CSCDR2 = (*CSCDR2 & ~((0x3Fu << 19) | (1u << 18))) | (1u << 18);
++  }
++  rp("\r\n=== ToneX One LPI2C scan v2 (clk=OSC24M; AK4619 @0x10/0x11) ===\r\n");
++  // codec I2C is on AD_B0/AD_B1/B0 (EMC=SDRAM, SD_B1=flash ruled out by board photos)
 +  SCAN("LPI2C1 AD_B1_00/01", LPI2C1, IOMUXC_GPIO_AD_B1_00_LPI2C1_SCL, IOMUXC_GPIO_AD_B1_01_LPI2C1_SDA);
 +  SCAN("LPI2C1 AD_B0_00/01", LPI2C1, IOMUXC_GPIO_AD_B0_00_LPI2C1_SCLS, IOMUXC_GPIO_AD_B0_01_LPI2C1_SDAS);
-+  SCAN("LPI2C1 SD_B1_04/05", LPI2C1, IOMUXC_GPIO_SD_B1_04_LPI2C1_SCL, IOMUXC_GPIO_SD_B1_05_LPI2C1_SDA);
 +  SCAN("LPI2C2 B0_04/05",    LPI2C2, IOMUXC_GPIO_B0_04_LPI2C2_SCL,    IOMUXC_GPIO_B0_05_LPI2C2_SDA);
-+  SCAN("LPI2C2 SD_B1_11/10", LPI2C2, IOMUXC_GPIO_SD_B1_11_LPI2C2_SCL, IOMUXC_GPIO_SD_B1_10_LPI2C2_SDA);
 +  SCAN("LPI2C3 AD_B1_07/06", LPI2C3, IOMUXC_GPIO_AD_B1_07_LPI2C3_SCL, IOMUXC_GPIO_AD_B1_06_LPI2C3_SDA);
-+  SCAN("LPI2C3 SD_B0_00/01", LPI2C3, IOMUXC_GPIO_SD_B0_00_LPI2C3_SCL, IOMUXC_GPIO_SD_B0_01_LPI2C3_SDA);
 +  SCAN("LPI2C4 AD_B0_12/13", LPI2C4, IOMUXC_GPIO_AD_B0_12_LPI2C4_SCL, IOMUXC_GPIO_AD_B0_13_LPI2C4_SDA);
-+  rp("=== scan done; resets to stock in ~30s ===\r\n");
++  rp("=== done ===\r\n");
  
 -    cdc_task();
 +  uint32_t ticks = 0;
@@ -106,7 +110,7 @@ index b00a0e3..92bf12a 100644
 +      }
 +    }
 +    for (volatile int d = 0; d < 4000000; d++) {}  // ~0.5s-ish
-+    if (++ticks > 60) {  // auto-return to stock so next load needs no power cycle
++    if (++ticks > 2000) {  // long window (~minutes) then auto-return to stock
 +      __asm volatile("dsb");
 +      *(volatile uint32_t *)0xE000ED0C = (0x5FAUL << 16) | (1UL << 2);
 +      __asm volatile("dsb");
