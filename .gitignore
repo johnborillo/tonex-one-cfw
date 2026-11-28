@@ -1,0 +1,29 @@
+# === Proprietary IK Multimedia firmware & desktop app — DO NOT COMMIT ===
+# Copy of the TONEX app + extracted firmware images. Obtain from your own TONEX
+# install (see README). Never redistribute.
+incoming/
+
+# === Device flash backup (contains IK's encrypted firmware + per-unit keyblob) ===
+# Keep locally; it's your pedal's restore image. Not for git.
+backups/
+
+# === Derived capture artifacts (binary, large, derived from proprietary data) ===
+analysis/fwupdate/
+
+# === Large third-party source — re-fetch, don't vendor (see fw/BUILD.md) ===
+# git clone --depth 1 https://github.com/hathach/tinyusb && tools/get_deps.py imxrt
+# then apply fw/patches/tinyusb-local.patch
+fw/tinyusb/
+
+# === Python venv & build artifacts ===
+.venv/
+**/_build/
+__pycache__/
+*.pyc
+
+# === Binaries (regenerable; keep text/docs/scripts instead) ===
+*.bin
+*.elf
+*.hex
+*.o
+*.pcapng

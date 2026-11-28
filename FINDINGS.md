@@ -1,0 +1,209 @@
+# ToneX One — reverse-engineering findings
+
+Date: 2026-11-27. Based on: the device on the server, the TONEX app files in
+`incoming/tonex-app/`, and a USB capture of a live firmware update
+(`incoming/captures/tonex-one-fwupdate.pcapng`).
+
+## TL;DR
+- **Processor: NXP i.MX RT106x** (ARM Cortex-M7, ~600 MHz), running execute-in-place
+  from an external QSPI NOR flash chip. Confirmed three ways (below).
+- **The application firmware is encrypted** (AES, ~8.0 bits/byte entropy) and the pedal
+  uses the **NXP secure-boot ROM** path for updates. This is the single biggest obstacle
+  to custom firmware, and it's a harder wall than the Line 6 units had.
+- **Everything at the preset/parameter level is fully open** and safe to work with now.
+- Running something like NAM is *computationally* plausible on this chip, but getting
+  our own code to boot is the hard part and may not be possible without a hardware
+  attack or a key leak.
+
+## How we know the chip
+1. **Flashloaders shipped in the app:** `imxrt106x-flashloader.bin` (117 KB) and
+   `imxrt1011-flashloader.bin`. These are NXP's standard RAM flashloaders for the
+   i.MX RT106x and RT1011 families.
+2. **The update capture shows the chip's ROM in download mode:** during the update the
+   pedal disappears and re-enumerates as USB **`15A2:0073`** — the NXP/Freescale i.MX
+   Serial Download Protocol (SDP) HID device.
+3. **The host then uploads the flashloader to it:** the `imxrt106x-flashloader.bin` bytes
+   appear verbatim in that SDP transfer. So the One specifically uses the **RT106x**
+   flashloader. (Exact part is probably RT1062; I can't pin the suffix without reading
+   the chip markings or fuses.)
+
+## The firmware files (what each one is)
+In `incoming/tonex-app/Firmware/`. IK ships images for several products; `ik202` is the
+ToneX One.
+
+| File | Meaning |
+|---|---|
+| `ik202-fw-application_encrypted.bin` (831 KB) | **ToneX One app, on-device image.** Plaintext NXP boot header (`FCFB` FlexSPI config at 0x000, IVT at 0x1000), then the code body from ~0x10000 is AES-encrypted. |
+| `ik202-fw-application_encrypted_update.bin` (766 KB) | **ToneX One app, update-transport blob.** Fully encrypted end-to-end, with an embedded SHA-1 (`be0b…9fae`) for integrity. |
+| `ik129-…`, `ik199-…`, `ik222-…` | Other IK products (e.g. ToneX Pedal) — same scheme, different sizes. |
+| `imxrt106x-flashloader.bin`, `imxrt1011-flashloader.bin` | NXP RAM flashloaders used to reach the QSPI flash. Not IK code. |
+| `normal_tag.bin` = `60 0D C0 DE`, `bridge_tag.bin` = `BA DC 0D E5` | Magic "mode tags". The app writes the **bridge** tag to a persistent register, then resets, which makes the ROM come up in SDP (download) mode without you holding a button. The **normal** tag means boot the app. |
+| `ik202_401c0000.bin` etc. (4 bytes each) | Register address/value pairs the updater pokes (reset/GPIO/pin config) around the flash sequence. |
+| `OSUpdate/` (OSTree deltas) | For a **different, Linux-based** IK product — not the One. The One is bare-metal MCU firmware, no filesystem. |
+
+## The update mechanism (from your capture)
+1. Pedal is normal: USB `1963:00D1`, our HDLC control protocol on the CDC serial port
+   (the same hello/state exchange the server probe uses — 65 valid frames seen).
+2. App writes the **bridge tag** and resets the pedal.
+3. Pedal re-enumerates as **`15A2:0073`** (NXP SDP ROM).
+4. Host uploads `imxrt106x-flashloader.bin` into the chip's RAM and runs it.
+5. Flashloader programs the encrypted app image into the external QSPI flash.
+6. Pedal resets back to `1963:00D1` and the app verifies/returns to normal.
+
+This is textbook NXP MCUBoot/MfgTool. It means the delivery path is well documented by
+NXP — but it also means secure boot is in the picture.
+
+## Why custom firmware is hard here
+- **The code is encrypted at rest.** The app body is AES-encrypted for execute-in-place
+  (i.MX RT BEE/OTFAD). The decryption key lives in the chip's one-time fuses, not in any
+  file. We cannot decrypt `ik202-fw-application_encrypted.bin` from the files alone.
+- **Secure boot (HAB) is almost certainly enforced.** The image carries an NXP IVT/boot
+  header; if the manufacturing fuses are blown (the normal case for a shipped product),
+  the ROM will only run images signed by IK's key. Our own unsigned image would be
+  rejected at boot.
+- **Contrast with Line 6:** the HX Stomp / POD Go NAM hacks worked because those images
+  could be patched and re-flashed without defeating signing/encryption. The ToneX One
+  raises that bar considerably.
+
+None of this is *proven* unbeatable yet — but it's the honest state: the easy path
+(patch the firmware file and reflash) is blocked by encryption + signing.
+
+## What is fully open and safe right now
+No decryption needed, no risk to the pedal:
+- Read and set presets, slots, parameters, master volume, tempo over the serial port.
+- Read full device state; save/restore it.
+- Use it as a 44.1 kHz stereo audio interface.
+- Build a controller/editor (MIDI, footswitch, web UI) — this is exactly what the
+  open-source `Builty/TonexOneController` and `vit3k/tonex_controller` projects do.
+
+## Realistic paths toward custom code / NAM, ranked
+1. **Controller/editor route (works today, zero risk).** Everything the pedal exposes
+   over USB. Doesn't add NAM, but it's real and useful.
+2. **Read the chip's fuses / config to learn whether secure boot is actually enforced.**
+   If HAB is *not* locked (sometimes true on cost-reduced products), unsigned images may
+   boot — which would change everything. Requires putting the pedal in SDP mode (we know
+   how) and reading fuses with NXP tooling. Low risk if read-only; medium if we write.
+3. **Hardware attacks** (dump the QSPI flash chip directly, probe for keys, voltage/
+   glitch the ROM). This is the serious RE route. High effort, needs opening the case and
+   bench gear; risk to the device.
+4. **Decrypt the update blob.** The TONEX desktop app (`TXMMEngine2`, the NXP MfgTool
+   layer) must hold or derive the transport key. Static RE of the app could reveal how
+   `*_encrypted_update.bin` is wrapped — but XIP keys are still fuse-bound, so this may
+   only get us the transport layer, not executable plaintext.
+
+## Suggested next step
+Decide how far you want to go:
+- **Stay safe & useful:** build the controller/editor on open protocol. I can start now.
+- **Investigate the wall:** put the pedal in SDP mode and *read* (not write) its fuse/
+  security config to find out if secure boot is truly enforced. This is the pivotal
+  unknown; the answer decides whether custom firmware is feasible at all.
+- **Go deep:** static RE of the TONEX app's firmware-update engine with REA to map the
+  encryption/signing, as groundwork for the above.
+
+---
+
+# CONFIRMED (live fuse read, 2026-11-27)
+
+Put the pedal into NXP ROM mode (`1fc9:0135`) with the app's own reversible command
+and read the OCOTP fuse shadow registers (read-only, via SDP READ_REGISTER). Then a
+power cycle restored normal boot; the pedal verified healthy afterward.
+
+- **SRK_HASH fuses (all 8 words) = 0x00000000** → no Super Root Key burned. HAB has no
+  key to verify against, so secure boot **cannot** be enforced.
+- **SEC_CONFIG bit = 0** → chip is HAB **open**.
+- SDP status word `0x56787856` therefore = HAB open (resolves the capture ambiguity).
+- Chip UNIQUE_ID = `<per-unit ID, not published>`; ROM reports "SE Blank RT Family".
+
+**Verdict: secure boot is OFF. The ToneX One will boot unsigned firmware.** The only
+protection is BEE flash *encryption* (confidentiality of IK's code), which does not stop
+us running our own plaintext code.
+
+## Chip & memory
+- **NXP i.MX RT1062** (RT1060 family): Arm Cortex-M7 up to 600 MHz, single-precision FPU.
+- ~1 MB on-chip SRAM + external SDRAM (configured by the plaintext DCD in IK's image) +
+  external QSPI NOR flash (plaintext FlexSPI config block in IK's image — reusable).
+
+## NAM feasibility (first-order)
+- **NAM A2 Lite (WaveNet, ~3 ch): very likely real-time-feasible.** Same tier the Line 6
+  HX Stomp runs on its SHARC. Weights are tens of KB (fit in SRAM easily). A dedicated
+  600 MHz M7 should handle it at 44.1 kHz with headroom.
+- **NAM A2 Full (~8 ch): plausible but must be benchmarked.** ~3x heavier than Lite. The
+  encouraging sign is that IK's own neural models already run in real time on this exact
+  chip — so meaningful neural headroom exists — but a 600 MHz scalar-float M7 has lower
+  sustained MAC throughput than a SHARC, so this needs measuring, not promising.
+- Note: the One runs audio at 44.1 kHz; NAM models assume 48 kHz → needs resampling or
+  running NAM at 44.1 kHz (minor).
+
+## Roadmap toward custom firmware
+1. **Back up stock flash first (insurance).** Load the NXP flashloader (same as the app)
+   and `blhost read-memory` the entire QSPI flash to a file, so stock can always be
+   restored. Do this before writing anything.
+2. **Identify the audio codec (ADC/DAC).** We cannot read it from IK's encrypted code.
+   Either (a) board photos (open the case), or (b) flash a tiny custom firmware that
+   scans the I2C bus and reports the codec ID over USB.
+3. **Minimal boot test.** Reuse IK's plaintext FlexSPI+DCD config; flash a "hello over
+   USB" image via the SDP→flashloader path; confirm boot and recovery.
+4. **Bring up audio I/O** (SAI/I2S + codec driver), then **port NAM**, benchmark A2 Lite,
+   then A2 Full.
+
+Scope note: the cryptographic wall is gone, but this is now a substantial embedded
+bring-up project (codec, audio path, DSP, I/O), not a quick patch.
+
+---
+
+# STOCK FLASH BACKED UP (2026-11-27)
+
+Dumped the entire 16 MB QSPI NOR via the SDP -> flashloader -> blhost path, read-only.
+
+- File: `backups/tonex-one_flash_stock.bin` (16,777,216 bytes), SHA-256 in
+  `backups/tonex-one_flash_stock.sha256`.
+- Flash: **16 MB QSPI NOR, quad (0xEB) read @133 MHz**. configure-memory only works
+  with IK's exact FCFB (generic option words crash it — wrong dummy cycles). The FCFB is
+  the plaintext first 512 bytes of `ik202-fw-application_encrypted.bin`.
+- Layout: 0x000000 FlexSPI config + IVT (plaintext); ~0x000-0x070000 BEE-encrypted app
+  (~448 KB); the rest is preset / amp-model data up to ~0x0FC0000.
+- The on-device image differs from the bundled file (newer firmware + device-specific
+  BEE keyblob at 0x400), so this backup is this unit's real state.
+- **Restore path (insurance):** `tools/restore_flash.sh backups/tonex-one_flash_stock.bin
+  --yes-write-flash` — enters SDP, loads the flashloader, configures from the FCFB, then
+  erase + write + reset. The NXP ROM answers even on a bricked unit, so recovery is robust.
+
+Mode-switch recap (all reversible, confirmed working):
+- Normal `1963:00d1` --(serial reboot cmd)--> ROM `1fc9:0135` --(load flashloader)-->
+  `15a2:0073` --(blhost reset)--> back to normal. No power cycle needed.
+
+---
+
+# AUDIO CODEC IDENTIFIED: AKM AK4619 (2026-11-27)
+
+From a teardown video (youtube 9-KTkGI2w54). Full part almost certainly **AK4619VN**.
+This was the last research unknown; the rest is now engineering.
+
+## AK4619VN facts (from AKM datasheet)
+- 4-ch ADC + 4-ch DAC, up to 192 kHz, 32-bit. (Pedal uses 44.1 kHz.)
+- **Control bus: I2C (<=400 kHz) or SPI.** One CAD pin sets the address LSB; fixed field
+  0b0010000 -> 7-bit I2C address **0x10 (CAD=0) or 0x11 (CAD=1)**.
+- **Audio interface: I2S / TDM, slave only.** So the RT1062 SAI is master and generates
+  MCLK, BICK (bit clk), LRCK (frame clk); the codec follows.
+- Needs MCLK+BICK+LRCK synchronous; eval examples use 24.576 MHz MCLK (48k family). At
+  44.1 kHz the pedal's MCLK is a 44.1k multiple (e.g. 256fs = 11.2896 MHz / 512fs).
+- PDN pin resets/powers it; registers init on PDN L->H. Register map 0x00..0x14
+  (0x00 power mgmt, 0x01 audio format); 0x15..0x7F writes prohibited.
+
+## Full signal path (now fully known)
+guitar in -> AK4619 ADC -> I2S/TDM -> RT1062 SAI RX -> NAM inference (Cortex-M7)
+         -> RT1062 SAI TX -> I2S -> AK4619 DAC -> output.
+Codec control: RT1062 LPI2C -> AK4619 @0x10. Clocks: RT1062 SAI -> codec.
+
+## What remains = pure engineering (no more unknown blockers)
+1. Firmware bring-up: load to DTCM over SDP + enable OCRAM in startup (fixes milestone-1).
+2. Confirm board clock/crystal (24 MHz) so USB + audio PLLs lock.
+3. Discover exact pin routing: which LPI2C + pins to the AK4619 (scan for 0x10), which SAI
+   + pins for MCLK/BICK/LRCK/SDATA, and the PDN / footswitch / LED / relay GPIOs.
+   (IK's plaintext DCD may reveal some IOMUXC setup — worth checking.)
+4. Write AK4619 I2C init + SAI I2S driver; pass audio through.
+5. Port NAM; benchmark A2 Lite then A2 Full against the 44.1 kHz deadline.
+
+## Feasibility: no remaining research blockers
+RT1062 (600 MHz M7), secure boot OFF, 16 MB flash backed up + restorable, codec known and
+I2C/I2S-standard. Custom NAM firmware is now a well-scoped embedded project.

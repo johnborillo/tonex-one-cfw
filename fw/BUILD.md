@@ -1,0 +1,58 @@
+# ToneX One custom firmware — build notes
+
+## Safe method: run from RAM, never touch flash
+The probe does NOT get flashed. Like the NXP flashloader, it is loaded into RAM over
+SDP and jumped to; the stock firmware in flash is untouched, so a power cycle always
+restores the pedal. **Zero brick risk.** We only consider flashing much later, once code
+is proven from RAM — and even then with a built-in "re-enter SDP" escape.
+
+## Environment (installed)
+- arm-none-eabi-gcc 14.2 (Debian gcc-arm-none-eabi), make, cmake, ninja.
+- spsdk in ../.venv (sdphost + blhost).
+- TinyUSB at fw/tinyusb (shallow) + NXP deps fetched via `tools/get_deps.py imxrt`
+  (hw/mcu/nxp/mcuxsdk-core, mcux-devices-rt).
+
+## Builds that work
+- XIP flash image:  `cd fw/tinyusb/examples/device/cdc_msc && make BOARD=mimxrt1060_evk`
+- RAM image:        add `LD_FILE=.../MIMXRT1062xxxxx_ram.ld`
+  Both compile clean for the MIMXRT1062 (Cortex-M7).
+
+## Key chip facts for our image
+- i.MX RT1062. USB OTG controllers are bus masters that CANNOT reach ITCM/DTCM — USB DMA
+  buffers must live in OCRAM (0x20200000+). TinyUSB's NXP port already sections them there.
+- SDP JUMP_ADDRESS needs an IVT (tag 0xD1) at the jump target. The flashloader model:
+  loaded at 0x20000000 with its IVT at 0x20000400, jumped to 0x20000400.
+- Flash boot (later, not now): reuse IK's plaintext FCFB (first 512 B of
+  ik202-fw-application_encrypted.bin); generic FlexSPI options crash on this flash.
+
+## Next steps (milestone 1: boot + USB-CDC from RAM)
+1. Custom single-region linker: vectors+text+data+USB buffers contiguous in OCRAM
+   (0x20200000), so the image is one flat blob loadable with `sdphost write-file`.
+   Leave D-cache off (ROM default) so OCRAM USB DMA stays coherent.
+2. Hand-build an IVT (entry = OCRAM vector base, self = ivt addr, dcd/csf = 0) and append
+   it; `sdphost write-file 0x20200000 fw.bin` then `jump-address <ivt>`.
+3. Expect a USB CDC device to enumerate on the host. Echo test = boot/clock/USB all good.
+4. Then milestone 2: add LPI2C bus scan (brute-force LPI2C1..4 + candidate pads) and
+   report found I2C addresses + codec ID registers over the CDC port. Codec I2C routing is
+   unknown, so the scan sweeps instances/pins.
+
+## Clocks
+ROM leaves the RT1062 in a basic clock state. We reuse the EVK clock_config (24 MHz xtal,
+standard for RT1060 USB) to bring up USB PLL (480 MHz) + peripheral clocks.
+
+## Milestone-1 attempt #1 (result)
+Built a single-region OCRAM image, loaded via SDP, built an IVT, jumped. Outcome:
+- SDP write to **DTCM 0x20000000 = success**, but to **OCRAM 0x20200000 = FAIL (0x89232389)**.
+  The raw boot ROM exposes TCM but not OCRAM; the flashloader enables OCRAM itself.
+- Our code therefore didn't run (no image at 0x20200000); the pedal hard-faulted and the
+  ROM cleanly rebooted stock firmware. **Pedal verified healthy — RAM approach is safe.**
+
+### Fix for attempt #2
+Link code+data+stack to DTCM (0x20000000, SDP-writable); put only USB NonCacheable DMA
+buffers in OCRAM (0x20200000); add FlexRAM/clock enable for OCRAM early in startup (as the
+flashloader does). Then the SDP-loaded DTCM blob runs and USB buffers live in enabled OCRAM.
+
+### Remaining unknowns after that (each a blind flash-test cycle)
+- Whether the EVK 24 MHz clock config matches the ToneX board (for USB PLL).
+- Which LPI2C instance + pins the codec is on (brute-force sweep), and whether the codec is
+  even on I2C (some audio codecs are pin-strapped with no control bus).

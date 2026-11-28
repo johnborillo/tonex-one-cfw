@@ -1,0 +1,23 @@
+# Pruned from incoming/tonex-app on Sat Nov 28 12:47:51 AM UTC 2026 — desktop neural-trainer & content, not pedal firmware
+2.0G	libs
+879M	TONEX 2.pak
+66M	Firmware/OSUpdate/delta_28b939c6a1_f2869e5699.tar.gz
+13M	Firmware/OSUpdate/delta_2c60cfe768_8e6a0af080.tar.gz
+15M	Firmware/OSUpdate/delta_481fdfc193_871ef8588d.tar.gz
+68M	Firmware/OSUpdate/delta_871ef8588d_28b939c6a1.tar.gz
+13M	Firmware/OSUpdate/delta_8e6a0af080_f300674fe1.tar.gz
+29K	Firmware/OSUpdate/delta_afd9dd1818_2c60cfe768.tar.gz
+13M	Firmware/OSUpdate/delta_b86ff620f7_afd9dd1818.tar.gz
+66M	Firmware/OSUpdate/delta_f2869e5699_fcc4053a58.tar.gz
+42M	Firmware/OSUpdate/delta_f300674fe1_481fdfc193.tar.gz
+14M	Firmware/OSUpdate/delta_fcc4053a58_e7b57d4a59.tar.gz
+3.7G	TXMMEngine2/_internal/torch
+12M	TXMMEngine2/_internal/torchvision
+4.4M	TXMMEngine2/_internal/torchaudio
+32M	TXMMEngine2/_internal/scipy
+9.9M	TXMMEngine2/_internal/scipy.libs
+44M	TXMMEngine2/_internal/llvmlite
+10M	TXMMEngine2/_internal/numpy.libs
+8.9M	TXMMEngine2/_internal/pandas
+312K	TXMMEngine2/_internal/numba
+47K	TXMMEngine2/_internal/librosa
