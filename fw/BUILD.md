@@ -56,3 +56,18 @@ flashloader does). Then the SDP-loaded DTCM blob runs and USB buffers live in en
 - Whether the EVK 24 MHz clock config matches the ToneX board (for USB PLL).
 - Which LPI2C instance + pins the codec is on (brute-force sweep), and whether the codec is
   even on I2C (some audio codecs are pin-strapped with no control bus).
+
+## Milestone-2 attempt (result): CUSTOM CODE RUNS
+Split linker (code/data/stack in DTCM 0x20000000, USB DMA buffers in OCRAM 0x20200000
+via NonCacheable NOLOAD) = fw/tonex_dtcm.ld. Verified: _dcd_data @0x20200000, loadable
+blob DTCM-only (~40 KB). Loaded via SDP (write DTCM blob + IVT @0x2001D000), jumped.
+- Both SDP writes succeeded; after jump the **SDP ROM stopped responding** (error-status
+  times out) => control transferred, **our code executes on the RT1062**.
+- But no USB enumerated; code hangs during init (board_init clocks / MPU / USB bring-up).
+  The pedal hangs (stale ROM USB entry lingers) and needs a power cycle to recover.
+
+### Debug plan: software-reset beacon (autonomous, no per-iteration power cycle)
+A SYSRESETREQ (SCB->AIRCR) resets the chip -> ROM boots stock from flash -> device returns
+as 1963:00d1 on its own. So place a reset after init step N: device->stock means step N was
+reached; device stays hung means it hangs in step N. Bisect board_init -> clocks -> tud_init
+-> enumeration. First suspects: 24 MHz xtal assumption, OCRAM runtime access, USB1 vs USB2.
