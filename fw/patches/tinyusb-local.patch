@@ -1,8 +1,8 @@
 diff --git a/examples/device/cdc_msc/src/main.c b/examples/device/cdc_msc/src/main.c
-index b00a0e3..664eb8d 100644
+index b00a0e3..92ba552 100644
 --- a/examples/device/cdc_msc/src/main.c
 +++ b/examples/device/cdc_msc/src/main.c
-@@ -48,20 +48,109 @@ void led_blinking_task(void);
+@@ -48,20 +48,137 @@ void led_blinking_task(void);
  void cdc_task(void);
  
  /*------------- MAIN -------------*/
@@ -52,6 +52,27 @@ index b00a0e3..664eb8d 100644
 +  L->MSR = 0x00007F00u;
 +  return ack;
 +}
++// read one 8-bit register `reg` from 7-bit addr; returns byte 0..255 or -1 on NACK/timeout
++static int lpi2c_rdreg(LPI2C_Type *L, uint8_t addr, uint8_t reg) {
++  L->MCR |= LPI2C_MCR_RRF_MASK | LPI2C_MCR_RTF_MASK;
++  L->MSR = 0x00007F00u;
++  L->MTDR = LPI2C_MTDR_CMD(4) | LPI2C_MTDR_DATA((uint32_t)(addr << 1));        // START + addr(W)
++  L->MTDR = LPI2C_MTDR_CMD(0) | LPI2C_MTDR_DATA(reg);                          // TX reg index
++  L->MTDR = LPI2C_MTDR_CMD(4) | LPI2C_MTDR_DATA((uint32_t)((addr << 1) | 1u)); // repeated START + addr(R)
++  L->MTDR = LPI2C_MTDR_CMD(1) | LPI2C_MTDR_DATA(0);                            // RX 1 byte
++  L->MTDR = LPI2C_MTDR_CMD(2);                                                 // STOP
++  uint32_t to = 0; int val = -1;
++  for (;;) {
++    uint32_t s = L->MSR;
++    if (s & LPI2C_MSR_NDF_MASK) { val = -1; break; }
++    if (s & LPI2C_MSR_RDF_MASK) { val = (int)(L->MRDR & 0xFFu); }
++    if (s & LPI2C_MSR_SDF_MASK) break;
++    if (++to > 400000u) break;
++  }
++  if (val < 0) L->MCR |= LPI2C_MCR_RRF_MASK | LPI2C_MCR_RTF_MASK;
++  L->MSR = 0x00007F00u;
++  return val;
++}
 +#define SCAN(LABEL, L, SCL, SDA) do { \
 +  IOMUXC_SetPinMux(SCL, 1U); IOMUXC_SetPinConfig(SCL, I2C_PADCFG); \
 +  IOMUXC_SetPinMux(SDA, 1U); IOMUXC_SetPinConfig(SDA, I2C_PADCFG); \
@@ -95,6 +116,13 @@ index b00a0e3..664eb8d 100644
 +  SCAN("LPI2C2 B0_04/05",    LPI2C2, IOMUXC_GPIO_B0_04_LPI2C2_SCL,    IOMUXC_GPIO_B0_05_LPI2C2_SDA);
 +  SCAN("LPI2C3 AD_B1_07/06", LPI2C3, IOMUXC_GPIO_AD_B1_07_LPI2C3_SCL, IOMUXC_GPIO_AD_B1_06_LPI2C3_SDA);
 +  SCAN("LPI2C4 AD_B0_12/13", LPI2C4, IOMUXC_GPIO_AD_B0_12_LPI2C4_SCL, IOMUXC_GPIO_AD_B0_13_LPI2C4_SDA);
++  // focused probe of the active bus (LPI2C4 AD_B0_12/13): read AK4619 regs to confirm it's the codec
++  IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B0_12_LPI2C4_SCL, 1U); IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B0_12_LPI2C4_SCL, I2C_PADCFG);
++  IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B0_13_LPI2C4_SDA, 1U); IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B0_13_LPI2C4_SDA, I2C_PADCFG);
++  lpi2c_cfg(LPI2C4);
++  rp("LPI2C4 regread: @0x10 r00=%d r01=%d r02=%d | @0x11 r00=%d\r\n",
++     lpi2c_rdreg(LPI2C4, 0x10, 0x00), lpi2c_rdreg(LPI2C4, 0x10, 0x01),
++     lpi2c_rdreg(LPI2C4, 0x10, 0x02), lpi2c_rdreg(LPI2C4, 0x11, 0x00));
 +  rp("=== done ===\r\n");
  
 -    cdc_task();
