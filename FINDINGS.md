@@ -207,3 +207,21 @@ Codec control: RT1062 LPI2C -> AK4619 @0x10. Clocks: RT1062 SAI -> codec.
 ## Feasibility: no remaining research blockers
 RT1062 (600 MHz M7), secure boot OFF, 16 MB flash backed up + restorable, codec known and
 I2C/I2S-standard. Custom NAM firmware is now a well-scoped embedded project.
+
+---
+
+# REFERENCE: Builty/TonexOneController (control-layer reuse)
+
+An external ESP32-S3 USB-host controller for the ToneX One (Apache-2.0, (C) Greg Smith).
+NOT about the pedal's internals (no i.MX RT / AK4619 / SAI / pins / schematic) — no help
+for codec/audio bring-up. BUT a strong reference for OUR firmware's USB control layer later:
+- `source/main/tonex_params.h/.c`: full 118-parameter model (NG, COMP, EQ, amp/VIR, reverb,
+  modulation, delay + globals: BPM, INPUT_TRIM, CABSIM_BYPASS, TEMPO_SOURCE, TUNING_REFERENCE,
+  BYPASS, MASTER_VOLUME, DIRECT_MONITOR) with names, min/max, type (SWITCH/RANGE/SELECT).
+  Enum order == order the pedal sends them.
+- `source/main/usb_tonex_one.c`: control framing + messages (0x7E HDLC, types 0x0306 state,
+  0x0304 preset summary ~2KB, 0x0303 full ~30KB, 0x02 hello, 0x0309 param-changed). STATE blob
+  offsets (input trim @15, stomp @19, cab bypass @20; from end: BPM@-4, slots A/B/C, bypass).
+  Single-param set: header {b9 03 81 09 03 82 0A 00 80 0B 03} + {B9 04 <idx16> 88 <f32 LE>}.
+- `MidiCommands.md`: MIDI CC -> action map (preset select 0-19, master/global volume, etc.).
+Cross-references our own reverse-engineering (vit3k/tonex_controller is the protocol source).
