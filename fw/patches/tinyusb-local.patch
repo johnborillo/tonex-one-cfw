@@ -1,8 +1,8 @@
 diff --git a/examples/device/cdc_msc/src/main.c b/examples/device/cdc_msc/src/main.c
-index b00a0e3..c426f4a 100644
+index b00a0e3..92bf12a 100644
 --- a/examples/device/cdc_msc/src/main.c
 +++ b/examples/device/cdc_msc/src/main.c
-@@ -48,14 +48,28 @@ void led_blinking_task(void);
+@@ -48,20 +48,105 @@ void led_blinking_task(void);
  void cdc_task(void);
  
  /*------------- MAIN -------------*/
@@ -16,21 +16,105 @@ index b00a0e3..c426f4a 100644
 +#define BEACON_HIT(n)
 +#endif
 +
++// ================= ToneX LPI2C scanner (milestone 2) =================
++#include <stdarg.h>
++#include <stdio.h>
++#include "fsl_iomuxc.h"
++static char g_report[4096];
++static int g_rlen;
++__attribute__((format(printf, 1, 2))) static void rp(const char *fmt, ...) {
++  va_list ap; va_start(ap, fmt);
++  int n = vsnprintf(g_report + g_rlen, sizeof(g_report) - g_rlen, fmt, ap);
++  if (n > 0) g_rlen += n;
++  va_end(ap);
++}
++
++#define I2C_PADCFG 0xF8B0u  // open-drain + 22k pull-up + fast
++static void lpi2c_cfg(LPI2C_Type *L) {
++  L->MCR = LPI2C_MCR_RST_MASK; L->MCR = 0;
++  L->MCFGR1 = LPI2C_MCFGR1_PRESCALE(6);  // /64 -> SCL ~tens of kHz regardless of source
++  L->MCCR0 = LPI2C_MCCR0_CLKLO(20) | LPI2C_MCCR0_CLKHI(10) |
++             LPI2C_MCCR0_SETHOLD(10) | LPI2C_MCCR0_DATAVD(5);
++  L->MFCR = 0;
++  L->MCR = LPI2C_MCR_MEN_MASK;
++}
++// returns true if a slave ACKs at 7-bit address a
++static bool lpi2c_ack(LPI2C_Type *L, uint8_t a) {
++  L->MCR |= LPI2C_MCR_RRF_MASK | LPI2C_MCR_RTF_MASK;  // flush FIFOs
++  L->MSR = 0x00007F00u;                               // clear w1c flags
++  L->MTDR = LPI2C_MTDR_CMD(4) | LPI2C_MTDR_DATA((uint32_t)(a << 1));  // START + addr(W)
++  L->MTDR = LPI2C_MTDR_CMD(2);                         // STOP
++  uint32_t to = 0, s;
++  do { s = L->MSR; }
++  while (!(s & (LPI2C_MSR_NDF_MASK | LPI2C_MSR_SDF_MASK | LPI2C_MSR_ALF_MASK)) && ++to < 400000u);
++  bool ack = (s & LPI2C_MSR_SDF_MASK) && !(s & LPI2C_MSR_NDF_MASK);
++  if (s & LPI2C_MSR_NDF_MASK) L->MCR |= LPI2C_MCR_RRF_MASK | LPI2C_MCR_RTF_MASK;
++  L->MSR = 0x00007F00u;
++  return ack;
++}
++#define SCAN(LABEL, L, SCL, SDA) do { \
++  IOMUXC_SetPinMux(SCL, 1U); IOMUXC_SetPinConfig(SCL, I2C_PADCFG); \
++  IOMUXC_SetPinMux(SDA, 1U); IOMUXC_SetPinConfig(SDA, I2C_PADCFG); \
++  lpi2c_cfg(L); \
++  char ln[128]; int ll = 0; int found = 0; \
++  for (uint8_t a = 0x08; a <= 0x77; a++) if (lpi2c_ack(L, a)) { \
++    ll += snprintf(ln + ll, sizeof(ln) - ll, "0x%02x ", a); found++; } \
++  rp("%-22s %s%s\r\n", LABEL, found ? ln : "(none)", \
++     (found && (lpi2c_ack(L, 0x10) || lpi2c_ack(L, 0x11))) ? " <-- AK4619?" : ""); \
++} while (0)
++
  int main(void) {
+-  board_init();
 +  BEACON_HIT(0);
-   board_init();
-+  BEACON_HIT(1);
++  board_init();  // built with -DPROBE_SKIP_MPU
  
-   // init device stack on configured roothub port
+-  // init device stack on configured roothub port
    tusb_rhport_init_t dev_init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO};
    tusb_init(BOARD_TUD_RHPORT, &dev_init);
-+  BEACON_HIT(2);
- 
+-
    board_init_after_tusb();
-+  BEACON_HIT(3);
  
-   while (1) {
-     tud_task(); // tinyusb device task
+-  while (1) {
+-    tud_task(); // tinyusb device task
+-    led_blinking_task();
++  // enable LPI2C1..4 clock gates (Lpi2c1-3 = CCGR2 CG3/4/5, Lpi2c4 = CCGR6 CG12)
++  CCM->CCGR2 |= (3u << 6) | (3u << 8) | (3u << 10);
++  CCM->CCGR6 |= (3u << 24);
++
++  g_rlen = 0;
++  rp("\r\n=== ToneX One LPI2C scan (AK4619 expected @0x10/0x11) ===\r\n");
++  SCAN("LPI2C1 AD_B1_00/01", LPI2C1, IOMUXC_GPIO_AD_B1_00_LPI2C1_SCL, IOMUXC_GPIO_AD_B1_01_LPI2C1_SDA);
++  SCAN("LPI2C1 AD_B0_00/01", LPI2C1, IOMUXC_GPIO_AD_B0_00_LPI2C1_SCLS, IOMUXC_GPIO_AD_B0_01_LPI2C1_SDAS);
++  SCAN("LPI2C1 SD_B1_04/05", LPI2C1, IOMUXC_GPIO_SD_B1_04_LPI2C1_SCL, IOMUXC_GPIO_SD_B1_05_LPI2C1_SDA);
++  SCAN("LPI2C2 B0_04/05",    LPI2C2, IOMUXC_GPIO_B0_04_LPI2C2_SCL,    IOMUXC_GPIO_B0_05_LPI2C2_SDA);
++  SCAN("LPI2C2 SD_B1_11/10", LPI2C2, IOMUXC_GPIO_SD_B1_11_LPI2C2_SCL, IOMUXC_GPIO_SD_B1_10_LPI2C2_SDA);
++  SCAN("LPI2C3 AD_B1_07/06", LPI2C3, IOMUXC_GPIO_AD_B1_07_LPI2C3_SCL, IOMUXC_GPIO_AD_B1_06_LPI2C3_SDA);
++  SCAN("LPI2C3 SD_B0_00/01", LPI2C3, IOMUXC_GPIO_SD_B0_00_LPI2C3_SCL, IOMUXC_GPIO_SD_B0_01_LPI2C3_SDA);
++  SCAN("LPI2C4 AD_B0_12/13", LPI2C4, IOMUXC_GPIO_AD_B0_12_LPI2C4_SCL, IOMUXC_GPIO_AD_B0_13_LPI2C4_SDA);
++  rp("=== scan done; resets to stock in ~30s ===\r\n");
+ 
+-    cdc_task();
++  uint32_t ticks = 0;
++  while (1) {
++    tud_task();
++    if (tud_cdc_connected()) {
++      for (int i = 0; i < g_rlen;) {
++        uint32_t n = tud_cdc_write(g_report + i, (uint32_t)(g_rlen - i));
++        tud_cdc_write_flush(); tud_task();
++        if (n == 0) break;
++        i += (int)n;
++      }
++    }
++    for (volatile int d = 0; d < 4000000; d++) {}  // ~0.5s-ish
++    if (++ticks > 60) {  // auto-return to stock so next load needs no power cycle
++      __asm volatile("dsb");
++      *(volatile uint32_t *)0xE000ED0C = (0x5FAUL << 16) | (1UL << 2);
++      __asm volatile("dsb");
++      for (;;) {}
++    }
+   }
+ }
+ 
 diff --git a/hw/bsp/imxrt/family.c b/hw/bsp/imxrt/family.c
 index 4bd7993..9c2301a 100644
 --- a/hw/bsp/imxrt/family.c
