@@ -225,3 +225,25 @@ for codec/audio bring-up. BUT a strong reference for OUR firmware's USB control 
   Single-param set: header {b9 03 81 09 03 82 0A 00 80 0B 03} + {B9 04 <idx16> 88 <f32 LE>}.
 - `MidiCommands.md`: MIDI CC -> action map (preset select 0-19, master/global volume, etc.).
 Cross-references our own reverse-engineering (vit3k/tonex_controller is the protocol source).
+
+---
+
+# BOARD PHOTOS (2026-11-28): codec confirmed + signal labels found
+
+User photographed the opened pedal. Key reads:
+- Processor silk: **MIMXRT1061DVL6B** (RT1061, 600 MHz). SDRAM: Winbond **W9812G6KH-6**
+  (128 Mbit) on EMC. Flash: Winbond **25Q128** (16 MB) on FlexSPI (SD_B1). Crystal: **24.000 MHz**
+  (validates our clock config). A 2-row header links the MCU board to the analog/jacks board.
+- Codec: **AKM 4619VN 303A** = AK4619VN, on the OPPOSITE side of the same MCU board, directly
+  over/near the RT1061 (short through-board traces/vias).
+- **IK labeled the inter-chip test points on the silkscreen**: `SDA`, `SCL` (=> codec is I2C
+  controlled, NOT SPI), and `MCLK`, `BCLK`, `SYNC`, `RX`, `TX` (=> standard I2S/SAI:
+  MCLK, bit clock, LRCK/frame = SYNC, RX = ADC->MCU, TX = MCU->DAC). Exactly our assumed path.
+
+## Net effect on the I2C hunt
+Confirmed I2C. EMC=SDRAM and SD_B1=flash are ruled out, so the codec's I2C is on one of ~5
+candidate buses (AD_B0/AD_B1/B0): LPI2C1 AD_B1_00/01, LPI2C1 AD_B0_00/01, LPI2C2 B0_04/05,
+LPI2C3 AD_B1_07/06, LPI2C4 AD_B0_12/13. Earlier scan read these "clean/empty" => codec likely
+held in RESET (PDN low; our fw doesn't drive it). Remaining unknowns: which of the 5 buses, and
+the PDN GPIO. Next: re-scan with explicit LPI2C clock-root setup (don't rely on board_init), and
+attempt to wake PDN; or trace SDA/SCL/PDN from a sharp AK4619 macro.
