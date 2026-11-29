@@ -1,0 +1,2 @@
+EMC_00    mux=????????
+usb.core.USBError: [Errno 19] No such device (it may have been disconnected)

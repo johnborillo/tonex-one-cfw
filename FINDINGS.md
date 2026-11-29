@@ -287,3 +287,46 @@ Plan with LA: (1) capture stock boot on SCL/SDA → AK4619 address + full regist
 capture BCLK/SYNC/TX/RX → sample rate, TDM/I2S format; (3) run a pin-ID firmware that makes
 every safe GPIO emit its own pad name as slow open-drain UART → probe each pad, decode, done:
 that maps I2C bus, SAI pins and (if exposed) SWD pads in one pass.
+
+---
+
+# MILESTONE 2 DONE: AK4619 codec reached over I2C (2026-11-29)
+
+**How it was found.** A logic analyzer + "pin-ID" RAM firmware (every GPIO UART-broadcasts its
+own pad name; probe a test pad, decode, read the pin) mapped the audio pads. Then the decisive
+trick: **the stock firmware's IOMUXC setup survives the jump into the ROM loader** (IK's
+reboot-to-bootloader does not reset IOMUXC; GPIO DR/GDIR do get reset). A RAM image that copies
+all pad mux/config registers *before* board_init (`fw/iomuxdump`) captures IK's real pin map.
+Raw snapshot: `captures/iomux_snapshot.txt`.
+
+**IK's pin map (from the snapshot, cross-checked with the analyzer):**
+| Function | Pad | Mux |
+|---|---|---|
+| Codec I2C SCL / SDA | **SD_B1_11 / SD_B1_10** | LPI2C2 (ALT3, SION) |
+| Codec MCLK (generated) | B0_01 | QTIMER1_TIMER1 — also fed back to... |
+| SAI1 MCLK input | B0_13 | SAI1_MCLK |
+| SAI1 RX_SYNC / RX_BCLK | B0_14 / B0_15 | SAI1 (RX clocks are the master clocks) |
+| SAI1 RX_DATA00 / TX_DATA00 | B1_00 / B1_01 | SAI1 |
+| QSPI flash | **AD_B1_08..15** | FlexSPI A secondary pins (NOT SD_B1!) |
+| SDRAM | EMC_xx | SEMC |
+| Debug UART | AD_B0_12 / AD_B0_13 | LPUART1 TX/RX |
+| JTAG/SWD + SWO | AD_B0_06/07/08/11, AD_B0_10 | JTAG (still enabled), ARM_TRACE_SWO |
+| Knobs/LEDs (likely) | AD_B1_00-03, B0_03-05, B0_09-11, B1_09, B1_11 | QTIMER2/3/4 |
+| GPIO (PDN / buttons?) | AD_B0_03/04/05/09, B1_03, B1_08, SD_B1_04/05 | GPIO |
+
+**Codec answers:** LPI2C2 on SD_B1_11/10, address **0x10**, register file 00-14:
+`37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 18 18 18 04 05 0a` (structured: ADC vols 0x30,
+DAC vols 0x18 — real, still holding IK's config). PDN pin not yet confirmed (answered with
+AD_B0_03 driven high, but likely awake regardless).
+
+**Why it took so long (lessons):**
+- Assumed the flash was on SD_B1 (usual layout) and excluded SD_B1 from scans. Wrong: IK uses
+  FlexSPI's secondary pins on AD_B1. The very first LPI2C scan *did* show acks on LPI2C2
+  SD_B1_11/10 and they were dismissed as flash noise.
+- `lpi2c_ack()` gives a misleading every-other-address ACK pattern on this bus; trust register
+  reads, not ACK scans.
+- The bit-bang scanner's first "found" was a false positive: B0_13 carries MCLK (fed back to
+  SAI1_MCLK), and sampling a clock looks like ACKs. Verify with structured register reads.
+- The SDP ROM refuses/crashes on READ_REGISTER of IOMUXC (fuses were fine).
+- SCL/SDA test pads tore off: stiff 24 AWG solid Cat5 wire levers pads off. Use probe touches
+  or 30 AWG wire-wrap with strain relief.

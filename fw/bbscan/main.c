@@ -62,7 +62,7 @@ void cdc_task(void);
 #include <stdarg.h>
 #include <stdio.h>
 #include "fsl_iomuxc.h"
-static char g_report[4096];
+static char g_report[16384];
 static int g_rlen;
 __attribute__((format(printf, 1, 2))) static void rp(const char *fmt, ...) {
   va_list ap; va_start(ap, fmt);
@@ -95,12 +95,14 @@ static void mclk_start(void) {
 }
 
 typedef struct { GPIO_Type *g; uint8_t bit, idx; uint32_t m, p; } bpin_t;
-static bpin_t P[80]; static int NP;
+static bpin_t P[160]; static int NP; static int NP_CORE;
 static const char *pad_name(int idx, char *b) {
   const char *pf; int n;
-  if (idx < 58) { pf = "AD_B0_"; n = idx - 42; } else if (idx < 74) { pf = "AD_B1_"; n = idx - 58; }
+  if (idx < 42) { pf = "EMC_"; n = idx; }
+  else if (idx < 58) { pf = "AD_B0_"; n = idx - 42; } else if (idx < 74) { pf = "AD_B1_"; n = idx - 58; }
   else if (idx < 90) { pf = "B0_"; n = idx - 74; } else if (idx < 106) { pf = "B1_"; n = idx - 90; }
-  else { pf = "SD_B0_"; n = idx - 106; }
+  else if (idx < 112) { pf = "SD_B0_"; n = idx - 106; }
+  else { pf = "SD_B1_"; n = idx - 112; }
   snprintf(b, 12, "%s%02d", pf, n); return b;
 }
 static void add(GPIO_Type *g, int first_bit, int first_idx, int n) {
@@ -110,7 +112,7 @@ static void add(GPIO_Type *g, int first_bit, int first_idx, int n) {
     P[NP].g = g; P[NP].bit = (uint8_t)(first_bit + i); P[NP].idx = (uint8_t)idx; NP++;
   }
 }
-static inline void dly(void) { for (volatile int d = 0; d < 900; d++) {} }
+static inline void dly(void) { for (volatile int d = 0; d < 600; d++) {} }
 static inline void lo(bpin_t *x) { x->g->GDIR |= (1u << x->bit); }       // DR bit is 0 -> pull low
 static inline void rel(bpin_t *x) { x->g->GDIR &= ~(1u << x->bit); }     // input -> pulled high
 static inline int rd(bpin_t *x) { return (int)((x->g->PSR >> x->bit) & 1u); }
@@ -125,7 +127,8 @@ static int bb_addr(bpin_t *c, bpin_t *d, uint8_t a) {   // START, addr+W, read A
     if ((byte >> i) & 1) rel(d); else lo(d);
     dly(); rel(c); if (!wait_high(c)) goto out; dly(); lo(c);
   }
-  rel(d); dly(); rel(c); if (!wait_high(c)) goto out; dly();
+  rel(d); for (int k = 0; k < 10; k++) dly();      // ~60us: a slow/loaded line has risen by now
+  rel(c); if (!wait_high(c)) goto out; dly();
   int ack = !rd(d);
   lo(c); dly();
   lo(d); dly(); rel(c); dly(); rel(d); dly();          // STOP
@@ -138,7 +141,8 @@ static int bb_wbyte(bpin_t *c, bpin_t *d, uint8_t byte) {   // returns 1 on ACK
     if ((byte >> i) & 1) rel(d); else lo(d);
     dly(); rel(c); if (!wait_high(c)) return 0; dly(); lo(c);
   }
-  rel(d); dly(); rel(c); if (!wait_high(c)) return 0; dly();
+  rel(d); for (int k = 0; k < 10; k++) dly();
+  rel(c); if (!wait_high(c)) return 0; dly();
   int ack = !rd(d); lo(c); dly(); return ack;
 }
 static int bb_rdreg(bpin_t *c, bpin_t *d, uint8_t a, uint8_t reg) {
@@ -154,16 +158,53 @@ static int bb_rdreg(bpin_t *c, bpin_t *d, uint8_t a, uint8_t reg) {
 fail:
   lo(d); dly(); rel(c); dly(); rel(d); dly(); return -1;
 }
-static int pair_hit(bpin_t *c, bpin_t *d) {            // codec-like: ACKs 0x10/0x11, not junk addrs
+static int bb_wrreg(bpin_t *c, bpin_t *d, uint8_t a, uint8_t reg, uint8_t v) {
+  rel(d); rel(c); dly(); lo(d); dly(); lo(c); dly();
+  int ok = bb_wbyte(c, d, (uint8_t)(a << 1)) && bb_wbyte(c, d, reg) && bb_wbyte(c, d, v);
+  lo(d); dly(); rel(c); dly(); rel(d); dly();
+  return ok;
+}
+static uint8_t slow[256];
+static int mark_slow(int except) {                     // pins that don't snap back high when released
+  int n = 0;
+  for (int i = 0; i < NP; i++) {
+    bpin_t *x = &P[i]; slow[x->idx] = 0;
+    if (i == except) continue;
+    lo(x); for (int k = 0; k < 30; k++) dly(); rel(x);
+    for (int k = 0; k < 5; k++) dly();
+    if (!rd(x)) { slow[x->idx] = 1; n++; }
+  }
+  return n;
+}
+static int g_echo[3];
+static int pair_hit(bpin_t *c, bpin_t *d) {            // must ACK 0x10/0x11, NACK look-alike decoys,
+  if (slow[d->idx] || slow[c->idx]) return 0;           // and echo a value written to a gain register
   int a10 = bb_addr(c, d, 0x10), a11 = bb_addr(c, d, 0x11);
   if (!a10 && !a11) return 0;
-  if (bb_addr(c, d, 0x55) || bb_addr(c, d, 0x23)) return 0;   // everything ACKs -> not a real bus
-  return a10 ? 0x10 : 0x11;
+  static const uint8_t decoy[] = {0x08, 0x20, 0x30, 0x50, 0x12, 0x55, 0x23, 0x18};
+  for (unsigned i = 0; i < sizeof decoy; i++) if (bb_addr(c, d, decoy[i])) return 0;
+  uint8_t a = a10 ? 0x10 : 0x11;
+  int orig = bb_rdreg(c, d, a, 0x04);
+  if (orig < 0) return 0;
+  bb_wrreg(c, d, a, 0x04, 0x5A); int e1 = bb_rdreg(c, d, a, 0x04);
+  bb_wrreg(c, d, a, 0x04, 0x25); int e2 = bb_rdreg(c, d, a, 0x04);
+  bb_wrreg(c, d, a, 0x04, (uint8_t)orig);
+  g_echo[0] = orig; g_echo[1] = e1; g_echo[2] = e2;
+  if (e1 != 0x5A || e2 != 0x25) return -1;           // ACK-pattern ok but no echo: log as candidate
+  return a;
 }
+static int g_ncand;
 static int scan_pairs(int skip, int *sc, int *sd) {
   for (int i = 0; i < NP; i++) for (int j = 0; j < NP; j++) {
     if (i == j || i == skip || j == skip) continue;
     int a = pair_hit(&P[i], &P[j]);
+    if (a < 0) {
+      if (g_ncand++ < 10) { char n1[12], n2[12];
+        rp("  candidate SCL=%s SDA=%s reg04=%02x echo %02x/%02x regs:", pad_name(P[i].idx, n1), pad_name(P[j].idx, n2), g_echo[0], g_echo[1], g_echo[2]);
+        for (int r = 0; r <= 0x14; r++) { int v = bb_rdreg(&P[i], &P[j], 0x10, (uint8_t)r); if (v < 0) rp(" --"); else rp(" %02x", v); }
+        rp("\r\n"); }
+      continue;
+    }
     if (a) { *sc = i; *sd = j; return a; }
   }
   return 0;
@@ -172,14 +213,19 @@ static int scan_pairs(int skip, int *sc, int *sd) {
 int main(void) {
   board_init();  // built with -DPROBE_SKIP_MPU
   CCM->CCGR1 |= (3u << 26); CCM->CCGR0 |= (3u << 30); CCM->CCGR2 |= (3u << 26);  // GPIO1-3
+  CCM->CCGR3 |= (3u << 12);                                                         // GPIO4
 
   g_rlen = 0;
   rp("\r\n=== ToneX universal bit-bang I2C scan (MCLK B0_01) ===\r\n");
   NP = 0;
   add(GPIO1, 0, 42, 16); add(GPIO1, 16, 58, 16); add(GPIO2, 0, 74, 16); add(GPIO2, 16, 90, 16);
   add(GPIO3, 12, 106, 6);
-  uint32_t sv[4][2]; GPIO_Type *Gs[4] = {GPIO1, GPIO2, GPIO3, GPIO1};
-  for (int k = 0; k < 3; k++) { sv[k][0] = Gs[k]->GDIR; sv[k][1] = Gs[k]->DR; }
+  NP_CORE = NP;
+  add(GPIO3, 0, 112, 5);                 // SD_B1_00..04 (flash uses 05 DQS + 06..11: untouched)
+  add(GPIO4, 0, 0, 32);                  // EMC_00..31 (SDRAM pads; SDRAM unused by this RAM image)
+  add(GPIO3, 18, 32, 10);                // EMC_32..41
+  uint32_t sv[4][2]; GPIO_Type *Gs[4] = {GPIO1, GPIO2, GPIO3, GPIO4};
+  for (int k = 0; k < 4; k++) { sv[k][0] = Gs[k]->GDIR; sv[k][1] = Gs[k]->DR; }
   for (int i = 0; i < NP; i++) {
     bpin_t *x = &P[i]; x->m = MUXR(x->idx); x->p = PADR(x->idx);
     x->g->GDIR &= ~(1u << x->bit); x->g->DR &= ~(1u << x->bit);
@@ -187,17 +233,36 @@ int main(void) {
   }
   mclk_start();
   for (volatile int d = 0; d < 3000000; d++) {}
+  IOMUXC_SetPinMux(IOMUXC_GPIO_B0_01_QTIMER1_TIMER1, 1U);   // SION: read the pad back via GPIO2.1
+  { int tog = 0, prev = (int)((GPIO2->PSR >> 1) & 1u);
+    for (int i = 0; i < 20000; i++) { int v = (int)((GPIO2->PSR >> 1) & 1u); tog += (v != prev); prev = v; }
+    rp("MCLK self-check: B0_01 pad toggled %d times in 20000 reads\r\n", tog); }
+  int nslow = mark_slow(-1);
+  static uint8_t base_slow[256];
+  for (int i = 0; i < 256; i++) base_slow[i] = slow[i];
+  { char nb[12]; rp("slow/low pins at baseline (%d of %d):", nslow, NP);
+    for (int i = 0; i < NP; i++) { if (slow[P[i].idx]) rp(" %s", pad_name(P[i].idx, nb)); }
+    rp("\r\n"); }
 
   int sc = -1, sd = -1, pdn = -1;
   int a = scan_pairs(-1, &sc, &sd);
   if (!a) {
-    for (int k = 0; k < NP && !a; k++) {               // PDN candidate k driven HIGH (push-pull)
+    for (int k = 0; k < NP_CORE && !a; k++) {          // PDN candidate k driven HIGH (push-pull)
       bpin_t *x = &P[k];
       x->g->DR |= (1u << x->bit); PADR(x->idx) = 0x10B0u; x->g->GDIR |= (1u << x->bit);
-      for (volatile int d = 0; d < 300000; d++) {}
+      for (volatile int d = 0; d < 6000000; d++) {}      // ~20 ms: let a regulator / codec power up
+      mark_slow(k);
+      int woke = 0; char nb[12];
+      for (int i = 0; i < NP; i++) if (base_slow[P[i].idx] && !slow[P[i].idx]) woke++;
+      if (woke) {
+        rp("%s HIGH -> %d pins came up:", pad_name(x->idx, nb), woke);
+        for (int i = 0; i < NP; i++) if (base_slow[P[i].idx] && !slow[P[i].idx]) rp(" %s", pad_name(P[i].idx, nb));
+        rp("\r\n");
+      }
       a = scan_pairs(k, &sc, &sd);
       if (a) pdn = k;
-      else { x->g->GDIR &= ~(1u << x->bit); x->g->DR &= ~(1u << x->bit); PADR(x->idx) = PAD_OD_PU; }
+      else { x->g->GDIR &= ~(1u << x->bit); x->g->DR &= ~(1u << x->bit); PADR(x->idx) = PAD_OD_PU;
+             for (int i = 0; i < 256; i++) slow[i] = base_slow[i]; }
     }
   }
   char n1[12], n2[12], n3[12];
@@ -210,14 +275,15 @@ int main(void) {
     TMR1->CHANNEL[1].CTRL = 0;                               // MCLK off: does it still answer?
     for (volatile int d = 0; d < 3000000; d++) {}
     rp("MCLK off: ack=%d reg00=%d\r\n", bb_addr(&P[sc], &P[sd], (uint8_t)a), bb_rdreg(&P[sc], &P[sd], (uint8_t)a, 0));
-    rp("*** CODEC FOUND: addr 0x%02x  SCL=%s  SDA=%s  PDN=%s ***\r\n", a,
+    rp("write/readback reg04: orig=%02x wrote 5a->%02x wrote 25->%02x (restored)\r\n", g_echo[0], g_echo[1], g_echo[2]);
+    rp("*** CODEC FOUND (verified): addr 0x%02x  SCL=%s  SDA=%s  PDN=%s ***\r\n", a,
        pad_name(P[sc].idx, n1), pad_name(P[sd].idx, n2), pdn >= 0 ? pad_name(P[pdn].idx, n3) : "(not needed)");
   } else {
     rp("no pin pair answered at 0x10/0x11 (%d pads, with and without each PDN candidate).\r\n", NP);
   }
   // restore every pad before USB comes up
   for (int i = 0; i < NP; i++) { bpin_t *x = &P[i]; MUXR(x->idx) = x->m; PADR(x->idx) = x->p; }
-  for (int k = 0; k < 3; k++) { Gs[k]->GDIR = sv[k][0]; Gs[k]->DR = sv[k][1]; }
+  for (int k = 0; k < 4; k++) { Gs[k]->GDIR = sv[k][0]; Gs[k]->DR = sv[k][1]; }
   rp("=== done ===\r\n");
 
   tusb_rhport_init_t dev_init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO};
@@ -228,11 +294,11 @@ int main(void) {
   while (1) {
     tud_task();
     if (tud_cdc_connected()) {
-      for (int i = 0; i < g_rlen;) {
+      for (int i = 0, stall = 0; i < g_rlen && stall < 200000;) {   // wait for the FIFO to drain
         uint32_t n = tud_cdc_write(g_report + i, (uint32_t)(g_rlen - i));
         tud_cdc_write_flush(); tud_task();
-        if (n == 0) break;
-        i += (int)n;
+        if (n == 0) { stall++; continue; }
+        stall = 0; i += (int)n;
       }
     }
     for (volatile int d = 0; d < 4000000; d++) {}

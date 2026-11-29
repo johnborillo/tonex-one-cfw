@@ -1,0 +1,80 @@
+=== ToneX universal bit-bang I2C scan (MCLK B0_01) ===
+MCLK self-check: B0_01 pad toggled 0 times in 20000 reads
+slow/low pins at baseline (24 of 112): AD_B0_04 AD_B0_05 AD_B0_08 AD_B0_14 AD_B0_15 AD_B1_00 AD_B1_01 AD_B1_02 AD_B1_04 AD_B1_05 AD_B1_06 AD_B1_07 B0_03 B0_04 B0_05 B0_09 B0_10 B0_11 B0_13 B1_03 B1_09 B1_11 SD_B1_04 EMC_41
+AD_B0_00 HIGH -> 1 pins came up: AD_B1_06
+AD_B0_01 HIGH -> 2 pins came up: AD_B1_06 B0_13
+  candidate SCL=AD_B1_08 SDA=B0_13 reg04=4a echo ffffffff/ffffffff regs: -- -- -- -- -- -- -- 6a -- 2b -- -- -- -- -- -- -- -- -- -- --
+  candidate SCL=SD_B1_03 SDA=B0_13 reg04=2b echo ffffffff/ffffffff regs: -- -- 4a -- -- 6a -- -- -- -- -- 4a -- -- d2 -- -- 6a -- -- --
+  candidate SCL=EMC_25 SDA=B0_13 reg04=2d echo ffffffff/ffffffff regs: -- -- 4a -- -- -- d6 -- -- 4a -- -- -- -- -- -- -- -- -- -- --
+AD_B0_02 HIGH -> 1 pins came up: AD_B1_06
+AD_B0_03 HIGH -> 2 pins came up: AD_B1_06 B0_13
+  candidate SCL=AD_B1_08 SDA=B0_13 reg04=4a echo ffffffff/ffffffff regs: -- -- -- -- -- -- -- -- -- -- 6a -- -- -- -- -- -- d2 -- -- 4a
+  candidate SCL=AD_B1_13 SDA=B0_13 reg04=4a echo ffffffff/ffffffff regs: -- -- 2b -- -- -- -- -- -- da -- -- -- -- -- -- -- -- -- -- --
+  candidate SCL=B0_02 SDA=B0_13 reg04=4a echo ffffffff/ffffffff regs: -- -- -- -- -- -- -- -- -- -- da -- -- -- -- -- -- -- -- -- --
+AD_B0_04 HIGH -> 3 pins came up: AD_B0_04 AD_B1_06 B0_13
+AD_B0_05 HIGH -> 3 pins came up: AD_B0_05 AD_B1_06 B0_13
+  candidate SCL=B0_08 SDA=B0_13 reg04=2b echo ffffffff/ffffffff regs: d2 -- -- -- -- d6 -- -- 2b -- -- -- -- -- -- 4a -- -- 6a -- --
+  candidate SCL=B1_08 SDA=B0_13 reg04=6a echo ffffffff/ffffffff regs: -- -- 4a -- -- 6a -- -- d2 -- -- -- -- d2 -- -- 6a -- 2b -- --
+  candidate SCL=EMC_22 SDA=B0_13 reg04=4a echo ffffffff/ffffffff regs: 4a -- -- -- -- da -- -- -- -- da -- -- -- -- -- -- -- -- -- --
+AD_B0_06 HIGH -> 2 pins came up: AD_B1_06 B0_13
+  candidate SCL=SD_B0_03 SDA=B0_13 reg04=29 echo ffffffff/ffffffff regs: -- -- -- -- 4a -- -- -- d6 -- -- -- -- -- -- -- -- -- -- -- --
+AD_B0_07 HIGH -> 2 pins came up: AD_B1_06 B0_13
+AD_B0_08 HIGH -> 2 pins came up: AD_B0_08 AD_B1_06
+AD_B0_09 HIGH -> 1 pins came up: AD_B1_06
+AD_B0_10 HIGH -> 1 pins came up: AD_B1_06
+AD_B0_11 HIGH -> 2 pins came up: AD_B1_06 B0_13
+AD_B0_12 HIGH -> 1 pins came up: AD_B1_06
+AD_B0_13 HIGH -> 2 pins came up: AD_B1_06 B0_13
+AD_B0_14 HIGH -> 2 pins came up: AD_B0_14 AD_B1_06
+AD_B0_15 HIGH -> 3 pins came up: AD_B0_15 AD_B1_06 B0_13
+AD_B1_00 HIGH -> 2 pins came up: AD_B1_00 AD_B1_06
+AD_B1_01 HIGH -> 3 pins came up: AD_B1_01 AD_B1_06 B0_13
+AD_B1_02 HIGH -> 2 pins came up: AD_B1_02 AD_B1_06
+AD_B1_03 HIGH -> 2 pins came up: AD_B1_06 B0_13
+AD_B1_04 HIGH -> 2 pins came up: AD_B1_04 AD_B1_06
+AD_B1_05 HIGH -> 2 pins came up: AD_B1_05 AD_B1_06
+AD_B1_06 HIGH -> 2 pins came up: AD_B1_06 B0_13
+AD_B1_07 HIGH -> 3 pins came up: AD_B1_06 AD_B1_07 B0_13
+AD_B1_08 HIGH -> 2 pins came up: AD_B1_06 B0_13
+AD_B1_09 HIGH -> 1 pins came up: AD_B1_06
+AD_B1_10 HIGH -> 1 pins came up: AD_B1_06
+AD_B1_11 HIGH -> 1 pins came up: AD_B1_06
+AD_B1_12 HIGH -> 1 pins came up: AD_B1_06
+AD_B1_13 HIGH -> 2 pins came up: AD_B1_06 B0_13
+AD_B1_14 HIGH -> 2 pins came up: AD_B1_06 B0_13
+AD_B1_15 HIGH -> 2 pins came up: AD_B1_06 B0_13
+B0_00 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+B0_02 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+B0_03 HIGH -> 3 pins came up: AD_B1_06 B0_03 B1_03
+B0_04 HIGH -> 3 pins came up: AD_B1_06 B0_04 B1_03
+B0_05 HIGH -> 3 pins came up: AD_B1_06 B0_05 B1_03
+B0_06 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+B0_07 HIGH -> 2 pins came up: AD_B1_06 B1_03
+B0_08 HIGH -> 2 pins came up: AD_B1_06 B1_03
+B0_09 HIGH -> 4 pins came up: AD_B1_06 B0_09 B0_13 B1_03
+B0_10 HIGH -> 4 pins came up: AD_B1_06 B0_10 B0_13 B1_03
+B0_11 HIGH -> 3 pins came up: AD_B1_06 B0_11 B1_03
+B0_12 HIGH -> 2 pins came up: AD_B1_06 B1_03
+B0_13 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+B1_02 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+B1_03 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+B1_04 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+B1_05 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+B1_06 HIGH -> 2 pins came up: AD_B1_06 B1_03
+B1_07 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+B1_08 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+B1_09 HIGH -> 3 pins came up: AD_B1_06 B1_03 B1_09
+B1_10 HIGH -> 2 pins came up: AD_B1_06 B1_03
+B1_11 HIGH -> 4 pins came up: AD_B1_06 B0_13 B1_03 B1_11
+B1_12 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+B1_13 HIGH -> 2 pins came up: AD_B1_06 B1_03
+B1_14 HIGH -> 2 pins came up: AD_B1_06 B1_03
+B1_15 HIGH -> 2 pins came up: AD_B1_06 B1_03
+SD_B0_00 HIGH -> 2 pins came up: AD_B1_06 B1_03
+SD_B0_01 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+SD_B0_02 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+SD_B0_03 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+SD_B0_04 HIGH -> 2 pins came up: AD_B1_06 B1_03
+SD_B0_05 HIGH -> 3 pins came up: AD_B1_06 B0_13 B1_03
+no pin pair answered at 0x10/0x11 (112 pads, with and without each PDN candidate).
+=== done ===

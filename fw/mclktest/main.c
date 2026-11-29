@@ -139,105 +139,74 @@ static void mclk_start(void) {
   IOMUXC_SetPinConfig(IOMUXC_GPIO_B0_01_QTIMER1_TIMER1, 0x00F9u);  // fast slew, strong drive
 }
 
-static int ak_probe(LPI2C_Type *L) {          // returns addr (0x10/0x11) if a codec answers reg reads
-  for (uint8_t a = 0x10; a <= 0x11; a++)
-    if (lpi2c_ack(L, a) && lpi2c_rdreg(L, a, 0x00) >= 0 && lpi2c_rdreg(L, a, 0x01) >= 0) return a;
-  return 0;
+
+static void bus7(void) {
+  IOMUXC_SetPinMux(IOMUXC_GPIO_SD_B1_11_LPI2C2_SCL, 1U); IOMUXC_SetPinConfig(IOMUXC_GPIO_SD_B1_11_LPI2C2_SCL, I2C_PADCFG);
+  IOMUXC_SetPinMux(IOMUXC_GPIO_SD_B1_10_LPI2C2_SDA, 1U); IOMUXC_SetPinConfig(IOMUXC_GPIO_SD_B1_10_LPI2C2_SDA, I2C_PADCFG);
+  lpi2c_cfg(LPI2C2);
 }
-#define BUS(L, SCL, SDA) ( \
-  IOMUXC_SetPinMux(SCL,1U), IOMUXC_SetPinConfig(SCL,I2C_PADCFG), \
-  IOMUXC_SetPinMux(SDA,1U), IOMUXC_SetPinConfig(SDA,I2C_PADCFG), lpi2c_cfg(L), ak_probe(L))
-static const char *bus_name[] = {"", "LPI2C1 AD_B1_00/01", "LPI2C1 AD_B0_00/01", "LPI2C2 B0_04/05",
-                                 "LPI2C3 AD_B1_07/06", "LPI2C3 SD_B0_00/01", "LPI2C4 AD_B0_12/13"};
-static int scan_all(int *addr) {
-  int a;
-  if ((a = BUS(LPI2C1, IOMUXC_GPIO_AD_B1_00_LPI2C1_SCL,  IOMUXC_GPIO_AD_B1_01_LPI2C1_SDA)))  { *addr = a; return 1; }
-  if ((a = BUS(LPI2C1, IOMUXC_GPIO_AD_B0_00_LPI2C1_SCLS, IOMUXC_GPIO_AD_B0_01_LPI2C1_SDAS))) { *addr = a; return 2; }
-  if ((a = BUS(LPI2C2, IOMUXC_GPIO_B0_04_LPI2C2_SCL,     IOMUXC_GPIO_B0_05_LPI2C2_SDA)))     { *addr = a; return 3; }
-  if ((a = BUS(LPI2C3, IOMUXC_GPIO_AD_B1_07_LPI2C3_SCL,  IOMUXC_GPIO_AD_B1_06_LPI2C3_SDA)))  { *addr = a; return 4; }
-  if ((a = BUS(LPI2C3, IOMUXC_GPIO_SD_B0_00_LPI2C3_SCL,  IOMUXC_GPIO_SD_B0_01_LPI2C3_SDA)))  { *addr = a; return 5; }
-  if ((a = BUS(LPI2C4, IOMUXC_GPIO_AD_B0_12_LPI2C4_SCL,  IOMUXC_GPIO_AD_B0_13_LPI2C4_SDA)))  { *addr = a; return 6; }
-  return 0;
+static void full_scan(const char *label) {
+  bus7(); char ln[200]; int ll = 0, n = 0;
+  for (uint8_t a = 0x08; a <= 0x77; a++) if (lpi2c_ack(LPI2C2, a)) { if (ll < 180) ll += snprintf(ln + ll, sizeof ln - ll, "%02x ", a); n++; }
+  rp("%-28s %d acks: %s\r\n", label, n, n ? ln : "-");
 }
-static void dump_codec(int bus, int addr) {
-  LPI2C_Type *L = bus <= 2 ? LPI2C1 : bus == 3 ? LPI2C2 : bus <= 5 ? LPI2C3 : LPI2C4;
-  scan_all(&addr);                                   // re-mux the right bus last? (scan stops at it)
-  rp("AK4619 regs:");
-  for (int r = 0; r < 0x15; r++) { int v = lpi2c_rdreg(L, (uint8_t)addr, (uint8_t)r); rp(" %02x", v < 0 ? 0xEE : v); }
+static void dump_regs(uint8_t addr) {
+  rp("AK4619 @0x%02x regs 00-14:", addr);
+  for (int r = 0; r <= 0x14; r++) { int v = lpi2c_rdreg(LPI2C2, addr, (uint8_t)r); if (v < 0) rp(" --"); else rp(" %02x", v); }
   rp("\r\n");
-}
-static bool is_skip_pin(int idx) {   // pins we must not wiggle in the PDN hunt
-  static const int skip[] = {
-    75 /*B0_01 MCLK*/, 88 /*B0_14 SYNC*/, 89 /*B0_15 BCLK*/, 90 /*B1_00 RX*/, 91 /*B1_01 TX*/,
-    58, 59 /*AD_B1_00/01*/, 42, 43 /*AD_B0_00/01*/, 78, 79 /*B0_04/05*/, 64, 65 /*AD_B1_06/07*/,
-    106, 107 /*SD_B0_00/01*/, 54, 55 /*AD_B0_12/13*/ };
-  for (unsigned i = 0; i < sizeof skip / sizeof skip[0]; i++) if (skip[i] == idx) return true;
-  return false;
 }
 
 int main(void) {
   board_init();  // built with -DPROBE_SKIP_MPU
-
   tusb_rhport_init_t dev_init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO};
   tusb_init(BOARD_TUD_RHPORT, &dev_init);
   board_init_after_tusb();
-
-  CCM->CCGR2 |= (3u << 6) | (3u << 8) | (3u << 10);  // LPI2C1-3
-  CCM->CCGR6 |= (3u << 24);                          // LPI2C4
-  CCM->CCGR1 |= (3u << 26); CCM->CCGR0 |= (3u << 30); // GPIO1, GPIO2
+  CCM->CCGR2 |= (3u << 8);                            // LPI2C2
+  CCM->CCGR1 |= (3u << 26); CCM->CCGR0 |= (3u << 30); CCM->CCGR2 |= (3u << 26);  // GPIO1-3
   { volatile uint32_t *C = (volatile uint32_t *)0x400FC038u;   // LPI2C clock root = OSC 24 MHz
     *C = (*C & ~((0x3Fu << 19) | (1u << 18))) | (1u << 18); }
-
   for (int t = 0; t < 4000; t++) { tud_task(); for (volatile int d = 0; d < 3000; d++) {} }
 
   g_rlen = 0;
-  rp("\r\n=== ToneX MCLK(B0_01 QTIMER1) codec wake test ===\r\n");
-  int addr = 0, bus = scan_all(&addr);
-  rp("before MCLK: bus=%d\r\n", bus);
-
-  mclk_start();
-  for (volatile int d = 0; d < 2000000; d++) {}
-  bus = scan_all(&addr);
-  rp("with MCLK 12.5MHz: bus=%d %s addr=0x%02x\r\n", bus, bus_name[bus], addr);
-
-  if (!bus) {  // PDN hunt with MCLK running: GPIO1 (AD_B0/AD_B1) + GPIO2 (B0/B1)
-    int fpin = -1, flvl = 0;
-    for (int bank = 0; bank < 2 && fpin < 0; bank++) {
-      GPIO_Type *G = bank ? GPIO2 : GPIO1; int base = bank ? 74 : 42;
-      for (int b = 0; b < 32 && fpin < 0; b++) {
-        int idx = base + b; if (is_skip_pin(idx)) continue;
-        uint32_t m = MUXR(idx), p = PADR(idx), gd = G->GDIR, dr = G->DR;
-        for (int lvl = 1; lvl >= 0 && fpin < 0; lvl--) {
-          if (lvl) G->DR |= (1u << b); else G->DR &= ~(1u << b);
-          PADR(idx) = 0x10B0u; MUXR(idx) = 5u; G->GDIR |= (1u << b);
-          for (volatile int d = 0; d < 300000; d++) {}
-          int bb = scan_all(&addr);
-          if (bb) { fpin = idx; flvl = lvl; bus = bb; }
-        }
-        if (fpin < 0) { G->GDIR = gd; G->DR = dr; MUXR(idx) = m; PADR(idx) = p; }
-        tud_task();
-      }
-    }
-    if (fpin >= 0) rp("*** CODEC AWAKE: PDN = pad idx %d driven %s; %s addr=0x%02x ***\r\n",
-                      fpin, flvl ? "HIGH" : "LOW", bus_name[bus], addr);
-    else rp("PDN hunt (MCLK on): no pin woke the codec.\r\n");
+  rp("\r\n=== ToneX LPI2C2 SD_B1_11/10 codec test ===\r\n");
+  full_scan("baseline");
+  mclk_start(); for (volatile int d = 0; d < 2000000; d++) {}
+  full_scan("MCLK on");
+  // PDN candidates: GPIO pads the stock firmware configured (from the IOMUX snapshot)
+  static const struct { const char *n; GPIO_Type *g; uint8_t bit; uint16_t idx; } C[] = {
+    {"AD_B0_03", GPIO1, 3, 45}, {"AD_B0_04", GPIO1, 4, 46}, {"AD_B0_05", GPIO1, 5, 47},
+    {"AD_B0_09", GPIO1, 9, 51}, {"B1_03", GPIO2, 19, 93}, {"B1_08", GPIO2, 24, 98},
+    {"SD_B1_04", GPIO3, 4, 116}, {"SD_B1_05", GPIO3, 5, 117} };
+  int found = 0;
+  for (unsigned k = 0; k < sizeof C / sizeof C[0] && !found; k++) {
+    C[k].g->DR |= (1u << C[k].bit); PADR(C[k].idx) = 0x10B0u; MUXR(C[k].idx) = 5u; C[k].g->GDIR |= (1u << C[k].bit);
+    for (volatile int d = 0; d < 6000000; d++) {}       // ~20 ms
+    char lab[40]; snprintf(lab, sizeof lab, "MCLK + %s HIGH", C[k].n);
+    full_scan(lab);
+    bus7();
+    for (uint8_t a = 0x10; a <= 0x11; a++)
+      if (lpi2c_ack(LPI2C2, a) && lpi2c_rdreg(LPI2C2, a, 0x00) >= 0) { rp("*** AK4619 answers at 0x%02x with PDN=%s HIGH ***\r\n", a, C[k].n); dump_regs(a); found = 1; break; }
+    if (!found) { C[k].g->GDIR &= ~(1u << C[k].bit); C[k].g->DR &= ~(1u << C[k].bit); }
   }
-  if (bus) dump_codec(bus, addr);
+  if (!found) {   // also try: codec may already be out of reset
+    bus7();
+    for (uint8_t a = 0x10; a <= 0x11; a++) if (lpi2c_ack(LPI2C2, a)) { rp("ack at 0x%02x without PDN\r\n", a); dump_regs(a); }
+  }
   rp("=== done ===\r\n");
 
   uint32_t ticks = 0;
   while (1) {
     tud_task();
     if (tud_cdc_connected()) {
-      for (int i = 0; i < g_rlen;) {
+      for (int i = 0, stall = 0; i < g_rlen && stall < 200000;) {
         uint32_t n = tud_cdc_write(g_report + i, (uint32_t)(g_rlen - i));
         tud_cdc_write_flush(); tud_task();
-        if (n == 0) break;
-        i += (int)n;
+        if (n == 0) { stall++; continue; }
+        stall = 0; i += (int)n;
       }
     }
     for (volatile int d = 0; d < 4000000; d++) {}
-    if (++ticks > 2000) {
+    if (++ticks > 120) {
       __asm volatile("dsb");
       *(volatile uint32_t *)0xE000ED0C = (0x5FAUL << 16) | (1UL << 2);
       __asm volatile("dsb");
@@ -245,7 +214,6 @@ int main(void) {
     }
   }
 }
-
 
 //--------------------------------------------------------------------+
 // Device callbacks
