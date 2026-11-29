@@ -1,0 +1,10 @@
+codec regs: CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 18 18 18 04 05 0a
+  DAC vol 0x18 (IK) L  -55.4 dBFS (THD+N  -4.6 dB)   R  -54.9 dBFS (THD+N  -4.8 dB)
+  DAC vol 0x00     L  -57.2 dBFS (THD+N  -3.0 dB)   R  -57.6 dBFS (THD+N  -1.4 dB)
+  DAC vol 0x0C     L  -55.3 dBFS (THD+N  -5.6 dB)   R  -55.3 dBFS (THD+N  -4.8 dB)
+  DAC vol 0x30     L  -58.8 dBFS (THD+N  -2.3 dB)   R  -56.4 dBFS (THD+N  -4.1 dB)
+  DAC vol 0x60     L  -95.1 dBFS (THD+N +24.6 dB)   R  -94.3 dBFS (THD+N +23.9 dB)
+  DAC vol 0x90     L  -99.5 dBFS (THD+N +28.2 dB)   R  -99.5 dBFS (THD+N +28.3 dB)
+  DAC vol 0xC0     L  -98.9 dBFS (THD+N +29.8 dB)   R  -98.3 dBFS (THD+N +29.2 dB)
+  DAC vol 0xFF     L  -99.0 dBFS (THD+N +30.8 dB)   R  -99.0 dBFS (THD+N +30.9 dB)
+codec regs: CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 ff ff ff ff 04 05 0a

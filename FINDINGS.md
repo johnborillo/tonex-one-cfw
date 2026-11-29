@@ -330,3 +330,35 @@ AD_B0_03 driven high, but likely awake regardless).
 - The SDP ROM refuses/crashes on READ_REGISTER of IOMUXC (fuses were fine).
 - SCL/SDA test pads tore off: stiff 24 AWG solid Cat5 wire levers pads off. Use probe touches
   or 30 AWG wire-wrap with strain relief.
+
+---
+
+# Milestone 3 (audio) status — 2026-11-29
+
+**Working:** our RAM firmware runs IK's audio interface: audio PLL 722.5344 MHz → SAI1 root
+11.2896 MHz → MCLK out on B0_13 (GPR1 SAI1_MCLK_DIR=1), SAI1 RX master + TX sync, TDM128
+(4×32-bit slots, sync 1 slot wide), 44.1 kHz. Codec (AK4619 @0x10 on LPI2C2) keeps IK's config.
+- RX: FSE=0 (codec SDTO MSB at sync). Guitar = slots 1 and 2 (identical); slots 3/4 = steady ~-19 dBFS.
+- TX: needs FSE=1 (codec SDIN wants MSB one bit after sync); without it samples >-6 dBFS wrap.
+- TX FIFO must be pre-filled (24 words) + FCONT, else a startup underrun rotates slots per load.
+- Output slots: slot1 → jack L, slot3 → jack R, slots 2/4 not on the jack.
+- Input path verified clean (captured strum: smooth waveform, idle noise -102 dBFS RMS).
+
+**Not working yet: the analog output stage is unpowered/starved.** Measured objectively with
+pedal OUTPUT → server rear Line In (tools/linein.py, tools/gpio_sweep.py, tools/pad_sweep.py):
+- Output is ~-55 dBFS and *flat* regardless of digital level (0…-36 dBFS) and of DAC volume
+  0x00…0x30 → clipping at a tiny swing; THD+N ≈ -5 dB. With DAC vol ≥0x60 it goes silent, so the
+  DAC path itself is alive; the op-amp stage after it is starved. (Ear tests were misleading:
+  what was "heard" was this clipped residue + digital crosstalk.)
+- **AD_B0_03 LOW** (active-low, externally pulled up) → +26 dB L / +16 dB R and much less distortion:
+  an output enable/unmute. Still ~40 dB short.
+- **B1_04 LOW** kills audio persistently (USB stays up) → very likely codec **PDN** (pulled up).
+- **SD_B1_08 HIGH reset the whole pedal** (power/reset related) — avoid; possibly the analog
+  supply/boost enable with an inrush brown-out, or a reset/watchdog line.
+- No other safe GPIO pad (AD_B0/AD_B1_00-07/B0/B1/SD_B0/SD_B1_00-07, EMC_41) raised the level.
+- PCB B: OPA1678 ×2, NE5532 ×2, switching regulator "HY3rT" (SOT-23-6) + inductor (likely the op-amp
+  rail boost), DC jack. Remaining suspects for the missing rail: a QTIMER output clocking a charge
+  pump (IK drives QTIMER2/3/4 on 12 pins), SD_B1_08/09, GPIO5/SNVS pins.
+
+**Next:** map the A↔B 2×10 header with pin-ID (probe-touch each header pin) and, on stock firmware,
+record each header pin with the logic analyzer → identifies the analog-board enables/clocks.

@@ -1,0 +1,9 @@
+AD_B0_03 LOW; tone 1378 Hz both channels
+  tone +0 dBFS     L  -55.4 dBFS (THD+N  -2.3 dB)   R  -55.7 dBFS (THD+N  -0.8 dB)
+  tone -6 dBFS     L  -54.6 dBFS (THD+N  -5.2 dB)   R  -54.6 dBFS (THD+N  -4.4 dB)
+  tone -12 dBFS    L  -54.7 dBFS (THD+N  -5.1 dB)   R  -54.1 dBFS (THD+N  -5.4 dB)
+  tone -18 dBFS    L  -54.2 dBFS (THD+N  -5.4 dB)   R  -53.8 dBFS (THD+N  -5.6 dB)
+  tone -24 dBFS    L  -54.0 dBFS (THD+N  -5.9 dB)   R  -53.5 dBFS (THD+N  -6.1 dB)
+  tone -30 dBFS    L  -53.9 dBFS (THD+N  -6.1 dB)   R  -53.4 dBFS (THD+N  -6.2 dB)
+  tone -36 dBFS    L  -53.8 dBFS (THD+N  -6.1 dB)   R  -53.4 dBFS (THD+N  -6.2 dB)
+  silence          L  -97.9 dBFS (THD+N +27.8 dB)   R  -97.3 dBFS (THD+N +27.3 dB)

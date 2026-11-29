@@ -1,0 +1,9 @@
+tone 1378 Hz on LEFT only. level(dBFS) -> returned fundamental, THD+N, H2..H5, input peak
+  out  -36 dBFS -> in fund  -96.7 dBFS  THD+N    0.9 dB  H2..H5 [np.float64(-3.6), np.float64(-12.1), np.float64(-19.8), np.float64(-15.2)]  in peak -87.5 dBFS  (4094 samples)
+  out  -30 dBFS -> in fund  -96.1 dBFS  THD+N    0.5 dB  H2..H5 [np.float64(-3.4), np.float64(-14.4), np.float64(-19.0), np.float64(-15.7)]  in peak -86.8 dBFS  (4093 samples)
+  out  -24 dBFS -> in fund  -96.5 dBFS  THD+N    1.0 dB  H2..H5 [np.float64(-3.4), np.float64(-11.8), np.float64(-17.0), np.float64(-15.9)]  in peak -86.2 dBFS  (4093 samples)
+  out  -18 dBFS -> in fund  -97.2 dBFS  THD+N    1.7 dB  H2..H5 [np.float64(-2.2), np.float64(-10.3), np.float64(-18.7), np.float64(-16.1)]  in peak -86.2 dBFS  (4093 samples)
+  out  -12 dBFS -> in fund  -98.5 dBFS  THD+N    2.6 dB  H2..H5 [np.float64(-2.4), np.float64(-7.3), np.float64(-17.1), np.float64(-14.8)]  in peak -87.6 dBFS  (4093 samples)
+  out   -6 dBFS -> in fund -113.6 dBFS  THD+N   15.4 dB  H2..H5 [np.float64(-0.4), np.float64(-0.4), np.float64(-2.2), np.float64(-3.4)]  in peak -91.7 dBFS  (4093 samples)
+  out   +0 dBFS -> in fund -124.3 dBFS  THD+N   25.6 dB  H2..H5 [np.float64(-1.9), np.float64(0.4), np.float64(0.7), np.float64(-0.6)]  in peak -89.1 dBFS  (4093 samples)
+tone off

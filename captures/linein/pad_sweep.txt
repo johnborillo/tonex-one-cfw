@@ -1,0 +1,75 @@
+  baseline (AD_B0_03 low) L  -55.5 dBFS (THD+N  -5.0 dB)   R  -55.0 dBFS (THD+N  -5.2 dB)
+  EMC_41    HIGH L  -55.4 R  -54.8 | LOW L  -55.3 R  -54.8 dBFS
+  AD_B0_00  HIGH L  -49.3 R  -63.3 | LOW L  -58.5 R  -58.1 dBFS
+  AD_B0_01  HIGH L  -57.3 R  -56.9 | LOW L  -57.0 R  -56.5 dBFS
+  AD_B0_02  HIGH L  -56.7 R  -56.2 | LOW L  -56.5 R  -56.1 dBFS
+  AD_B0_04  HIGH L  -56.4 R  -55.9 | LOW L  -56.4 R  -55.9 dBFS
+  AD_B0_05  HIGH L  -56.3 R  -55.8 | LOW L  -56.2 R  -55.8 dBFS
+  AD_B0_14  HIGH L  -56.3 R  -55.8 | LOW L  -56.2 R  -55.7 dBFS
+  AD_B0_15  HIGH L  -56.2 R  -55.7 | LOW L  -56.2 R  -55.7 dBFS
+  AD_B1_00  HIGH L  -56.1 R  -55.6 | LOW L  -56.1 R  -55.7 dBFS
+  AD_B1_01  HIGH L  -56.1 R  -55.6 | LOW L  -56.1 R  -55.6 dBFS
+  AD_B1_02  HIGH L  -56.1 R  -55.6 | LOW L  -56.1 R  -55.6 dBFS
+  AD_B1_03  HIGH L  -56.1 R  -55.6 | LOW L  -56.1 R  -55.6 dBFS
+  AD_B1_04  HIGH L  -56.1 R  -55.6 | LOW L  -56.1 R  -55.6 dBFS
+  AD_B1_05  HIGH L  -56.1 R  -55.6 | LOW L  -56.1 R  -55.6 dBFS
+  AD_B1_06  HIGH L  -56.2 R  -55.8 | LOW L  -56.0 R  -55.5 dBFS
+  AD_B1_07  HIGH L  -56.1 R  -55.6 | LOW L  -56.0 R  -55.6 dBFS
+  B0_00     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B0_02     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B0_03     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B0_04     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B0_05     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B0_06     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B0_07     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B0_08     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B0_09     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B0_10     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B0_11     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B0_12     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B1_02     HIGH L  -56.0 R  -55.5 | LOW L  -56.0 R  -55.5 dBFS
+  B1_03     HIGH L  -56.1 R  -55.6 | LOW L  -56.0 R  -55.5 dBFS
+  B1_04     HIGH L  -56.0 R  -55.5 | LOW L  -98.1 R  -97.9 dBFS  <<<
+  B1_05     HIGH L  -98.5 R  -98.1 | LOW L  -99.0 R  -99.1 dBFS  <<<
+  B1_06     HIGH L  -98.9 R  -98.9 | LOW L  -99.9 R -100.0 dBFS  <<<
+  B1_07     HIGH L -100.0 R -100.1 | LOW L  -96.7 R  -96.3 dBFS  <<<
+  B1_08     HIGH L -100.1 R  -99.0 | LOW L -101.7 R -101.2 dBFS  <<<
+  B1_09     HIGH L  -98.8 R  -99.4 | LOW L  -99.5 R  -99.3 dBFS  <<<
+  B1_10     HIGH L  -98.8 R  -98.4 | LOW L  -97.4 R  -96.9 dBFS  <<<
+  B1_11     HIGH L  -99.2 R  -99.4 | LOW L -101.7 R -101.4 dBFS  <<<
+  B1_12     HIGH L  -99.3 R  -98.7 | LOW L -101.2 R -101.1 dBFS  <<<
+  B1_13     HIGH L  -99.0 R  -98.5 | LOW L  -96.9 R  -96.1 dBFS  <<<
+  B1_14     HIGH L  -96.0 R  -96.0 | LOW L  -96.9 R  -96.7 dBFS  <<<
+  B1_15     HIGH L  -97.8 R  -97.7 | LOW L  -98.6 R  -98.9 dBFS  <<<
+  SD_B0_00  HIGH L  -99.7 R  -99.9 | LOW L  -99.0 R  -97.6 dBFS  <<<
+  SD_B0_01  HIGH L -101.3 R -100.6 | LOW L  -96.5 R  -96.5 dBFS  <<<
+  SD_B0_02  HIGH L  -97.9 R  -97.6 | LOW L  -96.0 R  -95.8 dBFS  <<<
+  SD_B0_03  HIGH L  -97.6 R  -97.4 | LOW L  -99.4 R  -99.0 dBFS  <<<
+  SD_B0_04  HIGH L  -98.3 R  -98.1 | LOW L  -98.9 R  -99.0 dBFS  <<<
+  SD_B0_05  HIGH L  -99.3 R  -99.0 | LOW L  -99.6 R  -99.8 dBFS  <<<
+  SD_B1_00  HIGH L  -97.4 R  -97.2 | LOW L  -99.5 R  -98.9 dBFS  <<<
+  SD_B1_01  HIGH L  -97.7 R  -97.1 | LOW L  -97.7 R  -97.3 dBFS  <<<
+  SD_B1_02  HIGH L  -98.6 R  -98.6 | LOW L  -99.3 R  -99.2 dBFS  <<<
+  SD_B1_03  HIGH L  -99.5 R -100.2 | LOW L  -98.5 R  -98.4 dBFS  <<<
+  SD_B1_04  HIGH L -100.8 R -100.5 | LOW L  -98.0 R  -97.7 dBFS  <<<
+  SD_B1_05  HIGH L  -98.8 R  -98.8 | LOW L  -98.7 R  -98.6 dBFS  <<<
+  SD_B1_06  HIGH L  -97.8 R  -97.7 | LOW L  -97.6 R  -97.5 dBFS  <<<
+  SD_B1_07  HIGH L -100.1 R -100.3 | LOW L  -99.9 R -100.0 dBFS  <<<
+Traceback (most recent call last):
+  File "/data-storage/projects/tonex-one-cfw/tools/pad_sweep.py", line 40, in <module>
+    main()
+    ~~~~^^
+  File "/data-storage/projects/tonex-one-cfw/tools/pad_sweep.py", line 30, in main
+    fw.cmd("G%03d%s" % (idx, st)); time.sleep(0.3)
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data-storage/projects/tonex-one-cfw/tools/loopback.py", line 32, in cmd
+    self.s.write(b"!" + c.encode()); time.sleep(0.15); self.drain()
+                                                       ~~~~~~~~~~^^
+  File "/data-storage/projects/tonex-one-cfw/tools/loopback.py", line 34, in drain
+    self.buf += self.s.read(65536)
+                ~~~~~~~~~~~^^^^^^^
+  File "/data-storage/projects/tonex-one-cfw/.venv/lib/python3.13/site-packages/serial/serialposix.py", line 595, in read
+    raise SerialException(
+        'device reports readiness to read but returned no data '
+        '(device disconnected or multiple access on port?)')
+serial.serialutil.SerialException: device reports readiness to read but returned no data (device disconnected or multiple access on port?)

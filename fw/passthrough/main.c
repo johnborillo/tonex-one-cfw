@@ -95,7 +95,7 @@ __attribute__((unused)) static bool lpi2c_ack(LPI2C_Type *L, uint8_t a) {
   return ack;
 }
 // read one 8-bit register `reg` from 7-bit addr; returns byte 0..255 or -1 on NACK/timeout
-__attribute__((unused)) static int lpi2c_rdreg(LPI2C_Type *L, uint8_t addr, uint8_t reg) {
+static int lpi2c_rdreg(LPI2C_Type *L, uint8_t addr, uint8_t reg) {
   L->MCR |= LPI2C_MCR_RRF_MASK | LPI2C_MCR_RTF_MASK;
   L->MSR = 0x00007F00u;
   L->MTDR = LPI2C_MTDR_CMD(4) | LPI2C_MTDR_DATA((uint32_t)(addr << 1));        // START + addr(W)
@@ -150,6 +150,17 @@ static const struct { const char *n; GPIO_Type *g; uint8_t bit; uint16_t idx; } 
   {"SD_B1_04", GPIO3, 4, 116}, {"SD_B1_05", GPIO3, 5, 117} };
 #define NCP (sizeof CP / sizeof CP[0])
 static char cp_state[NCP];   // 'z' released, 'H' driven high, 'L' driven low
+static void pad_drive(int idx, char st) {       // any pad by IOMUX index -> GPIO, weak drive
+  GPIO_Type *G; int bit;
+  if (idx < 32) { G = GPIO4; bit = idx; } else if (idx < 42) { G = GPIO3; bit = 18 + idx - 32; }
+  else if (idx < 74) { G = GPIO1; bit = idx - 42; } else if (idx < 106) { G = GPIO2; bit = idx - 74; }
+  else if (idx < 112) { G = GPIO3; bit = 12 + idx - 106; } else if (idx < 124) { G = GPIO3; bit = idx - 112; }
+  else return;
+  uint32_t m = 1u << bit;
+  *(volatile uint32_t *)(0x401F8204u + 4u * idx) = 0x1088u;
+  *(volatile uint32_t *)(0x401F8014u + 4u * idx) = 5u;
+  if (st == 'H') { G->DR |= m; G->GDIR |= m; } else if (st == 'L') { G->DR &= ~m; G->GDIR |= m; } else G->GDIR &= ~m;
+}
 static void cp_set(unsigned k, char st) {
   GPIO_Type *G = CP[k].g; uint32_t m = 1u << CP[k].bit;
   *(volatile uint32_t *)(0x401F8204u + 4u * CP[k].idx) = 0x1088u;   // weakest drive: safe if contended
@@ -290,7 +301,7 @@ int main(void) {
   IOMUXC_SetPinMux(IOMUXC_GPIO_SD_B1_10_LPI2C2_SDA, 1U); IOMUXC_SetPinConfig(IOMUXC_GPIO_SD_B1_10_LPI2C2_SDA, I2C_PADCFG);
   lpi2c_cfg(LPI2C2);
 
-  CCM->CCGR1 |= (3u << 26); CCM->CCGR2 |= (3u << 26);          // GPIO1, GPIO3 (GPIO2 above)
+  CCM->CCGR1 |= (3u << 26); CCM->CCGR2 |= (3u << 26); CCM->CCGR3 |= (3u << 12);   // GPIO1, GPIO3, GPIO4
   for (unsigned k = 0; k < NCP; k++) cp_state[k] = 'z';
   ak_w(0x00, 0x36);                 // codec: powered but held in reset (RSTN=0) while clocks start
   clocks_init(); pins_init(); sai_start();
@@ -300,14 +311,35 @@ int main(void) {
   uint32_t last = 0, t0 = tusb_time_millis_api(); char ln[400];
   while (1) {
     tud_task();
-    static int armed = 0; static char pend = 0;
+    static int armed = 0; static char pend = 0; static char wbuf[4]; static int wn = 0;
     while (tud_cdc_available()) {
       char c = (char)tud_cdc_read_char(); int re = 0;
       if (c == '!') { armed = 1; pend = 0; continue; }
       if (!armed) continue;
+      if (pend == 'G') {                                   // "!Gnnn" + H/L/Z : drive pad idx nnn
+        wbuf[wn++] = c;
+        if (wn == 4) { int idx = (wbuf[0]-'0')*100 + (wbuf[1]-'0')*10 + (wbuf[2]-'0'); pad_drive(idx, wbuf[3] == 'Z' ? 'z' : wbuf[3]); pend = 0; armed = 0; wn = 0; }
+        continue;
+      }
+      if (pend == 'W') {
+        wbuf[wn++] = c;
+        if (wn == 4) {
+          unsigned rv = 0;
+          for (int q = 0; q < 4; q++) { char h = wbuf[q]; rv = (rv << 4) | (unsigned)(h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10); }
+          ak_w((uint8_t)(rv >> 8), (uint8_t)rv); pend = 0; armed = 0; wn = 0;
+        }
+        continue;
+      }
       if (pend == 'P') { unsigned k = (unsigned)(c - '0'); if (k < NPAT) g_pat = (int)k; pend = 0; armed = 0; continue; }
       if (pend) { unsigned k = (unsigned)(c - '1'); if (k < NCP) cp_set(k, pend); pend = 0; armed = 0; continue; }
       if (c == 'H' || c == 'L' || c == 'Z' || c == 'P') { pend = (char)(c == 'Z' ? 'z' : c); continue; }
+      if (c == 'W') { pend = 'W'; wn = 0; continue; }
+      if (c == 'G') { pend = 'G'; wn = 0; continue; }
+      if (c == 'Q') {
+        static char ql[160]; int m = snprintf(ql, sizeof ql, "CODEC");
+        for (int r = 0; r <= 0x14; r++) { int v = lpi2c_rdreg(LPI2C2, AK_ADDR, (uint8_t)r); m += snprintf(ql + m, sizeof ql - m, " %02x", v < 0 ? 0xEE : v); }
+        m += snprintf(ql + m, sizeof ql - m, "\r\n"); tud_cdc_write(ql, (uint32_t)m); tud_cdc_write_flush();
+      }
       armed = 0;
       if (c == 't') g_tone = !g_tone;
       if (c == 'R') codec_rewrite();
