@@ -139,8 +139,32 @@ static const fmt_t fmt[] = {
   {'f', 2, 32, 0, "2x32 sync=1slot FSE=0 (I2S-like)"},
 };
 static volatile const fmt_t *g_fmt = &fmt[0];
-static volatile int g_bcp = 1, g_out = 0, g_route = -1, g_shift = 2;
-static volatile uint32_t g_slot, g_frames, g_rxerr, g_txerr, g_peak[8], g_lowor[8];
+static volatile int g_txfse = 1, g_bcp = 1, g_out = 0, g_route = -1, g_shift = 2, g_tone = 0;
+static const int16_t sine32[32] = {0,1598,3135,4551,5793,6811,7568,8035,8192,8035,7568,6811,5793,4551,3135,1598,
+                                   0,-1598,-3135,-4551,-5793,-6811,-7568,-8035,-8192,-8035,-7568,-6811,-5793,-4551,-3135,-1598};
+static volatile uint32_t g_ph;
+// GPIO pads IK configured in GPIO mode (from the stock IOMUX snapshot): output-mute / PDN suspects
+static const struct { const char *n; GPIO_Type *g; uint8_t bit; uint16_t idx; } CP[] = {
+  {"AD_B0_03", GPIO1, 3, 45}, {"AD_B0_04", GPIO1, 4, 46}, {"AD_B0_05", GPIO1, 5, 47},
+  {"AD_B0_09", GPIO1, 9, 51}, {"B1_03", GPIO2, 19, 93}, {"B1_08", GPIO2, 24, 98},
+  {"SD_B1_04", GPIO3, 4, 116}, {"SD_B1_05", GPIO3, 5, 117} };
+#define NCP (sizeof CP / sizeof CP[0])
+static char cp_state[NCP];   // 'z' released, 'H' driven high, 'L' driven low
+static void cp_set(unsigned k, char st) {
+  GPIO_Type *G = CP[k].g; uint32_t m = 1u << CP[k].bit;
+  *(volatile uint32_t *)(0x401F8204u + 4u * CP[k].idx) = 0x1088u;   // weakest drive: safe if contended
+  *(volatile uint32_t *)(0x401F8014u + 4u * CP[k].idx) = 5u;
+  if (st == 'H') { G->DR |= m; G->GDIR |= m; } else if (st == 'L') { G->DR &= ~m; G->GDIR |= m; } else G->GDIR &= ~m;
+  cp_state[k] = st;
+}
+static volatile uint32_t g_slot, g_frames, g_rxerr, g_txerr, g_peak[8], g_lowor[8], g_opeak[8];
+static volatile int g_mix = 0, g_tlvl = 0, g_tf = 0, g_pat = 0;
+#define CAPN 4096
+static int32_t g_cap[CAPN][2];               // [n][0] = input slot1, [n][1] = output slot1 (32-bit words)
+static volatile int g_capstate = 0, g_capn = 0;   // 0 idle, 1 armed (waits for a strum), 2 capturing, 3 done
+static const int8_t opat[][4] = {{1,1,1,1}, {1,0,0,0}, {0,1,0,0}, {0,0,1,0}, {0,0,0,1}, {1,1,-1,-1}, {1,-1,0,0}, {0,0,1,-1}, {1,0,-1,0}, {0,1,0,-1}};
+#define NPAT (sizeof opat / sizeof opat[0])
+static const uint32_t tinc[] = {65536, 32768, 16384, 8192, 4096};   /* 1378, 689, 345, 172, 86 Hz */
 
 void SAI1_IRQHandler(void) {
   I2S_Type *S = SAI1;
@@ -154,7 +178,11 @@ void SAI1_IRQHandler(void) {
       uint32_t a = (uint32_t)(v < 0 ? -v : v);
       if (a > g_peak[sl]) g_peak[sl] = a;
       g_lowor[sl] |= (uint32_t)in[i] & 0xFFu;                // padding bits: must stay 0 if aligned
-      int32_t o = 0;
+      int64_t o = 0;
+      int64_t tone = (int64_t)((int32_t)sine32[(g_ph >> 16) & 31] << 16);
+      tone = g_tlvl >= 0 ? tone >> g_tlvl : tone << (-g_tlvl);       // -12 dBFS - 6*lvl (lvl -2 = 0 dBFS)
+      if (tone > 0x7FFFFF00LL) tone = 0x7FFFFF00LL; else if (tone < -0x7FFFFF00LL) tone = -0x7FFFFF00LL;
+      if (sl == ns - 1) g_ph += tinc[g_tf];
       if (g_out) {
         int32_t src = in[i];
         if (g_route >= 0) {                                  // same frame's chosen slot
@@ -162,9 +190,17 @@ void SAI1_IRQHandler(void) {
           int k = base + g_route;
           src = (base >= 0 && k < 16 && g_route < (int)ns) ? in[k] : 0;
         }
-        o = src >> g_shift;
+        o = g_shift >= 0 ? (int64_t)(src >> g_shift) : (int64_t)src << (-g_shift);   // gain
       }
+      if (g_tone) o = g_mix ? o + (tone >> 3) : tone;        // mix: tone at -30 dBFS under the guitar
+      if (sl < 4) o *= opat[g_pat][sl];                      // per-output-slot sign/mute pattern
+      if (o > 0x7FFFFF00LL) o = 0x7FFFFF00LL; else if (o < -0x7FFFFF00LL) o = -0x7FFFFF00LL;
+      { uint32_t oa = (uint32_t)((o < 0 ? -o : o) >> 8); if (oa > g_opeak[sl]) g_opeak[sl] = oa; }
       S->TDR[0] = (uint32_t)o;
+      if (sl == 0) {
+        if (g_capstate == 1 && a > 200000u) { g_capstate = 2; g_capn = 0; }
+        if (g_capstate == 2) { g_cap[g_capn][0] = in[i]; g_cap[g_capn][1] = (int32_t)o; if (++g_capn >= CAPN) g_capstate = 3; }
+      }
       if (++g_slot >= ns) { g_slot = 0; g_frames++; }
     }
   }
@@ -183,6 +219,14 @@ static void ak_w(uint8_t r, uint8_t v) {
   LPI2C2->MSR = 0x7F00u;
 }
 
+static const uint8_t ik_codec[0x15] = {0x37,0xfd,0x1c,0x00,0x22,0x22,0x30,0x30,0x30,0x30,0x22,0x00,0x00,0x00,
+                                       0x18,0x18,0x18,0x18,0x04,0x05,0x0a};
+static void codec_rewrite(void) {          // IK's register set; RSTN cycled
+  ak_w(0x00, 0x36);
+  for (uint8_t r = 0x01; r <= 0x14; r++) if (r != 0x0C) ak_w(r, ik_codec[r]);
+  for (volatile int d = 0; d < 3000000; d++) {}
+  ak_w(0x00, 0x37);
+}
 static void clocks_init(void) {
   const clock_audio_pll_config_t pll = {.loopDivider = 30, .postDivider = 1,
                                         .numerator = 1056, .denominator = 10000};  // 722.5344 MHz
@@ -213,7 +257,8 @@ static void sai_start(void) {
   S->RCSR = I2S_RCSR_SR_MASK | I2S_RCSR_FR_MASK; S->RCSR = 0;
   uint32_t ns = g_fmt->slots, sywd = g_fmt->sywd, fse = g_fmt->fse;
   uint32_t r2 = I2S_RCR2_MSEL(1) | I2S_RCR2_BCD(1) | I2S_RCR2_DIV(0) | (g_bcp ? I2S_RCR2_BCP_MASK : 0);  // BCLK = MCLK/2
-  uint32_t r4 = I2S_RCR4_FRSZ(ns - 1) | I2S_RCR4_SYWD(sywd - 1) | I2S_RCR4_MF(1) | I2S_RCR4_FSE(fse) | I2S_RCR4_FSD(1);
+  uint32_t r4 = I2S_RCR4_FRSZ(ns - 1) | I2S_RCR4_SYWD(sywd - 1) | I2S_RCR4_MF(1) | I2S_RCR4_FSE(fse) | I2S_RCR4_FSD(1)
+              | I2S_RCR4_FCONT_MASK;   // on FIFO error, resume at the same slot (keeps channel alignment)
   uint32_t r5 = I2S_RCR5_WNW(31) | I2S_RCR5_W0W(31) | I2S_RCR5_FBT(31);
   S->RCR1 = I2S_RCR1_RFW(15);
   S->RCR2 = r2;                                   // async: RX is the master
@@ -222,8 +267,9 @@ static void sai_start(void) {
   S->TCR1 = I2S_TCR1_TFW(16);
   S->TCR2 = I2S_TCR2_SYNC(1) | (r2 & ~I2S_TCR2_SYNC_MASK);   // TX synchronous to RX
   S->TCR3 = I2S_TCR3_TCE(1);
-  S->TCR4 = r4; S->TCR5 = r5; S->TMR = 0;
-  for (int i = 0; i < 16; i++) S->TDR[0] = 0;     // prefill (multiple of every slot count)
+  S->TCR4 = (r4 & ~I2S_TCR4_FSE_MASK) | I2S_TCR4_FSE(g_txfse);   // TX data 1 bit after sync (codec SDIN timing)
+  S->TCR5 = r5; S->TMR = 0;
+  for (int i = 0; i < 24; i++) S->TDR[0] = 0;     // 24 words = 6 frames of slack, never overfills the 32-word FIFO
   g_slot = 0; g_frames = 0; g_rxerr = 0; g_txerr = 0;
   for (int i = 0; i < 8; i++) { g_peak[i] = 0; g_lowor[i] = 0; }
   S->TCSR = I2S_TCSR_TE_MASK | I2S_TCSR_BCE_MASK;
@@ -244,38 +290,70 @@ int main(void) {
   IOMUXC_SetPinMux(IOMUXC_GPIO_SD_B1_10_LPI2C2_SDA, 1U); IOMUXC_SetPinConfig(IOMUXC_GPIO_SD_B1_10_LPI2C2_SDA, I2C_PADCFG);
   lpi2c_cfg(LPI2C2);
 
+  CCM->CCGR1 |= (3u << 26); CCM->CCGR2 |= (3u << 26);          // GPIO1, GPIO3 (GPIO2 above)
+  for (unsigned k = 0; k < NCP; k++) cp_state[k] = 'z';
   ak_w(0x00, 0x36);                 // codec: powered but held in reset (RSTN=0) while clocks start
   clocks_init(); pins_init(); sai_start();
   for (volatile int d = 0; d < 3000000; d++) {}
   ak_w(0x00, 0x37);                 // release RSTN: codec syncs to our MCLK/BCLK/SYNC
 
-  uint32_t last = 0, t0 = tusb_time_millis_api(); char ln[256];
+  uint32_t last = 0, t0 = tusb_time_millis_api(); char ln[400];
   while (1) {
     tud_task();
-    static int armed = 0;
+    static int armed = 0; static char pend = 0;
     while (tud_cdc_available()) {
       char c = (char)tud_cdc_read_char(); int re = 0;
-      if (c == '!') { armed = 1; continue; }
+      if (c == '!') { armed = 1; pend = 0; continue; }
       if (!armed) continue;
+      if (pend == 'P') { unsigned k = (unsigned)(c - '0'); if (k < NPAT) g_pat = (int)k; pend = 0; armed = 0; continue; }
+      if (pend) { unsigned k = (unsigned)(c - '1'); if (k < NCP) cp_set(k, pend); pend = 0; armed = 0; continue; }
+      if (c == 'H' || c == 'L' || c == 'Z' || c == 'P') { pend = (char)(c == 'Z' ? 'z' : c); continue; }
       armed = 0;
+      if (c == 't') g_tone = !g_tone;
+      if (c == 'R') codec_rewrite();
       for (unsigned i = 0; i < sizeof fmt / sizeof fmt[0]; i++) if (fmt[i].id == c) { g_fmt = &fmt[i]; re = 1; }
       if (c == 'p') { g_bcp = !g_bcp; re = 1; }
+      if (c == 'X') { g_txfse = !g_txfse; re = 1; }
       if (c == 'o') g_out = !g_out;
-      if (c == 'g' && g_shift > 0) g_shift--;
+      if (c == 'g' && g_shift > -4) g_shift--;          // louder, down to +24 dB
+      if (c == 'G' && g_shift < 4) g_shift++;           // quieter
+      if (c == 'x') g_mix = !g_mix;
+      if (c == 'F') g_tf = (g_tf + 1) % 5;
+      if (c == 'w') g_pat = (g_pat + 1) % (int)NPAT;
+      if (c == 'D') g_capstate = 1;
+      if (c == 'C') { g_capn = 0; g_capstate = 2; }      // capture now (no trigger)
+      if (c == 'k' && g_tlvl < 4) g_tlvl++;          // tone quieter
+      if (c == 'K' && g_tlvl > -2) g_tlvl--;         // tone louder, up to 0 dBFS
       if (c >= '1' && c <= '8') g_route = c - '1';
       if (c == '0') g_route = -1;
       if (c == 'q') { __DSB(); SCB->AIRCR = (0x5FAUL << 16) | (1UL << 2); for (;;) {} }
       if (re) { g_out = 0; ak_w(0x00, 0x36); sai_start(); for (volatile int d = 0; d < 3000000; d++) {} ak_w(0x00, 0x37); }
     }
+    if (g_capstate == 3 && tud_cdc_connected()) {
+      static char cl[96];
+      for (int k = 0; k < CAPN; k++) {
+        int m = snprintf(cl, sizeof cl, "CAP %d %08lx %08lx\r\n", k, (unsigned long)(uint32_t)g_cap[k][0], (unsigned long)(uint32_t)g_cap[k][1]);
+        for (int st = 0; tud_cdc_write_available() < (uint32_t)m && st < 200000; st++) tud_task();
+        tud_cdc_write(cl, (uint32_t)m); tud_cdc_write_flush();
+      }
+      g_capstate = 0;
+    }
     uint32_t now = tusb_time_millis_api();
     if (now - last >= 500 && tud_cdc_connected()) {
       last = now;
-      int n = snprintf(ln, sizeof ln, "[%c %s bcp=%d] frames=%lu err rx=%lu tx=%lu out=%s route=%d gain=-%ddB | peak",
-                       g_fmt->id, g_fmt->desc, g_bcp, (unsigned long)g_frames, (unsigned long)g_rxerr,
-                       (unsigned long)g_txerr, g_out ? "ON" : "muted", g_route + 1, 6 * g_shift);
+      int n = snprintf(ln, sizeof ln, "[%c %s bcp=%d txfse=%d] frames=%lu err rx=%lu tx=%lu out=%s route=%d gain=%+ddB | peak",
+                       g_fmt->id, g_fmt->desc, g_bcp, g_txfse, (unsigned long)g_frames, (unsigned long)g_rxerr,
+                       (unsigned long)g_txerr, g_out ? "ON" : "muted", g_route + 1, -6 * g_shift);
       for (unsigned s = 0; s < g_fmt->slots && n < (int)sizeof ln - 20; s++) {
         n += snprintf(ln + n, sizeof ln - n, " s%u=%06lx/%02lx", s + 1, (unsigned long)g_peak[s], (unsigned long)g_lowor[s]);
         g_peak[s] = 0; g_lowor[s] = 0; }
+      n += snprintf(ln + n, sizeof ln - n, " | OUT");
+      for (unsigned s2 = 0; s2 < g_fmt->slots && n < (int)sizeof ln - 16; s2++) { n += snprintf(ln + n, sizeof ln - n, " %06lx", (unsigned long)g_opeak[s2]); g_opeak[s2] = 0; }
+      n += snprintf(ln + n, sizeof ln - n, " | pat=%d%d%d%d tone=%d %luHz %ddBFS mix=%d gpio",
+                    opat[g_pat][0], opat[g_pat][1], opat[g_pat][2], opat[g_pat][3], g_tone,
+                    (unsigned long)(44100u * tinc[g_tf] / 32u / 65536u), -12 - 6 * g_tlvl, g_mix);
+      for (unsigned k = 0; k < NCP && n < (int)sizeof ln - 16; k++)
+        n += snprintf(ln + n, sizeof ln - n, " %u:%c%lu", k + 1, cp_state[k], (unsigned long)((CP[k].g->PSR >> CP[k].bit) & 1u));
       n += snprintf(ln + n, sizeof ln - n, "\r\n");
       tud_cdc_write(ln, (uint32_t)n); tud_cdc_write_flush();
     }

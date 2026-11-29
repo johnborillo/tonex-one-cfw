@@ -18,7 +18,8 @@ def find_tty(vid="cafe"):
     return None
 
 secs = float(sys.argv[1]) if len(sys.argv) > 1 else 5
-cmds = sys.argv[2] if len(sys.argv) > 2 else ""
+raw = sys.argv[2] if len(sys.argv) > 2 else ""
+cmds = raw.split(",") if "," in raw else list(raw)   # "ab" = two cmds; "H1,R" = tokens
 t0 = time.time(); tty = None
 while not tty and time.time() - t0 < 30:
     tty = find_tty(); time.sleep(0.5)
@@ -29,7 +30,7 @@ t0 = time.time(); nxt = t0 + 1.0; buf = b""
 while time.time() - t0 < secs:
     if cmds and time.time() >= nxt:
         s.write(b"!" + cmds[0].encode()); print(">> sent %r" % cmds[0], flush=True)
-        cmds = cmds[1:]; nxt = time.time() + 1.2
+        cmds = cmds[1:]; nxt = time.time() + 0.6
     buf += s.read(4096)
     while b"\n" in buf:
         line, buf = buf.split(b"\n", 1)
