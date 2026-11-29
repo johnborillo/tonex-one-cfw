@@ -35,6 +35,12 @@ static void add_bank(const char *pfx, int first_idx, GPIO_Type *g, int first_bit
 
 // Free-running 24-bit SysTick (core clock) extended to 32 bits. Never stalls: if SysTick
 // somehow doesn't count, a bounded spin keeps the loop (and the final reset) moving.
+#ifndef PID_BEACON
+#define PID_BEACON 0
+#endif
+#define PB(n) do { if ((n) == PID_BEACON) { __asm volatile("dsb"); \
+  SCB->AIRCR = (0x5FAUL << 16) | (1UL << 2); for (;;) {} } } while (0)
+
 static uint32_t g_now, g_last;
 static inline uint32_t now(void) {
   uint32_t v = SysTick->VAL;
@@ -48,6 +54,7 @@ static inline void wait_until(uint32_t t) {
 
 int main(void) {
   board_init();   // clocks (600 MHz); built with -DPROBE_SKIP_MPU
+  PB(1);
 
   CCM->CCGR1 |= (3u << 26);   // GPIO1
   CCM->CCGR0 |= (3u << 30);   // GPIO2
@@ -69,6 +76,7 @@ int main(void) {
     if (p->g == GPIO1) m1 |= 1u << p->bit; else if (p->g == GPIO2) m2 |= 1u << p->bit; else m3 |= 1u << p->bit;
   }
 
+  PB(2);
   SysTick->CTRL = 0; SysTick->LOAD = 0xFFFFFFu; SysTick->VAL = 0;
   SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_ENABLE_Msk;   // core clock, no IRQ
   g_last = SysTick->VAL; g_now = 0;
@@ -76,7 +84,8 @@ int main(void) {
   const uint32_t bt = clk / BAUD;
   uint32_t t = now() + bt * 20;
 
-  for (int rep = 0; rep < 4800; rep++) {          // 12 chars @9600 = 12.5 ms -> ~60 s
+  for (int rep = 0; rep < 4800; rep++) {
+    if (rep == 1) PB(3);          // 12 chars @9600 = 12.5 ms -> ~60 s
     for (int c = 0; c < NCH + 2; c++) {           // +2 idle chars between names for resync
       for (int b = 0; b < 10; b++) {              // start, 8 data LSB-first, stop
         uint32_t v1 = 0, v2 = 0, v3 = 0;
