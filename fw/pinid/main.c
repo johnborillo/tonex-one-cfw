@@ -17,6 +17,9 @@
 #define PAD_OD_PU 0xF808u
 #define BAUD 9600u
 #define NCH 10                       // "XXXXXXXX\r\n"
+#ifndef PID_REPS
+#define PID_REPS 10400                  // x 12.5 ms ~= 130 s
+#endif
 
 typedef struct { GPIO_Type *g; uint8_t bit; uint8_t idx; char name[NCH + 1]; } pin_t;
 static pin_t pins[70];
@@ -84,7 +87,7 @@ int main(void) {
   const uint32_t bt = clk / BAUD;
   uint32_t t = now() + bt * 20;
 
-  for (int rep = 0; rep < 4800; rep++) {
+  for (int rep = 0; rep < PID_REPS; rep++) {
     if (rep == 1) PB(3);          // 12 chars @9600 = 12.5 ms -> ~60 s
     for (int c = 0; c < NCH + 2; c++) {           // +2 idle chars between names for resync
       for (int b = 0; b < 10; b++) {              // start, 8 data LSB-first, stop
