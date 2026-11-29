@@ -161,6 +161,31 @@ static void pad_drive(int idx, char st) {       // any pad by IOMUX index -> GPI
   *(volatile uint32_t *)(0x401F8014u + 4u * idx) = 5u;
   if (st == 'H') { G->DR |= m; G->GDIR |= m; } else if (st == 'L') { G->DR &= ~m; G->GDIR |= m; } else G->GDIR &= ~m;
 }
+// IK's QTIMER pads: drive a 50% square wave on one of them (charge-pump-clock hypothesis)
+static const struct { TMR_Type *t; uint8_t ch; uint8_t gate; uint32_t mux, pad; } QP[12] = {
+  {TMR3, 0, 15, 0x401F80FCu, 0x401F82ECu}, {TMR3, 1, 15, 0x401F8100u, 0x401F82F0u},   // a AD_B1_00, b AD_B1_01
+  {TMR3, 2, 15, 0x401F8104u, 0x401F82F4u}, {TMR3, 3, 15, 0x401F8108u, 0x401F82F8u},   // c AD_B1_02, d AD_B1_03
+  {TMR2, 0, 14, 0x401F8148u, 0x401F8338u}, {TMR2, 1, 14, 0x401F814Cu, 0x401F833Cu},   // e B0_03,    f B0_04
+  {TMR2, 2, 14, 0x401F8150u, 0x401F8340u}, {TMR2, 3, 14, 0x401F81A0u, 0x401F8390u},   // g B0_05,    h B1_09
+  {TMR4, 0,  8, 0x401F8160u, 0x401F8350u}, {TMR4, 1,  8, 0x401F8164u, 0x401F8354u},   // i B0_09,    j B0_10
+  {TMR4, 2,  8, 0x401F8168u, 0x401F8358u}, {TMR4, 3,  8, 0x401F81A8u, 0x401F8398u} }; // k B0_11,    l B1_11
+static const struct { GPIO_Type *g; uint8_t bit; } QG[12] = {
+  {GPIO1,16},{GPIO1,17},{GPIO1,18},{GPIO1,19},{GPIO2,3},{GPIO2,4},{GPIO2,5},{GPIO2,25},{GPIO2,9},{GPIO2,10},{GPIO2,11},{GPIO2,27} };
+static const uint16_t qcmp[7] = {0, 1499, 749, 299, 149, 74, 36};   // off, 50k,100k,250k,500k,1M,2M (IPG 150 MHz)
+static void qt_clock(unsigned k, unsigned fi) {
+  if (k >= 12 || fi >= 7) return;
+  TMR_Type *T = QP[k].t; unsigned c = QP[k].ch;
+  CCM->CCGR6 |= (3u << (2 * QP[k].gate));
+  T->CHANNEL[c].CTRL = 0; T->CHANNEL[c].SCTRL = 0;
+  if (fi == 0) { *(volatile uint32_t *)QP[k].mux = 5u; return; }        // back to GPIO (input)
+  T->CHANNEL[c].SCTRL = TMR_SCTRL_OEN_MASK;
+  T->CHANNEL[c].LOAD = 0; T->CHANNEL[c].CNTR = 0;
+  T->CHANNEL[c].COMP1 = qcmp[fi]; T->CHANNEL[c].CMPLD1 = qcmp[fi];
+  T->CHANNEL[0].ENBL |= (uint16_t)(1u << c);
+  T->CHANNEL[c].CTRL = TMR_CTRL_CM(1) | TMR_CTRL_PCS(8) | TMR_CTRL_LENGTH_MASK | TMR_CTRL_OUTMODE(3);
+  *(volatile uint32_t *)QP[k].pad = 0x1088u;                            // weak drive
+  *(volatile uint32_t *)QP[k].mux = 1u;                                 // ALT1 = QTIMER
+}
 static void cp_set(unsigned k, char st) {
   GPIO_Type *G = CP[k].g; uint32_t m = 1u << CP[k].bit;
   *(volatile uint32_t *)(0x401F8204u + 4u * CP[k].idx) = 0x1088u;   // weakest drive: safe if contended
@@ -316,6 +341,45 @@ int main(void) {
       char c = (char)tud_cdc_read_char(); int re = 0;
       if (c == '!') { armed = 1; pend = 0; continue; }
       if (!armed) continue;
+      if (pend == 'S') {                                   // "!Snnn": SION readback self-test on pad idx nnn
+        wbuf[wn++] = c;
+        if (wn == 3) {
+          int idx = (wbuf[0]-'0')*100 + (wbuf[1]-'0')*10 + (wbuf[2]-'0');
+          GPIO_Type *G; int bit;
+          if (idx < 32) { G = GPIO4; bit = idx; } else if (idx < 42) { G = GPIO3; bit = 18 + idx - 32; }
+          else if (idx < 74) { G = GPIO1; bit = idx - 42; } else if (idx < 106) { G = GPIO2; bit = idx - 74; }
+          else if (idx < 112) { G = GPIO3; bit = 12 + idx - 106; } else { G = GPIO3; bit = idx - 112; }
+          volatile uint32_t *mx = (volatile uint32_t *)(0x401F8014u + 4u * (unsigned)idx);
+          uint32_t old = *mx; *mx = old | 0x10u;
+          uint32_t m = 1u << bit; int tog = 0, prev = (int)((G->PSR & m) != 0);
+          for (int i = 0; i < 20000; i++) { int v = (int)((G->PSR & m) != 0); tog += (v != prev); prev = v; }
+          *mx = old;
+          static char sl2[80]; int n3 = snprintf(sl2, sizeof sl2, "SION %03d mux=%02lx toggles=%d\r\n", idx, (unsigned long)old, tog);
+          tud_cdc_write(sl2, (uint32_t)n3); tud_cdc_write_flush(); pend = 0; armed = 0; wn = 0;
+        }
+        continue;
+      }
+      if (pend == 'V') {                                   // "!V" + pad letter: count pad toggles via SION
+        unsigned k = (unsigned)(c - 'a');
+        if (k < 12) {
+          *(volatile uint32_t *)QP[k].mux |= 0x10u;          // SION: pad input path on, readable in GPIO PSR
+          uint32_t m = 1u << QG[k].bit; int tog = 0, prev = (int)((QG[k].g->PSR & m) != 0);
+          for (int i = 0; i < 20000; i++) { int v = (int)((QG[k].g->PSR & m) != 0); tog += (v != prev); prev = v; }
+          TMR_Type *T = QP[k].t; unsigned ch = QP[k].ch;
+          uint16_t c1 = T->CHANNEL[ch].CNTR; for (volatile int d = 0; d < 100; d++) {} uint16_t c2 = T->CHANNEL[ch].CNTR;
+          static char vl[200]; int n2 = snprintf(vl, sizeof vl,
+            "VERIFY %c toggles=%d level=%d cntr %u->%u ctrl=%04x sctrl=%04x comp1=%u enbl=%04x ccgr6=%08lx mux=%02lx\r\n",
+            c, tog, prev, c1, c2, T->CHANNEL[ch].CTRL, T->CHANNEL[ch].SCTRL, T->CHANNEL[ch].COMP1, T->CHANNEL[0].ENBL,
+            (unsigned long)CCM->CCGR6, (unsigned long)*(volatile uint32_t *)QP[k].mux);
+          tud_cdc_write(vl, (uint32_t)n2); tud_cdc_write_flush();
+        }
+        pend = 0; armed = 0; continue;
+      }
+      if (pend == 'T') {                                   // "!T" + pad letter a..l + freq digit 0..6
+        wbuf[wn++] = c;
+        if (wn == 2) { qt_clock((unsigned)(wbuf[0] - 'a'), (unsigned)(wbuf[1] - '0')); pend = 0; armed = 0; wn = 0; }
+        continue;
+      }
       if (pend == 'G') {                                   // "!Gnnn" + H/L/Z : drive pad idx nnn
         wbuf[wn++] = c;
         if (wn == 4) { int idx = (wbuf[0]-'0')*100 + (wbuf[1]-'0')*10 + (wbuf[2]-'0'); pad_drive(idx, wbuf[3] == 'Z' ? 'z' : wbuf[3]); pend = 0; armed = 0; wn = 0; }
@@ -335,6 +399,9 @@ int main(void) {
       if (c == 'H' || c == 'L' || c == 'Z' || c == 'P') { pend = (char)(c == 'Z' ? 'z' : c); continue; }
       if (c == 'W') { pend = 'W'; wn = 0; continue; }
       if (c == 'G') { pend = 'G'; wn = 0; continue; }
+      if (c == 'T') { pend = 'T'; wn = 0; continue; }
+      if (c == 'V') { pend = 'V'; wn = 0; continue; }
+      if (c == 'S') { pend = 'S'; wn = 0; continue; }
       if (c == 'Q') {
         static char ql[160]; int m = snprintf(ql, sizeof ql, "CODEC");
         for (int r = 0; r <= 0x14; r++) { int v = lpi2c_rdreg(LPI2C2, AK_ADDR, (uint8_t)r); m += snprintf(ql + m, sizeof ql - m, " %02x", v < 0 ? 0xEE : v); }

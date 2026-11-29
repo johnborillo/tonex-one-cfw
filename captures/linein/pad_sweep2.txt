@@ -1,0 +1,27 @@
+  baseline (AD_B0_03 low, B1_04 high) L  -57.4 dBFS (THD+N  -4.9 dB)   R  -56.9 dBFS (THD+N  -5.2 dB)
+  B1_05     HIGH  -56.9 | LOW  -56.9 | after release  -57.3 dBFS
+  B1_06     HIGH  -56.9 | LOW  -56.9 | after release  -57.3 dBFS
+  B1_07     HIGH  -56.9 | LOW  -56.9 | after release  -57.3 dBFS
+  B1_08     HIGH  -56.9 | LOW  -56.9 | after release  -57.3 dBFS
+  B1_09     HIGH  -56.9 | LOW  -56.9 | after release  -57.3 dBFS
+  B1_10     HIGH  -56.8 | LOW  -56.8 | after release  -57.3 dBFS
+  B1_11     HIGH  -56.8 | LOW  -56.8 | after release  -57.3 dBFS
+  B1_12     HIGH  -56.8 | LOW  -56.8 | after release  -57.3 dBFS
+  B1_13     HIGH  -56.8 | LOW  -56.8 | after release  -57.2 dBFS
+  B1_14     HIGH  -56.8 | LOW  -56.8 | after release  -57.2 dBFS
+  B1_15     HIGH  -56.8 | LOW  -56.8 | after release  -57.2 dBFS
+  SD_B0_00  HIGH  -56.8 | LOW  -56.8 | after release  -57.2 dBFS
+  SD_B0_01  HIGH  -56.8 | LOW  -56.8 | after release  -57.2 dBFS
+  SD_B0_02  HIGH  -56.8 | LOW  -56.7 | after release  -57.2 dBFS
+  SD_B0_03  HIGH  -56.7 | LOW  -56.7 | after release  -57.2 dBFS
+  SD_B0_04  HIGH  -56.7 | LOW  -56.7 | after release  -57.1 dBFS
+  SD_B0_05  HIGH  -56.7 | LOW  -56.7 | after release  -57.2 dBFS
+  SD_B1_00  HIGH  -56.7 | LOW  -56.7 | after release  -57.2 dBFS
+  SD_B1_01  HIGH  -56.7 | LOW  -56.7 | after release  -57.2 dBFS
+  SD_B1_02  HIGH  -56.7 | LOW  -56.7 | after release  -57.1 dBFS
+  SD_B1_03  HIGH  -56.7 | LOW  -56.7 | after release  -57.1 dBFS
+  SD_B1_04  HIGH  -56.7 | LOW  -56.7 | after release  -57.1 dBFS
+  SD_B1_05  HIGH  -56.7 | LOW  -56.7 | after release  -57.1 dBFS
+  SD_B1_06  HIGH  -56.7 | LOW  -56.6 | after release  -57.1 dBFS
+  SD_B1_07  HIGH  -56.7 | LOW  -56.7 | after release  -57.1 dBFS
+  SD_B1_09  HIGH  -56.7 | LOW  -56.7 | after release  -57.1 dBFS

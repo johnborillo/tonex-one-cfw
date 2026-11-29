@@ -360,5 +360,17 @@ pedal OUTPUT → server rear Line In (tools/linein.py, tools/gpio_sweep.py, tool
   rail boost), DC jack. Remaining suspects for the missing rail: a QTIMER output clocking a charge
   pump (IK drives QTIMER2/3/4 on 12 pins), SD_B1_08/09, GPIO5/SNVS pins.
 
+**Remote follow-up (same day):**
+- **B1_04 = codec PDN, held only by the pad keeper** (no external pull): driving it low and releasing
+  leaves the codec powered down (I2C dead). Must be driven HIGH (then rewrite codec config).
+  The first pad sweep was invalid after B1_04; redone with B1_04 high: B1_05..B1_15, SD_B0_00..05,
+  SD_B1_00..07, SD_B1_09 — no effect at either level.
+- QTIMER square waves 50k/100k/250k/500k/1M/2M on all 12 of IK's QTIMER pads (counters verified
+  running; pad output not directly verified): no effect on the output.
+- Method note: SION does NOT make GPIO PSR read a pad in a non-GPIO mux mode (it enables the selected
+  ALT function's input path). The earlier "MCLK/QTIMER self-check read 0 toggles" proved nothing.
+- Remaining candidates: SD_B1_08 (resets the pedal when driven), combinations/sequences, GPIO5/SNVS
+  pads, or a signal needing a specific waveform. Next step is observational (analyzer on stock).
+
 **Next:** map the A↔B 2×10 header with pin-ID (probe-touch each header pin) and, on stock firmware,
 record each header pin with the logic analyzer → identifies the analog-board enables/clocks.
