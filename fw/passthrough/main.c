@@ -720,6 +720,9 @@ int main(void) {
       g_capstate = 0;
     }
     uint32_t now = tusb_time_millis_api();
+#ifdef TONEX_DSP
+    dsp_meter_tick(now);   // optional 20 Hz UI meters (!sMT1), default off
+#endif
     if (now - last >= 500 && tud_cdc_connected()) {
       last = now;
       int n = snprintf(ln, sizeof ln, "[%c %s bcp=%d txfse=%d] frames=%lu err rx=%lu tx=%lu out=%s route=%d gain=%+ddB | peak",
@@ -737,14 +740,21 @@ int main(void) {
         n += snprintf(ln + n, sizeof ln - n, " %u:%c%lu", k + 1, cp_state[k], (unsigned long)((CP[k].g->PSR >> CP[k].bit) & 1u));
       n += snprintf(ln + n, sizeof ln - n, "\r\n");
       // Metadata is a separate line so existing status consumers remain usable.
+#ifdef TONEX_DSP
+      dsp_cdc_room((uint32_t)n);   // DSP builds also stream meters: never truncate a status line
+#endif
       tud_cdc_write(ln, (uint32_t)n); tud_cdc_write_flush();
       n = snprintf(ln, sizeof ln, "AUDIO fw=%s ready=%d i2cerr=%lu uptime_ms=%lu cpu_hz=%lu volume_reg=%02x timeout_ms=%lu clips=%lu\r\n",
                    AUDIO_FIRMWARE_ID, g_audio_ready, (unsigned long)g_codec_errors,
                    (unsigned long)(now - t0), (unsigned long)SystemCoreClock,
                    g_output_volume, (unsigned long)g_timeout_ms, (unsigned long)g_clips);
+#ifdef TONEX_DSP
+      dsp_cdc_room((uint32_t)n);
+#endif
       tud_cdc_write(ln, (uint32_t)n); tud_cdc_write_flush();
 #ifdef TONEX_DSP
       n = dsp_status(ln, sizeof ln);
+      dsp_cdc_room((uint32_t)n);
       tud_cdc_write(ln, (uint32_t)n); tud_cdc_write_flush();
 #ifdef TONEX_A2_RUNTIME
       dsp_slots_status();

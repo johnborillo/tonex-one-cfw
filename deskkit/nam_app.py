@@ -1,0 +1,644 @@
+#!/usr/bin/env python3
+"""ToneX One NAM desktop app: local helper + browser UI (http://127.0.0.1:8765).
+
+Run from the desk kit folder (next to desk_load.py, capture_upload.py, ...):
+    python nam_app.py                 # opens the UI in your browser
+    python nam_app.py --no-browser    # helper only
+
+What it does (RAM firmware; unplug/replug always returns to stock ToneX):
+- Start NAM: loads the runtime A2 firmware muted, switches to 48 kHz, re-uploads the
+  captures last assigned to slots A/B from the PC library, enables UI meters.
+- Captures library on this PC: add (validated A2-Lite .nam), rename, delete; load any
+  capture into pedal slot A or B. Optional per-capture settings stay optional.
+- Play: mode A / B / A+B stereo, bypass, mute, input (model drive), output level,
+  input/output meters, optional Calibrate (session only, never a startup default).
+Only binds to 127.0.0.1. One worker thread owns the serial port.
+"""
+import argparse
+import concurrent.futures
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import queue
+import re
+import shutil
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = Path(__file__).resolve().parent
+DEFAULT_ELF = 'passthrough-nam.elf'
+FULL_SCALE = 8388608.0
+OUTPUT_MIN_DB, OUTPUT_MAX_DB = -40.0, 6.0
+TRIM_MIN, TRIM_MAX = -2, 3            # model input trim in 6 dB steps (-12..+18 dB)
+CAL_TARGET_DBFS = -6.0                # calibrate: loudest playing should peak near this
+CAL_QUIETEST_DBFS = -45.0             # quieter "loudest" playing is not a calibration signal
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024
+
+
+# ----------------------------------------------------------------------------- pure helpers
+
+def dbfs(peak):
+    return -120.0 if peak <= 0 else max(-120.0, 20.0 * math.log10(peak / FULL_SCALE))
+
+
+def output_tokens(db):
+    """Output level -> sample gain (-18 or -12 dB) + paired DAC attenuation (0.5 dB steps)."""
+    if not OUTPUT_MIN_DB <= db <= OUTPUT_MAX_DB:
+        raise ValueError(f'output must be {OUTPUT_MIN_DB:g}..{OUTPUT_MAX_DB:+g} dB')
+    db = round(db * 2) / 2
+    sample, dac = (-18, db) if db <= 0 else (-12, db - 6)
+    return [f'l{sample:+03d}', f'v{0x18 + int(round(-2 * dac)):02x}']
+
+
+def trim_token(steps):
+    if type(steps) is not int or not TRIM_MIN <= steps <= TRIM_MAX:
+        raise ValueError('input must be -12..+18 dB in 6 dB steps')
+    return f'sT{"+" if steps >= 0 else "-"}{abs(steps)}'
+
+
+def gain_from_register(value):
+    return ((value >> 4) & 15) * 3 - 6        # AK4619 MGN1L: 0010 = 0 dB, 3 dB steps
+
+
+def recommend_gain(peak_dbfs, current_gain_db):
+    """Largest datasheet step (3 dB, -6..+27) keeping the measured loudest peak <= target."""
+    if peak_dbfs <= CAL_QUIETEST_DBFS:
+        raise ValueError(f'loudest peak was only {peak_dbfs:.1f} dBFS - play your loudest chords '
+                         'during the measurement (or check the cable)')
+    headroom = CAL_TARGET_DBFS - peak_dbfs
+    target = current_gain_db + math.floor(headroom / 3) * 3
+    return max(-6, min(27, target))
+
+
+def mode_tokens(mode):
+    """A2 listen modes: the DAC only hears a model with ADC input, output on and 48 kHz."""
+    if mode in ('a', 'b'):
+        return ['sU%dS' % (0 if mode == 'a' else 1), 'sA2L', 'r0', 'm1']
+    if mode == 'stereo':
+        return ['sA2S', 'r0', 'm1']
+    raise ValueError('mode must be a, b or stereo')
+
+
+def parse_fields(line):
+    return dict(re.findall(r'(\w+)=(\S+)', line))
+
+
+def apply_line(state, line):
+    """Update the shared UI state from one pedal status line. Returns True if meters changed."""
+    if line.startswith('MTR '):
+        f = parse_fields(line)
+        m = state['meters']
+        for key in ('in', 'l', 'r'):
+            m[key] = dbfs(int(f.get(key, '0'), 16))
+            m[key + '_hold'] = max(m.get(key + '_hold', -120.0), m[key])
+        m['clip_in'] = m['in'] > -0.5
+        m['clips'] = int(f.get('clips', '0'))
+        state['calibration']['peak'] = max(state['calibration'].get('peak', -120.0), m['in'])
+        return True
+    if line.startswith('DSP '):
+        f = parse_fields(line)
+        d = state['dsp']
+        for key in ('rate', 'late', 'proc_max', 'deadline_cycles', 'guard', 'dac'):
+            if key in f and f[key].lstrip('-').isdigit():
+                d[key] = int(f[key])
+        d['mode'] = f.get('mode', d.get('mode'))
+        d['proc'] = f.get('proc', d.get('proc'))
+        d['nam_model'] = f.get('nam_model', d.get('nam_model'))
+        if d.get('deadline_cycles'):
+            d['cpu'] = round(100.0 * d.get('proc_max', 0) / d['deadline_cycles'], 1)
+    elif line.startswith('A2 '):
+        f = parse_fields(line)
+        state['dsp']['stereo'] = f.get('a2_stereo') == '1'
+        state['dsp']['bal'] = f.get('bal')
+        state['dsp']['trim'] = f.get('a2_trim')
+    elif line.startswith('A2SLOT '):
+        try:
+            slot = json.loads(line[7:])
+            state['slots'][int(slot['slot'])] = slot
+        except (ValueError, KeyError, TypeError):
+            pass
+    elif line.startswith('[a '):
+        state['audio']['out'] = 'ON' if 'out=ON' in line else 'muted'
+        errs = re.search(r'err rx=(\d+) tx=(\d+)', line)
+        if errs:
+            state['audio']['fifo_errors'] = int(errs.group(1)) + int(errs.group(2))
+    elif line.startswith('AUDIO '):
+        f = parse_fields(line)
+        a = state['audio']
+        for key in ('ready', 'i2cerr', 'uptime_ms', 'timeout_ms'):
+            if key in f and f[key].isdigit():
+                a[key] = int(f[key])
+        a['firmware'] = f.get('fw', a.get('firmware'))
+    elif line.startswith('CODEC '):
+        parts = line.split()
+        if len(parts) == 22:
+            state['audio']['input_gain_db'] = gain_from_register(int(parts[5], 16))
+    return False
+
+
+def new_state():
+    return {'device': 'searching', 'message': '', 'busy': None, 'meters': {}, 'dsp': {}, 'audio': {},
+            'slots': {}, 'ui': {'mode': None, 'bypass': False, 'muted': True, 'output_db': 0.0,
+                                'trim_steps': 0},
+            'calibration': {}, 'library': [], 'assigned': {}, 'error': None}
+
+
+# ----------------------------------------------------------------------------- PC library
+
+class Library:
+    """Captures saved on this PC. index.json keeps names and the last A/B assignment."""
+
+    def __init__(self, root):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.index_path = self.root / 'index.json'
+        self.lock = threading.Lock()
+        try:
+            self.index = json.loads(self.index_path.read_text())
+        except (OSError, ValueError):
+            self.index = {'captures': [], 'assigned': {}}
+        self.index.setdefault('captures', [])
+        self.index.setdefault('assigned', {})
+        self.index.setdefault('mode', None)
+
+    def save(self):
+        tmp = self.index_path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(self.index, indent=2))
+        os.replace(tmp, self.index_path)
+
+    def list(self):
+        return [dict(c) for c in self.index['captures']]
+
+    def get(self, capture_id):
+        for c in self.index['captures']:
+            if c['id'] == capture_id:
+                return c
+        raise ValueError('capture not in library')
+
+    def add(self, raw, filename):
+        from capture_protocol import convert_model    # same validation as the uploader
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise ValueError('file too large for a NAM capture')
+        stem = Path(filename or 'capture.nam').stem
+        _, _, info = convert_model(raw, stem)
+        sha = hashlib.sha256(raw).hexdigest()
+        with self.lock:
+            for c in self.index['captures']:
+                if c['sha256'] == sha:
+                    return c                          # already in the library
+            capture_id = sha[:12]
+            safe = re.sub(r'[^A-Za-z0-9._ -]', '_', stem)[:60] or 'capture'
+            path = self.root / f'{capture_id}-{safe}.nam'
+            path.write_bytes(raw)
+            try:
+                loudness = (json.loads(raw).get('metadata') or {}).get('loudness')
+            except ValueError:
+                loudness = None
+            entry = {'id': capture_id, 'name': info['name'], 'file': path.name, 'sha256': sha,
+                     'loudness': loudness, 'added': time.strftime('%Y-%m-%d %H:%M')}
+            self.index['captures'].append(entry)
+            self.save()
+            return entry
+
+    def rename(self, capture_id, name):
+        name = (name or '').strip()
+        if not name or len(name) > 32 or any(ord(ch) < 32 or ord(ch) > 126 for ch in name):
+            raise ValueError('name must be 1..32 printable ASCII characters')
+        with self.lock:
+            self.get(capture_id)['name'] = name
+            self.save()
+
+    def remove(self, capture_id):
+        with self.lock:
+            entry = self.get(capture_id)
+            self.index['captures'].remove(entry)
+            for slot, assigned in list(self.index['assigned'].items()):
+                if assigned == capture_id:
+                    del self.index['assigned'][slot]
+            self.save()
+            try:
+                (self.root / entry['file']).unlink()
+            except OSError:
+                pass
+
+    def raw(self, capture_id):
+        return (self.root / self.get(capture_id)['file']).read_bytes()
+
+    def assign(self, slot, capture_id):
+        with self.lock:
+            if capture_id is None:
+                self.index['assigned'].pop(str(slot), None)
+            else:
+                self.index['assigned'][str(slot)] = capture_id
+            self.save()
+
+    def assigned(self):
+        return {int(k): v for k, v in self.index['assigned'].items()}
+
+    def set_mode(self, mode):
+        with self.lock:
+            self.index['mode'] = mode
+            self.save()
+
+    def mode(self):
+        return self.index.get('mode')
+
+
+# ----------------------------------------------------------------------------- pedal worker
+
+class Pedal:
+    """Owns the CFW serial port. Jobs run one at a time on the worker thread."""
+
+    def __init__(self, library, elf):
+        self.library = library
+        self.elf = elf
+        self.state = new_state()
+        self.state_lock = threading.Lock()
+        self.jobs = queue.Queue()
+        self.serial = None
+        self.pending = b''
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    # --- public API (any thread)
+    def start(self):
+        self.thread.start()
+
+    def snapshot(self):
+        with self.state_lock:
+            s = json.loads(json.dumps(self.state))
+        s['library'] = self.library.list()
+        s['assigned'] = {str(k): v for k, v in self.library.assigned().items()}
+        s['runtime'] = bool(s['slots'])          # runtime-slot firmware answers A2SLOT
+        return s
+
+    def submit(self, name, fn, *args):
+        future = concurrent.futures.Future()
+        self.jobs.put((name, fn, args, future))
+        return future
+
+    # --- worker internals
+    def _set(self, **values):
+        with self.state_lock:
+            self.state.update(values)
+
+    def _ui(self, **values):
+        with self.state_lock:
+            self.state['ui'].update(values)
+
+    def _line(self, line):
+        with self.state_lock:
+            apply_line(self.state, line)
+
+    def _send(self, *tokens):
+        if not self.serial:
+            raise ValueError('NAM firmware is not running; press Start NAM')
+        self.serial.write(''.join('!' + t for t in tokens).encode('ascii'))
+
+    def _wait(self, predicate, seconds=6):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            line = self._readline()
+            if line is not None and predicate(line):
+                return line
+        raise TimeoutError('pedal did not confirm the change')
+
+    def _readline(self):
+        part = self.serial.readline()
+        self.pending += part
+        if not self.pending.endswith(b'\n'):
+            return None
+        line = self.pending.decode('ascii', errors='replace').strip()
+        self.pending = b''
+        if line:
+            self._line(line)
+        return line or None
+
+    def _close(self):
+        if self.serial:
+            try:
+                self.serial.close()
+            except OSError:
+                pass
+        self.serial = None
+        self.pending = b''
+
+    def _open(self):
+        import serial
+        import desk_load
+        port = desk_load.port_for(0xcafe)
+        if not port:
+            return False
+        self.serial = serial.Serial(port, 115200, timeout=0.05, write_timeout=5)
+        self.serial.dtr = True
+        return True
+
+    def _detect(self):
+        import desk_load
+        if self.serial:
+            return
+        try:
+            if desk_load.port_for(0xcafe) and self._open():
+                self._send('sULS', 'sMT1', 'Q')
+                self._set(device='nam', message='NAM firmware connected')
+            elif desk_load.port_for(0x1963):
+                self._set(device='tonex', message='Stock ToneX firmware running')
+            else:
+                self._set(device='absent', message='Pedal not found on USB')
+        except Exception as error:               # keep the UI alive whatever happens
+            self._close()
+            self._set(device='absent', message=f'USB: {error}')
+
+    def _run(self):
+        last_detect = 0.0
+        while not self.stop.is_set():
+            try:
+                name, fn, args, future = self.jobs.get(timeout=0.02)
+            except queue.Empty:
+                if self.serial:
+                    try:
+                        for _ in range(40):
+                            if self._readline() is None and not self.serial.in_waiting:
+                                break
+                    except Exception:
+                        self._close()
+                        self._set(device='absent', message='Pedal disconnected')
+                elif time.monotonic() - last_detect > 1.0:
+                    last_detect = time.monotonic()
+                    self._detect()
+                continue
+            self._set(busy=name, error=None)
+            try:
+                future.set_result(fn(*args))
+            except Exception as error:
+                self._set(error=str(error))
+                future.set_exception(error)
+            finally:
+                self._set(busy=None)
+
+    # --- jobs (worker thread only)
+    def job_start_nam(self):
+        import desk_load
+        elf = Path(self.elf)
+        if not elf.exists():
+            raise ValueError(f'firmware {elf.name} not found next to nam_app.py')
+        self._close()
+        self._set(device='loading', message='Loading NAM firmware (output muted)...')
+        desk_load.load(str(elf))                   # stock -> ROM loader -> RAM image, never flash
+        deadline = time.monotonic() + 25
+        while not self._open():
+            if time.monotonic() > deadline:
+                raise TimeoutError('NAM firmware did not appear on USB')
+            time.sleep(0.5)
+        time.sleep(1.0)
+        self._send('O0', '~48')                    # 48 kHz once: codec re-init happens only here
+        self._wait(lambda l: l.startswith('DSP rate=48000 '), 8)
+        self._wait(lambda l: l.startswith('AUDIO ') and 'ready=1' in l and 'i2cerr=0' in l, 4)
+        # DSP bypass (same path as the models) so meters/calibration work before any capture.
+        self._send('l-18', 'z120', 'sMT1', 's+00', 'r0', 'm1', 'Q')
+        self._wait(lambda l: l.startswith('DSP ') and 'mode=deferred' in l and 'proc=bypass' in l, 6)
+        self._ui(mode=None, bypass=False, muted=True, output_db=0.0, trim_steps=0)
+        with self.state_lock:
+            self.state['calibration'] = {}
+        self._set(device='nam', message='NAM firmware running (muted)')
+        restored = []
+        for slot, capture_id in sorted(self.library.assigned().items()):
+            try:
+                self.job_load_slot(slot, capture_id, select=False)
+                restored.append(slot)
+            except Exception as error:
+                self._set(message=f'Could not restore slot {"AB"[slot]}: {error}')
+        if restored:
+            last = self.library.mode()
+            usable = {'a': [0], 'b': [1], 'stereo': [0, 1]}
+            if last in usable and all(s in restored for s in usable[last]):
+                self.job_mode(last)
+            else:
+                self.job_mode('ab'[restored[0]])
+        self._send('O0')
+        return {'restored': restored}
+
+    def job_back_to_tonex(self):
+        if self.serial:
+            self._send('O0', 'q')
+            time.sleep(0.2)
+        self._close()
+        self._set(device='tonex', message='Returned to stock ToneX firmware')
+
+    def _client(self):
+        from capture_upload import CaptureClient
+        return CaptureClient(self.serial, log=self._line)
+
+    def job_load_slot(self, slot, capture_id, select=True):
+        from capture_protocol import convert_model
+        if slot not in (0, 1):
+            raise ValueError('slot must be A or B')
+        entry = self.library.get(capture_id)
+        blob, metadata, _ = convert_model(self.library.raw(capture_id), entry['name'], entry['name'])
+        self._client().add(slot, blob, metadata)
+        self.library.assign(slot, capture_id)
+        self._client().slots()
+        if select and self.state['ui']['mode'] is None:
+            self.job_mode('ab'[slot])
+        return {'slot': slot}
+
+    def job_remove_slot(self, slot):
+        if slot not in (0, 1):
+            raise ValueError('slot must be A or B')
+        self._client().action(slot, 'X')
+        self.library.assign(slot, None)
+        self._client().slots()
+        if self.state['ui']['mode'] in ('ab'[slot], 'stereo'):
+            self._ui(mode=None)
+
+    def job_rename(self, capture_id, name):
+        from capture_protocol import encode_metadata
+        self.library.rename(capture_id, name)
+        if not self.serial:
+            return
+        client = self._client()
+        for slot, assigned in self.library.assigned().items():
+            if assigned == capture_id:
+                old = client.slots()[slot]
+                if old['valid']:
+                    client.frame(slot, encode_metadata(
+                        name=name, sha256=old['sha256'] if old['flags'] & 2 else None,
+                        loudness=old['loudness_milli'] / 1000 if old['flags'] & 4 else None,
+                        balance_db=old['balance_db'] if old['flags'] & 8 else None), 'u')
+                    client.action(slot, 'E')
+        client.slots()
+
+    def job_mode(self, mode):
+        slots = self._client().slots()
+        needed = [0, 1] if mode == 'stereo' else [0 if mode == 'a' else 1]
+        if any(not slots[s]['valid'] for s in needed):
+            raise ValueError('load a capture into ' + ' and '.join('AB'[s] for s in needed) + ' first')
+        tokens = mode_tokens(mode)
+        if mode in ('a', 'b'):
+            self._client().action(needed[0], 'S')
+            tokens = tokens[1:]
+        self._send(*tokens)
+        self._wait(lambda l: l.startswith('DSP ') and 'proc=nam' in l, 6)
+        self._ui(mode=mode, bypass=False)
+        self.library.set_mode(mode)
+
+    def job_bypass(self, on):
+        if on:
+            self._send('s+00')                     # dry through the same DSP path and latency
+            self._wait(lambda l: l.startswith('DSP ') and 'proc=bypass' in l, 4)
+        elif self.state['ui']['mode']:
+            mode = self.state['ui']['mode']
+            self._send(*(['sA2S'] if mode == 'stereo' else ['sA2L']))
+            self._wait(lambda l: l.startswith('DSP ') and 'proc=nam' in l, 6)
+        self._ui(bypass=on)
+
+    def job_mute(self, muted):
+        self._send('O0' if muted else 'O1')
+        self._wait(lambda l: l.startswith('[a ') and ('out=muted' if muted else 'out=ON') in l, 4)
+        self._ui(muted=muted)
+
+    def job_output(self, db):
+        self._send(*output_tokens(db))
+        self._ui(output_db=round(db * 2) / 2)
+
+    def job_trim(self, steps):
+        self._send(trim_token(steps))
+        self._ui(trim_steps=steps)
+
+    def job_calibrate_measure(self, seconds):
+        seconds = max(2.0, min(10.0, float(seconds)))
+        self._send('sMT1', 'Q')
+        self._wait(lambda l: l.startswith('CODEC '), 3)
+        with self.state_lock:
+            self.state['calibration'] = {'peak': -120.0, 'measuring': True}
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self._readline()
+        with self.state_lock:
+            cal = self.state['calibration']
+            cal['measuring'] = False
+            current = self.state['audio'].get('input_gain_db', 0)
+            cal['current_gain_db'] = current
+            cal['recommended_gain_db'] = recommend_gain(cal['peak'], current)
+            return dict(cal)
+
+    def job_calibrate_apply(self, gain_db):
+        import input_gain
+        listen = not self.state['ui']['muted']
+        registers = input_gain.set_gain(self.serial, int(gain_db), listen=listen)
+        with self.state_lock:
+            self.state['audio']['input_gain_db'] = gain_from_register(registers[4])
+            self.state['calibration']['applied_gain_db'] = int(gain_db)
+        return {'input_gain_db': int(gain_db), 'session_only': True}
+
+
+# ----------------------------------------------------------------------------- HTTP
+
+def make_handler(pedal, page):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _json(self, code, value):
+            body = json.dumps(value).encode()
+            self.send_response(code)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path in ('/', '/index.html'):
+                body = page.read_bytes()
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif self.path == '/api/state':
+                self._json(200, pedal.snapshot())
+            elif self.path == '/api/events':
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/event-stream')
+                self.send_header('Cache-Control', 'no-cache')
+                self.end_headers()
+                try:
+                    while True:
+                        self.wfile.write(b'data: ' + json.dumps(pedal.snapshot()).encode() + b'\n\n')
+                        self.wfile.flush()
+                        time.sleep(0.1)
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    return
+            else:
+                self._json(404, {'error': 'not found'})
+
+        def do_POST(self):
+            if self.headers.get('Origin') not in (None, f'http://{self.headers.get("Host")}'):
+                return self._json(403, {'error': 'cross-origin request refused'})
+            length = int(self.headers.get('Content-Length') or 0)
+            if length > MAX_UPLOAD_BYTES:
+                return self._json(413, {'error': 'request too large'})
+            body = self.rfile.read(length)
+            try:
+                if self.path == '/api/library/add':
+                    name = self.headers.get('X-Filename', 'capture.nam')
+                    return self._json(200, pedal.library.add(body, name))
+                args = json.loads(body or b'{}')
+                routes = {
+                    '/api/start': ('Starting NAM', pedal.job_start_nam, (), 90),
+                    '/api/tonex': ('Back to ToneX', pedal.job_back_to_tonex, (), 10),
+                    '/api/slot/load': ('Uploading capture', pedal.job_load_slot,
+                                       (int(args.get('slot', -1)), str(args.get('id'))), 30),
+                    '/api/slot/remove': ('Removing capture', pedal.job_remove_slot, (int(args.get('slot', -1)),), 10),
+                    '/api/library/rename': ('Renaming', pedal.job_rename, (str(args.get('id')), str(args.get('name', ''))), 20),
+                    '/api/mode': ('Switching', pedal.job_mode, (str(args.get('mode')),), 15),
+                    '/api/bypass': ('Bypass', pedal.job_bypass, (bool(args.get('on')),), 10),
+                    '/api/mute': ('Mute', pedal.job_mute, (bool(args.get('muted', True)),), 10),
+                    '/api/output': ('Output', pedal.job_output, (float(args.get('db', 0)),), 5),
+                    '/api/trim': ('Input', pedal.job_trim, (int(args.get('steps', 0)),), 5),
+                    '/api/calibrate/measure': ('Calibrating', pedal.job_calibrate_measure, (args.get('seconds', 5),), 20),
+                    '/api/calibrate/apply': ('Applying input gain', pedal.job_calibrate_apply, (int(args.get('gain_db', 0)),), 15),
+                }
+                if self.path == '/api/library/remove':
+                    pedal.library.remove(str(args.get('id')))
+                    return self._json(200, {'ok': True})
+                if self.path not in routes:
+                    return self._json(404, {'error': 'not found'})
+                label, fn, fn_args, timeout = routes[self.path]
+                result = pedal.submit(label, fn, *fn_args).result(timeout=timeout)
+                return self._json(200, {'ok': True, 'result': result})
+            except concurrent.futures.TimeoutError:
+                return self._json(504, {'error': 'pedal did not answer in time'})
+            except Exception as error:
+                return self._json(400, {'error': str(error)})
+    return Handler
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--elf', default=str(HERE / DEFAULT_ELF))
+    parser.add_argument('--library', default=str(Path(os.environ.get('USERPROFILE', HERE)) / 'tonex' / 'nam_library'
+                                                 if os.environ.get('USERPROFILE') else HERE / 'nam_library'))
+    parser.add_argument('--no-browser', action='store_true')
+    args = parser.parse_args()
+    pedal = Pedal(Library(args.library), args.elf)
+    pedal.start()
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(pedal, HERE / 'nam_app.html'))
+    server.daemon_threads = True            # open event streams do not block Ctrl+C
+    url = f'http://127.0.0.1:{args.port}/'
+    print(f'ToneX One NAM app: {url}  (library: {args.library}; Ctrl+C to quit)', flush=True)
+    if not args.no_browser:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == '__main__':
+    main()

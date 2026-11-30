@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ToneX One · NAM</title>
+<style>
+  :root {
+    --bg: #111317; --panel: #1a1d23; --panel2: #22262e; --line: #2e333d; --text: #e8eaee;
+    --muted: #8b93a1; --accent: #f0a63a; --good: #4cc38a; --warn: #f0c43a; --bad: #e5534b;
+    --meter-lo: #4cc38a; --meter-mid: #f0c43a; --meter-hi: #e5534b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 20px;
+           border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  h1 { font-size: 17px; margin: 0 8px 0 0; letter-spacing: .3px; }
+  h1 span { color: var(--accent); }
+  .pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; background: var(--panel2);
+          border: 1px solid var(--line); }
+  .pill.nam { color: var(--good); border-color: #2c5a45; }
+  .pill.tonex { color: var(--warn); border-color: #5c5126; }
+  .pill.loading { color: var(--accent); }
+  .msg { color: var(--muted); font-size: 13px; flex: 1; min-width: 160px; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+           border-radius: 8px; padding: 7px 12px; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #4a5160; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: #1a1206; border-color: var(--accent); font-weight: 600; }
+  button.danger { color: var(--bad); }
+  button.on { background: #2c5a45; border-color: var(--good); }
+  main { display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 16px 20px; max-width: 1200px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted);
+               margin: 0 0 12px; font-weight: 600; }
+  .stack { display: flex; flex-direction: column; gap: 16px; }
+  .banner { margin: 12px 20px 0; padding: 10px 14px; border-radius: 10px; background: #2a2412;
+            border: 1px solid #5c5126; color: var(--warn); display: none; }
+  .banner.err { background: #2b1716; border-color: #6a2d2a; color: #f2a19c; }
+  /* meters */
+  .meters { display: flex; gap: 18px; justify-content: center; align-items: flex-end; }
+  .meter { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .bar { position: relative; width: 26px; height: 220px; background: #0c0e11; border: 1px solid var(--line);
+         border-radius: 6px; overflow: hidden; }
+  .fill { position: absolute; bottom: 0; left: 0; right: 0; height: 0;
+          background: linear-gradient(to top, var(--meter-lo) 0%, var(--meter-lo) 70%, var(--meter-mid) 85%, var(--meter-hi) 100%);
+          background-size: 100% 220px; background-position: bottom; transition: height 60ms linear; }
+  .hold { position: absolute; left: 0; right: 0; height: 2px; background: #fff; opacity: .8; bottom: 0; }
+  .scale { position: relative; height: 220px; width: 30px; font-size: 10px; color: var(--muted); }
+  .scale div { position: absolute; right: 0; transform: translateY(50%); }
+  .led { width: 10px; height: 10px; border-radius: 50%; background: #2a2e36; }
+  .led.clip { background: var(--bad); box-shadow: 0 0 8px var(--bad); }
+  .mlabel { font-size: 11px; color: var(--muted); }
+  .mval { font-size: 11px; font-variant-numeric: tabular-nums; width: 46px; text-align: center; }
+  /* controls */
+  .row { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+  .row label { width: 64px; color: var(--muted); font-size: 13px; }
+  .row input[type=range] { flex: 1; accent-color: var(--accent); }
+  .row .val { width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
+  .toggles { display: flex; gap: 8px; }
+  .toggles button { flex: 1; padding: 10px; }
+  #mute.muted { background: #3a1d1b; border-color: var(--bad); color: #f2a19c; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; border-radius: 0; padding: 10px; background: var(--panel2); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.active { background: var(--accent); color: #1a1206; font-weight: 600; }
+  .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .slot { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 86px; }
+  .slot.live { border-color: var(--accent); }
+  .slot .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+  .slot .n { font-weight: 600; margin: 4px 0 2px; word-break: break-word; }
+  .slot .d { font-size: 12px; color: var(--muted); }
+  .slot .acts { margin-top: 8px; }
+  .lib-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
+  td.name { font-weight: 500; word-break: break-word; }
+  td.meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  td.acts { white-space: nowrap; text-align: right; }
+  td.acts button { padding: 5px 9px; font-size: 12px; margin-left: 4px; }
+  .empty { color: var(--muted); padding: 10px 0; }
+  footer { padding: 6px 20px 20px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; }
+  .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; width: min(440px, 92vw); }
+  .modal h3 { margin: 0 0 8px; }
+  .modal p { color: var(--muted); }
+  .modal .big { font-size: 28px; font-weight: 700; margin: 10px 0; font-variant-numeric: tabular-nums; }
+  .modal .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  .note { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>ToneX One · <span>NAM</span></h1>
+  <span id="device" class="pill">searching…</span>
+  <span id="msg" class="msg"></span>
+  <button id="start" class="primary">Start NAM</button>
+  <button id="tonex">Back to ToneX</button>
+</header>
+<div id="banner" class="banner"></div>
+<div id="err" class="banner err"></div>
+<main>
+  <div class="stack">
+    <section>
+      <h2>Meters</h2>
+      <div class="meters">
+        <div class="scale" id="scale"></div>
+        <div class="meter"><div class="led" id="clip-in"></div><div class="bar"><div class="fill" id="f-in"></div><div class="hold" id="h-in"></div></div><div class="mval" id="v-in">–</div><div class="mlabel">IN</div></div>
+        <div class="meter"><div class="led" id="clip-l"></div><div class="bar"><div class="fill" id="f-l"></div><div class="hold" id="h-l"></div></div><div class="mval" id="v-l">–</div><div class="mlabel">OUT L</div></div>
+        <div class="meter"><div class="led" id="clip-r"></div><div class="bar"><div class="fill" id="f-r"></div><div class="hold" id="h-r"></div></div><div class="mval" id="v-r">–</div><div class="mlabel">OUT R</div></div>
+      </div>
+    </section>
+    <section>
+      <h2>Levels</h2>
+      <div class="toggles">
+        <button id="mute" class="muted">Muted</button>
+        <button id="bypass">Bypass off</button>
+      </div>
+      <div class="row"><label for="trim">Input</label><input id="trim" type="range" min="-2" max="3" step="1" value="0"><span class="val" id="trim-v">0 dB</span></div>
+      <div class="row"><label for="out">Output</label><input id="out" type="range" min="-40" max="6" step="0.5" value="0"><span class="val" id="out-v">0.0 dB</span></div>
+      <div class="row" style="justify-content: space-between">
+        <span class="note" id="gain-note">Input gain: 0 dB (default)</span>
+        <button id="calibrate">Calibrate…</button>
+      </div>
+    </section>
+  </div>
+  <div class="stack">
+    <section>
+      <h2>Playing</h2>
+      <div class="seg" id="modes">
+        <button data-mode="a">A</button>
+        <button data-mode="b">B</button>
+        <button data-mode="stereo">Stereo · A left, B right</button>
+      </div>
+      <div class="slots">
+        <div class="slot" id="slot0"><div class="k">Slot A</div><div class="n">Empty</div><div class="d"></div><div class="acts"></div></div>
+        <div class="slot" id="slot1"><div class="k">Slot B</div><div class="n">Empty</div><div class="d"></div><div class="acts"></div></div>
+      </div>
+    </section>
+    <section>
+      <div class="lib-head">
+        <h2 style="margin:0">Capture library (this PC)</h2>
+        <span><input id="file" type="file" accept=".nam" multiple hidden><button id="add">Add capture…</button></span>
+      </div>
+      <table><tbody id="lib"></tbody></table>
+      <div class="note">NAM A2 captures (A2-Lite runs on the pedal). Slots on the pedal are cleared at power-off; Start NAM re-loads your last A/B choice.</div>
+    </section>
+  </div>
+</main>
+<footer id="foot"></footer>
+
+<div class="modal-bg" id="cal-bg">
+  <div class="modal">
+    <h3>Calibrate input</h3>
+    <div id="cal-body"></div>
+    <div class="acts" id="cal-acts"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let S = null;                    // latest state from the helper
+const hold = { in: -120, l: -120, r: -120 }, holdAt = { in: 0, l: 0, r: 0 };
+const MIN_DB = -60;
+
+function pos(db) { return Math.max(0, Math.min(1, (db - MIN_DB) / -MIN_DB)); }
+(function scale() {
+  for (const db of [0, -6, -12, -24, -36, -48, -60]) {
+    const d = document.createElement('div');
+    d.style.bottom = (pos(db) * 100) + '%';
+    d.textContent = db;
+    $('scale').appendChild(d);
+  }
+})();
+
+async function api(path, body, headers) {
+  const res = await fetch(path, { method: 'POST', body: body instanceof Blob ? body : JSON.stringify(body || {}),
+                                  headers: headers || { 'Content-Type': 'application/json' } });
+  const value = await res.json().catch(() => ({ error: 'bad response' }));
+  if (!res.ok) { showErr(value.error || res.statusText); throw new Error(value.error); }
+  showErr('');
+  return value;
+}
+function showErr(text) { $('err').textContent = text; $('err').style.display = text ? 'block' : 'none'; }
+
+function nam() { return S && S.device === 'nam' && S.runtime; }
+
+function render() {
+  if (!S) return;
+  const dev = $('device');
+  const names = { nam: 'NAM running', tonex: 'ToneX (stock)', loading: 'Loading…', absent: 'Not connected', searching: 'Searching…' };
+  dev.textContent = S.device === 'nam' && !S.runtime ? 'Other test firmware' : (names[S.device] || S.device);
+  dev.className = 'pill ' + S.device;
+  $('msg').textContent = S.busy ? S.busy + '…' : (S.message || '');
+  const busy = !!S.busy;
+  $('start').disabled = busy || S.device === 'absent' || S.device === 'loading';
+  $('start').textContent = nam() ? 'Restart NAM' : 'Start NAM';
+  $('tonex').disabled = busy || S.device !== 'nam';
+  const banner = $('banner');
+  if (S.device === 'nam' && !S.runtime) { banner.textContent = 'A different test firmware is running. Press Start NAM to load the NAM firmware.'; banner.style.display = 'block'; }
+  else if (S.device === 'tonex') { banner.textContent = 'The pedal is running its stock ToneX firmware. Press Start NAM to switch (nothing is written to flash).'; banner.style.display = 'block'; }
+  else banner.style.display = 'none';
+  if (S.error && !$('err').textContent) showErr(S.error);
+
+  const ui = S.ui || {}, live = nam();
+  $('mute').textContent = ui.muted ? 'Muted' : 'Sound on';
+  $('mute').className = ui.muted ? 'muted' : 'on';
+  $('bypass').textContent = ui.bypass ? 'Bypass on' : 'Bypass off';
+  $('bypass').className = ui.bypass ? 'on' : '';
+  for (const id of ['mute', 'bypass', 'trim', 'out', 'calibrate']) $(id).disabled = !live || busy;
+  $('bypass').disabled = $('bypass').disabled || !ui.mode;
+  if (document.activeElement !== $('trim')) $('trim').value = ui.trim_steps || 0;
+  if (document.activeElement !== $('out')) $('out').value = ui.output_db || 0;
+  $('trim-v').textContent = fmtDb(6 * Number($('trim').value), 0);
+  $('out-v').textContent = fmtDb(Number($('out').value), 1);
+  const g = S.audio && S.audio.input_gain_db;
+  $('gain-note').textContent = 'Input gain: ' + (g === undefined ? '–' : fmtDb(g, 0)) + (g ? ' (this session)' : ' (default)');
+
+  for (const b of document.querySelectorAll('#modes button')) {
+    const m = b.dataset.mode, s = S.slots || {};
+    const ok = m === 'stereo' ? (s[0] && s[0].valid && s[1] && s[1].valid) : (s[m === 'a' ? 0 : 1] || {}).valid;
+    b.disabled = !live || busy || !ok;
+    b.className = ui.mode === m ? 'active' : '';
+  }
+  for (const i of [0, 1]) renderSlot(i);
+  renderLib();
+  const d = S.dsp || {}, a = S.audio || {};
+  const left = a.timeout_ms && a.uptime_ms ? Math.max(0, a.timeout_ms - a.uptime_ms) : null;
+  $('foot').textContent = live ? [
+    (d.rate || '–') + ' Hz', 'CPU ' + (d.cpu ?? '–') + '%', 'late blocks ' + (d.late ?? '–'),
+    'FIFO errors ' + (a.fifo_errors ?? '–'), d.stereo ? 'stereo' : 'mono',
+    left !== null ? 'returns to ToneX in ' + Math.floor(left / 60000) + ' min' : ''
+  ].filter(Boolean).join(' · ') : '';
+}
+
+function fmtDb(v, digits) { return (v > 0 ? '+' : '') + Number(v).toFixed(digits) + ' dB'; }
+
+function renderSlot(i) {
+  const el = $('slot' + i), s = (S.slots || {})[i], ui = S.ui || {};
+  const isLive = ui.mode && !ui.bypass && (ui.mode === 'stereo' || ui.mode === 'ab'[i]);
+  el.className = 'slot' + (isLive ? ' live' : '');
+  el.querySelector('.k').textContent = 'Slot ' + 'AB'[i] + (ui.mode === 'stereo' ? (i ? ' · right' : ' · left') : '');
+  el.querySelector('.n').textContent = s && s.valid ? (s.name || 'Unnamed capture') : 'Empty';
+  el.querySelector('.d').textContent = s && s.valid ? (s.loudness_milli !== undefined && (s.flags & 4) ? 'loudness ' + (s.loudness_milli / 1000).toFixed(1) + ' dB' : '') : (nam() ? 'Load a capture from the library' : '');
+  const acts = el.querySelector('.acts');
+  acts.innerHTML = '';
+  if (s && s.valid && nam()) {
+    const b = document.createElement('button'); b.textContent = 'Remove'; b.className = 'danger';
+    b.disabled = !!S.busy; b.onclick = () => api('/api/slot/remove', { slot: i });
+    acts.appendChild(b);
+  }
+}
+
+let libKey = '';
+function renderLib() {
+  const key = JSON.stringify([S.library, S.assigned, nam(), !!S.busy]);
+  if (key === libKey) return;
+  libKey = key;
+  const tb = $('lib'); tb.innerHTML = '';
+  if (!S.library.length) { tb.innerHTML = '<tr><td class="empty">No captures yet. Click “Add capture…” and pick an A2 .nam file.</td></tr>'; return; }
+  for (const c of S.library) {
+    const tr = document.createElement('tr');
+    const inA = S.assigned['0'] === c.id, inB = S.assigned['1'] === c.id;
+    tr.innerHTML = `<td class="name"></td><td class="meta"></td><td class="acts"></td>`;
+    tr.children[0].textContent = c.name;
+    tr.children[1].textContent = [inA ? 'in A' : '', inB ? 'in B' : '', c.loudness != null ? Number(c.loudness).toFixed(1) + ' dB' : ''].filter(Boolean).join(' · ');
+    const acts = tr.children[2];
+    const mk = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; b.disabled = !!S.busy; acts.appendChild(b); return b; };
+    mk('Load A', () => api('/api/slot/load', { slot: 0, id: c.id })).disabled = !nam() || !!S.busy;
+    mk('Load B', () => api('/api/slot/load', { slot: 1, id: c.id })).disabled = !nam() || !!S.busy;
+    mk('Rename', () => { const n = prompt('New name (up to 32 characters):', c.name); if (n) api('/api/library/rename', { id: c.id, name: n }); });
+    mk('Delete', () => { if (confirm('Delete “' + c.name + '” from the library on this PC?')) api('/api/library/remove', { id: c.id }); }, 'danger');
+    tb.appendChild(tr);
+  }
+}
+
+function meters() {
+  if (!S) return;
+  const m = S.meters || {}, now = performance.now(), live = nam();
+  for (const k of ['in', 'l', 'r']) {
+    const db = live && m[k] !== undefined ? m[k] : -120;
+    if (db > hold[k] || now - holdAt[k] > 1500) { hold[k] = db; holdAt[k] = now; }
+    $('f-' + k).style.height = (pos(db) * 100) + '%';
+    $('h-' + k).style.bottom = 'calc(' + (pos(hold[k]) * 100) + '% - 1px)';
+    $('v-' + k).textContent = db <= -119 ? '–' : db.toFixed(1);
+    $('clip-' + k).className = 'led' + (hold[k] > -0.5 ? ' clip' : '');
+  }
+}
+
+const es = new EventSource('/api/events');
+es.onmessage = (ev) => { S = JSON.parse(ev.data); render(); meters(); };
+es.onerror = () => { $('msg').textContent = 'Helper not reachable — is nam_app.py running?'; };
+
+$('start').onclick = () => api('/api/start');
+$('tonex').onclick = () => api('/api/tonex');
+$('mute').onclick = () => api('/api/mute', { muted: !S.ui.muted });
+$('bypass').onclick = () => api('/api/bypass', { on: !S.ui.bypass });
+for (const b of document.querySelectorAll('#modes button')) b.onclick = () => api('/api/mode', { mode: b.dataset.mode });
+$('trim').oninput = () => { $('trim-v').textContent = fmtDb(6 * Number($('trim').value), 0); };
+$('trim').onchange = () => api('/api/trim', { steps: Number($('trim').value) });
+let outTimer = null;
+$('out').oninput = () => {
+  $('out-v').textContent = fmtDb(Number($('out').value), 1);
+  clearTimeout(outTimer); outTimer = setTimeout(() => api('/api/output', { db: Number($('out').value) }), 120);
+};
+$('add').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  for (const f of $('file').files) {
+    try { await api('/api/library/add', f, { 'X-Filename': f.name }); }
+    catch (e) { /* error already shown */ }
+  }
+  $('file').value = '';
+};
+
+// calibration: optional, session-only
+$('calibrate').onclick = () => calStep('intro');
+function calStep(step, data) {
+  $('cal-bg').style.display = 'flex';
+  const body = $('cal-body'), acts = $('cal-acts');
+  acts.innerHTML = '';
+  const btn = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; acts.appendChild(b); };
+  if (step === 'intro') {
+    body.innerHTML = '<p>Set your guitar volume the way you normally play. Press <b>Measure</b>, then play your <b>loudest</b> chords for 5 seconds.</p><p class="note">This only sets the pedal’s analog input gain for this session. It is optional and is not saved — the pedal always starts at 0 dB.</p>';
+    btn('Cancel', () => $('cal-bg').style.display = 'none');
+    btn('Measure', () => calStep('measuring'), 'primary');
+  } else if (step === 'measuring') {
+    let left = 5;
+    body.innerHTML = '<p>Play your loudest chords now…</p><div class="big" id="cal-count">5</div>';
+    const t = setInterval(() => { left -= 1; const c = $('cal-count'); if (c) c.textContent = Math.max(0, left); }, 1000);
+    api('/api/calibrate/measure', { seconds: 5 })
+      .then((r) => { clearInterval(t); calStep('result', r.result); })
+      .catch(() => { clearInterval(t); calStep('intro'); });
+  } else if (step === 'result') {
+    const expected = data.peak + (data.recommended_gain_db - data.current_gain_db);
+    body.innerHTML = `<p>Loudest peak: <b>${data.peak.toFixed(1)} dBFS</b> at ${fmtDb(data.current_gain_db, 0)} input gain.</p>
+      <div class="big">Suggested: ${fmtDb(data.recommended_gain_db, 0)}</div>
+      <p class="note">Expected loudest peak ≈ ${expected.toFixed(1)} dBFS (leaves headroom below clipping). Applies until the pedal restarts.</p>`;
+    btn('Keep current', () => $('cal-bg').style.display = 'none');
+    if (data.recommended_gain_db !== data.current_gain_db)
+      btn('Apply for this session', () => api('/api/calibrate/apply', { gain_db: data.recommended_gain_db }).then(() => $('cal-bg').style.display = 'none'), 'primary');
+  }
+}
+</script>
+</body>
+</html>

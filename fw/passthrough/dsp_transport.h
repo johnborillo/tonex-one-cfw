@@ -176,6 +176,13 @@ static const float dsp_db_atten[16] = {  /* float32(10^(-n/20)), n = 0..15 dB */
   0x1.97a9680000000p-2f, 0x1.6b54340000000p-2f, 0x1.43d1360000000p-2f, 0x1.209a380000000p-2f,
   0x1.0137980000000p-2f, 0x1.ca7d760000000p-3f, 0x1.98a1360000000p-3f, 0x1.6c310e0000000p-3f};
 static volatile uint8_t g_bal_l, g_bal_r;
+/* Optional fast meters for the desktop UI (!sMT1 on / !sMT0 off, default off): every 50 ms
+ * "MTR in=<peak> l=<peak> r=<peak> clips=<n>" (24-bit peak magnitudes since the last line).
+ * in = input slot 1 (ADC), l/r = words actually sent to the left (slot 1) / right (slot 3)
+ * DAC, so mute/bypass/balance are reflected. Lines are dropped, never blocked, if the
+ * CDC FIFO is busy. Only DSP modes (m1/m2) update them; the dry ISR (m0) does not. */
+static volatile int g_mtr_on;
+static volatile uint32_t g_mtr_in, g_mtr_l, g_mtr_r;
 
 static void audio_apply_clean(void);
 static volatile uint32_t g_rate = 44100, g_rate_req = 44100;
@@ -315,7 +322,9 @@ static void dsp_sai_isr(void) {
       }
       int64_t o = (dac && sl < 4) ? (int64_t)(sl >= 2 ? g_dsp_word2 : g_dsp_word) * opat[pat][sl] : 0;
       if (o > 0x7FFFFF00LL) o = 0x7FFFFF00LL; else if (o < -0x7FFFFF00LL) o = -0x7FFFFF00LL;
-      { uint32_t oa = (uint32_t)((o < 0 ? -o : o) >> 8); if (oa > g_opeak[sl]) g_opeak[sl] = oa; }
+      { uint32_t oa = (uint32_t)((o < 0 ? -o : o) >> 8); if (oa > g_opeak[sl]) g_opeak[sl] = oa;
+        if (sl == 0 && oa > g_mtr_l) g_mtr_l = oa; else if (sl == 2 && oa > g_mtr_r) g_mtr_r = oa; }
+      if (sl == 0 && a > g_mtr_in) g_mtr_in = a;
       S->TDR[0] = (uint32_t)o;
       if (++g_slot >= ns) { g_slot = 0; g_frames++; }
     }
@@ -456,6 +465,8 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     int db = h >= '0' && h <= '9' ? h - '0' : h >= 'A' && h <= 'F' ? h - 'A' + 10 : h >= 'a' && h <= 'f' ? h - 'a' + 10 : -1;
     if (db >= 0) { if (wbuf[1] == 'L') g_bal_l = (uint8_t)db; else g_bal_r = (uint8_t)db; }
   }
+  if (*pend == 's' && wbuf[0] == 'M' && wbuf[1] == 'T' && (wbuf[2] == '0' || wbuf[2] == '1'))
+    g_mtr_on = wbuf[2] == '1';
   if (*pend == 's' && wbuf[0] == 'K' && (wbuf[1] == 'L' || wbuf[1] == 'R') && wbuf[2] == 'C')
     g_cap_right = wbuf[1] == 'R';       /* which output channel !C records */
   if (*pend == 's' && wbuf[0] == 'X' && (wbuf[1] == 'I' || wbuf[1] == 'D') && wbuf[2] == 'T')
@@ -487,6 +498,26 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   return true;
 }
 
+/* TinyUSB's CDC TX FIFO is 512 B and tud_cdc_write() silently drops what does not fit.
+ * Before each status line wait (bounded, still servicing USB) until the whole line fits. */
+static void dsp_cdc_room(uint32_t need) {
+  for (uint32_t t0 = tusb_time_millis_api(); tud_cdc_connected() && tud_cdc_write_available() < need
+       && (uint32_t)(tusb_time_millis_api() - t0) < 25u;) tud_task();
+}
+
+static void dsp_meter_tick(uint32_t now) {   /* main loop, thread mode */
+  static uint32_t last;
+  if (!g_mtr_on || (uint32_t)(now - last) < 50u || !tud_cdc_connected()) return;
+  last = now;
+  uint32_t in = g_mtr_in, l = g_mtr_l, r = g_mtr_r;   /* a peak landing between read and clear is lost: fine for meters */
+  g_mtr_in = 0; g_mtr_l = 0; g_mtr_r = 0;
+  char line[64];
+  int n = snprintf(line, sizeof line, "MTR in=%06lx l=%06lx r=%06lx clips=%lu\r\n",
+                   (unsigned long)in, (unsigned long)l, (unsigned long)r, (unsigned long)g_ring.clips);
+  /* leave room for a status line: drop this reading rather than crowd the FIFO */
+  if (n > 0 && tud_cdc_write_available() >= (uint32_t)n + 384u) { tud_cdc_write(line, (uint32_t)n); tud_cdc_write_flush(); }
+}
+
 /* Status: writes the DSP line itself (each CDC write must stay < 512 B, the TinyUSB
  * TX FIFO), then formats the model line into `line` for main.c to send. */
 static int dsp_status(char *line, int size) {
@@ -516,7 +547,7 @@ static int dsp_status(char *line, int size) {
     model, hidden, dac);
   g_proc_win = 0; g_isr_win = 0;
 #if defined(TONEX_DSP_A2)
-  if (n > 0) { tud_cdc_write(line, (uint32_t)(n < size ? n : size - 1)); tud_cdc_write_flush(); }
+  if (n > 0) { dsp_cdc_room((uint32_t)n); tud_cdc_write(line, (uint32_t)(n < size ? n : size - 1)); tud_cdc_write_flush(); }
   n = snprintf(line, (size_t)size, "A2 a2_models=%d a2_stereo=%d cap=%c bal=L-%u/R-%udB a2_trim=%+ddB a2_prewarm_cycles=%lu a2_code=%s a2_prof=%lu/%lu/%lu/%lu\r\n",
     NAM_A2_MODELS, g_a2_stereo, g_cap_right ? 'R' : 'L', (unsigned)g_bal_l, (unsigned)g_bal_r, 6 * g_a2_trim, (unsigned long)g_a2_prewarm_cycles,
     g_a2_code_itcm ? "itcm" : g_a2_itcm_fn ? "dtcm(itcm_ready)" : "dtcm",

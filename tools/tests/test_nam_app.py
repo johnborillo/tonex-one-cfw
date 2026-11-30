@@ -1,0 +1,296 @@
+"""Desktop NAM app (deskkit/nam_app.py) against a simulated runtime-slot pedal."""
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.request
+import zlib
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'deskkit'))
+import nam_app as app  # noqa: E402
+from a2_model import weight_count  # noqa: E402
+from http.server import ThreadingHTTPServer  # noqa: E402
+
+
+def a2_capture(name='Test Amp', loudness=-18.0, scale=0.01):
+    """Minimal valid A2-Lite WaveNet .nam (deterministic weights)."""
+    kernels = [6] * 14 + [15, 15] + [6] * 7
+    dil = [1, 3, 7, 17, 41, 101, 239] * 2 + [1, 13] + [1, 3, 7, 17, 41, 101, 239]
+    layer = {'input_size': 1, 'condition_size': 1, 'channels': 3, 'bottleneck': 3,
+             'kernel_sizes': kernels, 'dilations': dil,
+             'activation': [{'type': 'LeakyReLU', 'negative_slope': 0.01}] * 23,
+             'gating_mode': ['none'] * 23, 'secondary_activation': [None] * 23,
+             'head1x1': {'active': False, 'out_channels': 1, 'groups': 1},
+             'layer1x1': {'active': True, 'groups': 1},
+             'head': {'out_channels': 1, 'kernel_size': 16, 'bias': True}}
+    n = weight_count(3)
+    return json.dumps({'version': '0.7.0', 'architecture': 'WaveNet', 'sample_rate': 48000,
+                       'metadata': {'name': name, 'loudness': loudness},
+                       'config': {'layers': [layer], 'head': None, 'head_scale': 0.01},
+                       'weights': [scale * ((i % 7) - 3) for i in range(n)]}).encode()
+
+
+class FakePedal:
+    """Byte-level stand-in for the CFW console (runtime A2 image)."""
+
+    def __init__(self):
+        self.out = bytearray()
+        self.inbuf = bytearray()
+        self.slots = {0: None, 1: None}
+        self.staged = {}
+        self.muted = True
+        self.proc = 'bypass'
+        self.mode = 'dry'
+        self.rate = 44100
+        self.reg04 = 0x22
+        self.writes = []
+        self.lock = threading.Lock()
+        self.frame = None
+
+    # pyserial surface
+    in_waiting = 0
+
+    def readline(self):
+        with self.lock:
+            if not self.out:
+                self._emit('MTR in=040000 l=020000 r=010000 clips=0')
+            i = self.out.find(b'\n')
+            line, self.out[:] = bytes(self.out[:i + 1]), self.out[i + 1:]
+            return line
+
+    def reset_input_buffer(self):
+        with self.lock:
+            self.out.clear()
+
+    def close(self):
+        pass
+
+    def write(self, data):
+        with self.lock:
+            self.writes.append(bytes(data))
+            self.inbuf += data
+            self._process()
+        return len(data)
+
+    # simulation
+    def _emit(self, line):
+        self.out += line.encode() + b'\r\n'
+
+    def _status(self):
+        self._emit(f'[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=1 err rx=0 tx=0 out={"muted" if self.muted else "ON"} route=1 gain=-18dB')
+        self._emit('AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=1000 cpu_hz=600000000 volume_reg=18 timeout_ms=7200000 clips=0')
+        self._emit(f'DSP rate={self.rate} mode={self.mode} src=adc proc={self.proc}+0dB late=0 proc_max=150000 deadline_cycles=400000 guard=0 nam_model=a2ready dac=0')
+
+    def _slot_line(self, i):
+        s = self.slots[i]
+        body = {'slot': i, 'valid': s is not None, 'active': False, 'flags': 0, 'name': '', 'sha256': '',
+                'loudness_milli': 0, 'balance_db': 0, 'crc': '00000000'}
+        if s:
+            body.update(flags=1, name=s['name'])
+        self._emit('A2SLOT ' + json.dumps(body))
+
+    def _process(self):
+        while self.inbuf:
+            if self.frame:
+                kind, slot, length, crc = self.frame
+                if len(self.inbuf) < length:
+                    return
+                payload, self.inbuf[:] = bytes(self.inbuf[:length]), self.inbuf[length:]
+                self.frame = None
+                ok = zlib.crc32(payload) == crc
+                if ok:
+                    self.staged.setdefault(slot, {})[kind] = payload
+                self._emit(f'UPLOAD slot={slot} kind={kind} {"ok" if ok else "crc"} crc={zlib.crc32(payload):08x}')
+                continue
+            if self.inbuf[:1] != b'!':
+                self.inbuf[:] = self.inbuf[1:]
+                continue
+            if self.inbuf[1:2] in (b'U', b'u'):
+                if len(self.inbuf) < 11:
+                    return
+                kind, slot = chr(self.inbuf[1]), int(chr(self.inbuf[2]))
+                length, crc = struct.unpack('<II', self.inbuf[3:11])
+                self.inbuf[:] = self.inbuf[11:]
+                self.frame = (kind, slot, length, crc)
+                self._emit(f'UPLOAD slot={slot} kind={kind} ready crc={crc:08x}')
+                continue
+            end = self.inbuf.find(b'!', 1)
+            if end < 0:
+                end = len(self.inbuf)
+            token, self.inbuf[:] = self.inbuf[1:end].decode(), self.inbuf[end:]
+            self._command(token)
+
+    def _command(self, t):
+        if t == 'sULS':
+            self._slot_line(0); self._slot_line(1)
+        elif t.startswith('sU') and len(t) == 4:
+            slot, action = int(t[2]), t[3]
+            ok = True
+            if action == 'A':
+                ok = 'U' in self.staged.get(slot, {})
+                if ok:
+                    meta = self.staged[slot].get('u', b'\0' * 72)
+                    self.slots[slot] = {'name': meta[4:36].rstrip(b'\0').decode() or 'x'}
+                    self.staged.pop(slot)
+            elif action == 'X':
+                self.slots[slot] = None
+            elif action in ('S', 'E'):
+                ok = self.slots[slot] is not None
+            self._emit(f'SLOT slot={slot} action={action} {"ok" if ok else "empty"}')
+        elif t in ('O0', 'O1'):
+            self.muted = t == 'O0'
+            self._status()
+        elif t == '~48':
+            self.rate, self.mode, self.reg04 = 48000, 'dry', 0x22
+            self._status()
+        elif t in ('sA2L', 'sA2S'):
+            self.proc = 'nam'; self._status()
+        elif t == 's+00':
+            self.proc = 'bypass'; self._status()
+        elif t == 'm1':
+            self.mode = 'deferred'; self._status()
+        elif t == 'Q':
+            regs = [0x37, 0xfd, 0x1c, 0, self.reg04, 0x22] + [0x30] * 4 + [0x22, 0, 0, 0, 0x18, 0xff, 0x18, 0xff, 4, 5, 0x0a]
+            self._emit('CODEC ' + ' '.join(f'{r:02x}' for r in regs))
+        elif t.startswith('W04'):
+            self.reg04 = int(t[3:5], 16)
+        self._status() if t in ('sMT1', 'r0') else None
+
+
+class PureHelpersTest(unittest.TestCase):
+    def test_output_mapping(self):
+        self.assertEqual(app.output_tokens(0), ['l-18', 'v18'])
+        self.assertEqual(app.output_tokens(-40), ['l-18', 'v68'])
+        self.assertEqual(app.output_tokens(6), ['l-12', 'v18'])
+        self.assertEqual(app.output_tokens(3.2), ['l-12', 'v1e'])      # 3.0 dB = -3 dB DAC
+        with self.assertRaises(ValueError):
+            app.output_tokens(7)
+
+    def test_trim_and_modes(self):
+        self.assertEqual(app.trim_token(0), 'sT+0')
+        self.assertEqual(app.trim_token(-2), 'sT-2')
+        with self.assertRaises(ValueError):
+            app.trim_token(4)
+        self.assertEqual(app.mode_tokens('stereo'), ['sA2S', 'r0', 'm1'])
+        self.assertEqual(app.mode_tokens('b')[0], 'sU1S')
+
+    def test_recommend_gain(self):
+        self.assertEqual(app.recommend_gain(-19.4, 0), 12)      # -> about -7.4 dBFS
+        self.assertEqual(app.recommend_gain(-10.6, 6), 9)
+        self.assertEqual(app.recommend_gain(-3.0, 0), -6 + 3)   # too hot: reduce
+        self.assertEqual(app.recommend_gain(-40, 0), 27)        # capped at the datasheet max
+        with self.assertRaises(ValueError):                     # idle/noodling is not a calibration
+            app.recommend_gain(-50, 0)
+        self.assertEqual(app.gain_from_register(0x22), 0)
+        self.assertEqual(app.gain_from_register(0x42), 6)
+
+    def test_status_parsing(self):
+        s = app.new_state()
+        self.assertTrue(app.apply_line(s, 'MTR in=400000 l=000000 r=7fffff clips=2'))
+        self.assertAlmostEqual(s['meters']['in'], -6.02, places=1)
+        self.assertEqual(s['meters']['l'], -120.0)
+        app.apply_line(s, 'DSP rate=48000 mode=deferred src=adc proc=nam+0dB late=0 proc_max=200000 deadline_cycles=400000 guard=0 dac=1')
+        self.assertEqual((s['dsp']['rate'], s['dsp']['cpu'], s['dsp']['dac']), (48000, 50.0, 1))
+        app.apply_line(s, 'A2SLOT {"slot": 1, "valid": true, "name": "X"}')
+        self.assertTrue(s['slots'][1]['valid'])
+        app.apply_line(s, 'CODEC 37 fd 1c 00 42 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a')
+        self.assertEqual(s['audio']['input_gain_db'], 6)
+
+
+class AppWithFakePedalTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.lib = app.Library(self.tmp.name)
+        self.fake = FakePedal()
+        self.pedal = app.Pedal(self.lib, '/nonexistent.elf')
+        self.pedal.serial = self.fake
+        self.pedal.state['device'] = 'nam'
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_library_add_rename_remove_and_rejects_non_a2(self):
+        entry = self.lib.add(a2_capture('Plexi'), 'plexi.nam')
+        self.assertEqual(entry['name'], 'Plexi')
+        self.assertEqual(self.lib.add(a2_capture('Plexi'), 'again.nam')['id'], entry['id'])   # dedupe
+        self.lib.rename(entry['id'], 'Plexi bright')
+        self.assertEqual(self.lib.list()[0]['name'], 'Plexi bright')
+        with self.assertRaises(ValueError):
+            self.lib.rename(entry['id'], 'x' * 33)
+        with self.assertRaises(ValueError):
+            self.lib.add(b'{"architecture": "LSTM"}', 'lstm.nam')
+        self.lib.remove(entry['id'])
+        self.assertEqual(self.lib.list(), [])
+
+    def test_load_select_bypass_mute_levels_and_remove(self):
+        a = self.lib.add(a2_capture('Amp A'), 'a.nam')
+        b = self.lib.add(a2_capture('Amp B', scale=0.02), 'b.nam')
+        self.pedal.job_load_slot(0, a['id'])
+        self.assertEqual(self.fake.slots[0]['name'], 'Amp A')
+        self.assertEqual(self.pedal.state['ui']['mode'], 'a')            # first capture selects A
+        self.pedal.job_load_slot(1, b['id'])
+        self.pedal.job_mode('stereo')
+        self.assertEqual(self.lib.mode(), 'stereo')
+        self.assertEqual(self.lib.assigned(), {0: a['id'], 1: b['id']})
+        self.pedal.job_bypass(True)
+        self.assertEqual(self.fake.proc, 'bypass')
+        self.pedal.job_bypass(False)
+        self.assertEqual(self.fake.proc, 'nam')
+        self.pedal.job_mute(False)
+        self.assertFalse(self.fake.muted)
+        self.pedal.job_output(-12.5)
+        self.assertIn(b'!l-18!v31', self.fake.writes)
+        self.pedal.job_trim(2)
+        self.assertIn(b'!sT+2', self.fake.writes)
+        self.pedal.job_rename(b['id'], 'Amp B2')
+        self.assertEqual(self.lib.get(b['id'])['name'], 'Amp B2')
+        self.pedal.job_remove_slot(1)
+        self.assertIsNone(self.fake.slots[1])
+        self.assertIsNone(self.pedal.state['ui']['mode'])                # stereo needs both
+        self.assertEqual(self.lib.assigned(), {0: a['id']})
+        with self.assertRaises(ValueError):
+            self.pedal.job_mode('b')
+
+    def test_calibration_is_session_only_and_mutes_during_change(self):
+        result = self.pedal.job_calibrate_measure(2)
+        self.assertEqual(result['current_gain_db'], 0)
+        self.assertAlmostEqual(result['peak'], app.dbfs(0x040000), places=3)   # fake meter level
+        self.assertEqual(result['recommended_gain_db'], 24)                    # -30.1 dBFS -> +24 dB (-6.1)
+        self.pedal.job_calibrate_apply(9)
+        self.assertEqual(self.fake.reg04, ((9 + 6) // 3) << 4 | 2)
+        self.assertIn(b'!O0', self.fake.writes)                               # muted before the write
+        self.assertEqual(self.pedal.state['audio']['input_gain_db'], 9)
+        self.assertNotIn('gain', json.dumps(self.lib.index))                  # nothing persisted
+
+    def test_http_routes_and_cross_origin_refusal(self):
+        self.pedal.start()
+        server = ThreadingHTTPServer(('127.0.0.1', 0), app.make_handler(self.pedal, ROOT / 'deskkit' / 'nam_app.html'))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f'http://127.0.0.1:{server.server_address[1]}'
+        try:
+            req = urllib.request.Request(base + '/api/library/add', data=a2_capture('Web Amp'),
+                                         headers={'X-Filename': 'web.nam'}, method='POST')
+            entry = json.loads(urllib.request.urlopen(req, timeout=10).read())
+            req = urllib.request.Request(base + '/api/slot/load', data=json.dumps({'slot': 0, 'id': entry['id']}).encode(),
+                                         headers={'Content-Type': 'application/json'}, method='POST')
+            self.assertTrue(json.loads(urllib.request.urlopen(req, timeout=20).read())['ok'])
+            state = json.loads(urllib.request.urlopen(base + '/api/state', timeout=5).read())
+            self.assertTrue(state['runtime'])
+            self.assertEqual(state['library'][0]['name'], 'Web Amp')
+            self.assertIn(b'NAM', urllib.request.urlopen(base + '/', timeout=5).read())
+            evil = urllib.request.Request(base + '/api/mute', data=b'{"muted": false}', method='POST',
+                                          headers={'Origin': 'https://evil.example', 'Content-Type': 'application/json'})
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(evil, timeout=5)
+            self.assertEqual(ctx.exception.code, 403)
+        finally:
+            server.shutdown()
+            self.pedal.stop.set()
+
+
+if __name__ == '__main__':
+    unittest.main()
