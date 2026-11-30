@@ -1,5 +1,7 @@
 # ToneX One CFW implementation plan
 
+> **Current entry point (2026-11-30): [Codex handoff and next-steps spec](docs/2026-11-30-codex-handoff.md).**
+
 Created 2026-11-30, after the user closed the case and confirmed clean stereo
 passthrough. Shared plan for Codex and Claude. This file defines upcoming work;
 unchecked tasks are not claims of completed implementation.
