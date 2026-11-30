@@ -473,6 +473,34 @@ static void dsp_init(void) {
 #include "a2_runtime.h"
 #endif
 
+/* !sROM: hand the chip to the RT1062 ROM serial downloader (USB loader, 1fc9:0135) via the
+ * official ROM API (NXP SDK fsl_romapi: tree pointer at 0x0020001C, runBootloader is the
+ * third member and takes a POINTER to the parameter word). Parameter 0xEB100000 = tag 0xEB,
+ * boot mode 1 (serial downloader), interface auto. This is the recovery path the flash boot
+ * selector will use (FLASH_INSTALL_PLAN gate G1); RAM test only, no flash access. */
+static void dsp_enter_rom_loader(void) {
+  g_out = 0;
+  cp_set(AUDIO_OUTPUT_MUTE_CP, 'H');                      /* analog output muted */
+  NVIC_DisableIRQ(SAI1_IRQn); SAI1->RCSR = 0; SAI1->TCSR = 0;
+  tud_disconnect();                                       /* host sees the CFW device leave */
+  for (uint32_t t0 = DWT->CYCCNT; (uint32_t)(DWT->CYCCNT - t0) < SystemCoreClock / 5u;) {}
+  __disable_irq();
+  for (unsigned k = 0; k < 8; k++) { NVIC->ICER[k] = 0xFFFFFFFFu; NVIC->ICPR[k] = 0xFFFFFFFFu; }
+  SysTick->CTRL = 0;
+  SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk;
+  USB1->USBCMD &= ~USBHS_USBCMD_RS_MASK;                  /* stop, then reset the USB controller */
+  USB1->USBCMD |= USBHS_USBCMD_RST_MASK;
+  for (uint32_t n = 0; (USB1->USBCMD & USBHS_USBCMD_RST_MASK) && n < 1000000u; n++) {}
+  SCB->VTOR = 0x00200000u;                                /* ROM vector table, as after reset */
+  __DSB(); __ISB();
+  __enable_irq();
+  typedef struct { uint32_t version; const char *copyright; void (*runBootloader)(void *arg); } rom_api_t;
+  const rom_api_t *api = *(const rom_api_t *const *)0x0020001Cu;
+  static uint32_t arg = 0xEB100000u;
+  api->runBootloader(&arg);                               /* does not return */
+  for (;;) {}
+}
+
 /* Returns true if the character belonged to a DSP command. */
 static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   if (!*pend) {
@@ -564,6 +592,7 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     }
   }
 #endif
+  if (*pend == 's' && wbuf[0] == 'R' && wbuf[1] == 'O' && wbuf[2] == 'M') dsp_enter_rom_loader();   /* all DSP builds */
   if (*pend == 's' && (wbuf[0] == '+' || wbuf[0] == '-') && wbuf[1] >= '0' && wbuf[1] <= '9' && wbuf[2] >= '0' && wbuf[2] <= '9') {
     int db = (wbuf[1] - '0') * 10 + wbuf[2] - '0';
     if (wbuf[0] == '-') db = -db;

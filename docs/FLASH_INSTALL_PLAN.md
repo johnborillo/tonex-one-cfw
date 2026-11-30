@@ -101,6 +101,27 @@ Each write step: pedal on stable USB power from the PC, verify after write, full
 diff against the expected image (only intended sectors may change), keep the previous
 state's bytes to roll back.
 
+## 4a. Gate results
+
+**G1 — passed 2026-11-30 (no flash written).** Image `passthrough-nam-g1.elf`
+(`f39e1a7e…`, manifest in `captures/flash/2026-11-30/`) adds `!sROM`: mute, stop SAI and
+USB, reset the USB controller, mask/clear all IRQs, VTOR = ROM `0x00200000`, then
+`runBootloader(&0xEB100000)` via the ROM API tree at `0x0020001C` (NXP SDK layout).
+- The NXP ROM USB loader (`1fc9:0135`) appeared **1.4 s** later, `error-status` = HAB
+  success, and firmware was then **loaded from that loader** successfully.
+- Footswitch = **two GPIO lines**: `AD_B0_04` (GPIO1.4, 0 at rest → 1 pressed; IK pad config
+  `0x20B0`, no pull) and `B1_08` (GPIO2.24, 1 at rest → 0 pressed; IK pad config `0xD0B0`).
+  Both are IK GPIO-mode pads. Held ≈ 2.8 s in the capture; returned cleanly.
+- Alt button, big knob, three small knobs: **no change on GPIO1–5** (likely analog/ADC or
+  non-GPIO peripherals) — not needed for boot gestures; part of the later controls work.
+  `SD_B1_04` (read by IK's bootloader) did not change for any control.
+- Raw logs: `captures/flash/2026-11-30/g1-buttons-*.log` (GPIO2 bit 1 = MCLK pad noise).
+
+**Gestures for the selector (footswitch only; pressed = AD_B0_04 high AND B1_08 low):**
+hold at power-on → ToneX this session; still held after ~5 s → ROM USB loader (recovery).
+The selector sets the two pads' mux/config itself (ALT5, IK's values) and enables the GPIO
+clock gates before reading.
+
 ## 5. Residual risks (honest)
 
 | Risk | Likelihood | Consequence | Recovery |
@@ -119,5 +140,5 @@ state's bytes to roll back.
 
 ## 7. Next action proposed
 
-G1 (no flash writes): ROM `runBootloader` from our RAM firmware, plus footswitch/button
-mapping with the user pressing them.
+G2 (first flash write, free range only): write/verify/erase a test pattern at `0xFC0000`,
+full-dump hash must match the pre-test dump, ToneX boots normally. Needs the user's go-ahead.
