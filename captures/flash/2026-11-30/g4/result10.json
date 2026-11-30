@@ -1,0 +1,22 @@
+{
+  "start_state": {
+    "lpgpr3": "0x0",
+    "lpgpr1": "0x0",
+    "sbmr2": "0x1000019"
+  },
+  "scenarios": [
+    {
+      "n": 10,
+      "name": "new image confirms start (counter 0), then ToneX-next",
+      "ok": true,
+      "ran": "nam",
+      "want": "nam",
+      "state": "0x5e1c0160",
+      "want_state": "0x5e1c0160",
+      "fw_state": "0x5e1c0060",
+      "ik_lpgpr1": "0x0",
+      "enum_s": 0.5
+    }
+  ],
+  "passed": true
+}

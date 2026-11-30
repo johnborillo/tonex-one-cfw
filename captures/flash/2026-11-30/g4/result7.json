@@ -1,0 +1,22 @@
+{
+  "start_state": {
+    "lpgpr3": "0x5e1c0050",
+    "lpgpr1": "0x0",
+    "sbmr2": "0x1000019"
+  },
+  "scenarios": [
+    {
+      "n": 7,
+      "name": "config CRC bad -> ToneX bad-config (real IK address)",
+      "ok": true,
+      "ran": "loader",
+      "want": "loader",
+      "state": "0x5e1c0050",
+      "want_state": "0x5e1c0050",
+      "fw_state": null,
+      "ik_lpgpr1": "0x0",
+      "enum_s": 14.4
+    }
+  ],
+  "passed": true
+}

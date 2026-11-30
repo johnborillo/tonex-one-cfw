@@ -1,0 +1,12 @@
+{
+  "date": "2026-11-30",
+  "action": "user held the footswitch while plugging USB in, released after ~3 s",
+  "usb": "VID_1FC9&PID_0135 (NXP ROM serial downloader) enumerated ~8 s after unplug",
+  "SRC_SBMR2": "0x01000019 (BMOD[25:24]=01 serial downloader; normal boot reads 0x00000019)",
+  "SRC_SBMR1": "0x00000702",
+  "SRC_SRSR": "0x00000001 (power-on reset)",
+  "SNVS_after_power_on": {"LPCR": "0x20", "LPSR": "0x08 (power-glitch flag)", "LPGPR0-3": "0", "LPGPR0-7@0x100": "0"},
+  "flashloader_from_this_state": "IK option words + configure-memory 9 + read 0x0000-0x2FFF: sha256 654B2228... identical to backup",
+  "software_reset_in_this_state": "returns to the ROM loader (boot mode latched at POR) until power-off",
+  "conclusion": "AD_B0_04 (footswitch) is BOOT_MODE0: a hardware recovery path independent of flash contents"
+}

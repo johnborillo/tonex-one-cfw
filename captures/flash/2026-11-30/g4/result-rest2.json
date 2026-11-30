@@ -1,0 +1,46 @@
+{
+  "start_state": {
+    "lpgpr3": "0x5e1c0160",
+    "lpgpr1": "0x0",
+    "sbmr2": "0x1000019"
+  },
+  "scenarios": [
+    {
+      "n": 11,
+      "name": "ToneX-next one-shot -> ToneX request",
+      "ok": true,
+      "ran": "standin",
+      "want": "standin",
+      "state": "0x5e1c0020",
+      "want_state": "0x5e1c0020",
+      "fw_state": null,
+      "ik_lpgpr1": "0x0",
+      "enum_s": 0.5
+    },
+    {
+      "n": 15,
+      "name": "NAM default, then IK USB-loader request",
+      "ok": true,
+      "ran": "nam",
+      "want": "nam",
+      "state": "0x5e1c0060",
+      "want_state": "0x5e1c0060",
+      "fw_state": "0x5e1c0060",
+      "ik_lpgpr1": "0xdeadbee5",
+      "enum_s": 0.5
+    },
+    {
+      "n": 16,
+      "name": "IK loader request pending -> ToneX path, state untouched",
+      "ok": true,
+      "ran": "standin",
+      "want": "standin",
+      "state": "0x5e1c0060",
+      "want_state": "0x5e1c0060",
+      "fw_state": null,
+      "ik_lpgpr1": "0xdeadbee5",
+      "enum_s": 0.5
+    }
+  ],
+  "passed": true
+}

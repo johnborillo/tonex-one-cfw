@@ -1,0 +1,33 @@
+{
+  "host_tests": "572 checks, 0 failures",
+  "selector": {
+    "bytes": 924,
+    "differing_words_flash_vs_ram": [
+      "0x4",
+      "0x8",
+      "0xc",
+      "0x10",
+      "0x14",
+      "0x18",
+      "0x1c",
+      "0x20",
+      "0x24",
+      "0x28",
+      "0x2c",
+      "0x30",
+      "0x34",
+      "0x38",
+      "0x3c"
+    ],
+    "code_sha256_after_vectors": "009638569c5ee60942fbebb13537d1d9a777dc99ea33fdc7ba97e3ada8e8214a"
+  },
+  "boot-sector-nam-tonex-default": "122e46d98fe59798361ab3a3db92fdc9670c0701f7b8a8cbeaa35d2a84c01bc9",
+  "boot-sector-nam-nam-default": "aba9306660138b33f8652e02a4b81c4ec8c78b1814cd53f770c46a66bcf2abe3",
+  "ram_test": {
+    "sector": "0x20250000",
+    "ivt": "0x20251000",
+    "image_a": "0x20210000",
+    "image_b": "0x20230000",
+    "fault_handler": "0x2025055b"
+  }
+}

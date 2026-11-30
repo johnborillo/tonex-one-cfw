@@ -722,6 +722,7 @@ int main(void) {
     uint32_t now = tusb_time_millis_api();
 #ifdef TONEX_DSP
     dsp_meter_tick(now);   // optional 20 Hz UI meters (!sMT1), default off
+    dsp_boot_tick(now);    // flash boot selector: clear the failed-start counter after 3 s
 #endif
     if (now - last >= 500 && tud_cdc_connected()) {
       last = now;

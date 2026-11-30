@@ -501,6 +501,63 @@ static void dsp_enter_rom_loader(void) {
   for (;;) {}
 }
 
+/* Flash boot selector state (fw/boot_selector/sel_logic.h): SNVS LPGPR3 holds
+ * [31:16] magic 0x5E1C | [15:8] flags (1 = ToneX next, 2 = NAM next) | [7:4] last selector
+ * decision | [3:0] failed-start counter. Cleared by power-off. IK's bootloader uses LPGPR1
+ * (0xDEADBEE5 = "reboot into the ROM USB loader"); we only ever write that exact request.
+ *   !sBTS  print the state      !sBTT  ToneX on next boot + reset   !sBTN  NAM on next boot + reset
+ *   !sBTC  clear the counter    !sBTI  IK's USB-loader request + reset
+ * Without the NAM boot sector in flash a reset simply boots stock ToneX as before. */
+static void dsp_cdc_room(uint32_t need);
+#define DSP_SNVS_LPGPR1 (*(volatile uint32_t *)0x400D4094u)
+#define DSP_SNVS_LPGPR3 (*(volatile uint32_t *)0x400D409Cu)
+#define DSP_SEL_MAGIC 0x5E1C0000u
+#define DSP_SNVS_LPCR (*(volatile uint32_t *)0x400D4038u)
+static void dsp_state_write(uint32_t v) {           /* GPR_Z_DIS first, as IK's bootloader does */
+  if (!(DSP_SNVS_LPCR & (1u << 24))) DSP_SNVS_LPCR = DSP_SNVS_LPCR | (1u << 24);
+  DSP_SNVS_LPGPR3 = v;
+}
+static uint32_t dsp_boot_state(void) {
+  uint32_t s = DSP_SNVS_LPGPR3;
+  return (s & 0xFFFF0000u) == DSP_SEL_MAGIC ? s : DSP_SEL_MAGIC;
+}
+static void dsp_warm_reset(void) {
+  g_out = 0;
+  cp_set(AUDIO_OUTPUT_MUTE_CP, 'H');
+  tud_disconnect();
+  for (uint32_t t0 = DWT->CYCCNT; (uint32_t)(DWT->CYCCNT - t0) < SystemCoreClock / 5u;) {}
+  __DSB(); SCB->AIRCR = (0x5FAUL << 16) | (1UL << 2);
+  for (;;) {}
+}
+/* Once this image has run for 3 s, tell the selector the start succeeded. */
+static void dsp_boot_tick(uint32_t now) {
+  static bool done;
+  if (done || now < 3000u) return;
+  done = true;
+  uint32_t s = DSP_SNVS_LPGPR3;
+  if ((s & 0xFFFF0000u) == DSP_SEL_MAGIC && (s & 0xFu)) dsp_state_write(s & ~0xFu);
+}
+static void dsp_boot_command(char op) {
+  uint32_t s = dsp_boot_state();
+  if (op == 'S') {
+    char line[64];
+    int n = snprintf(line, sizeof line, "SEL st=%08lx ik=%08lx\r\n", (unsigned long)DSP_SNVS_LPGPR3,
+                     (unsigned long)DSP_SNVS_LPGPR1);
+    dsp_cdc_room((uint32_t)n);
+    if (n > 0) { tud_cdc_write(line, (uint32_t)n); tud_cdc_write_flush(); }
+  } else if (op == 'C') {
+    dsp_state_write(s & ~0xFu);
+  } else if (op == 'T' || op == 'N') {
+    s &= ~0x30Fu;                                   /* drop both one-shots and the counter */
+    dsp_state_write(s | (op == 'T' ? 0x100u : 0x200u));
+    dsp_warm_reset();
+  } else if (op == 'I') {
+    if (!(DSP_SNVS_LPCR & (1u << 24))) DSP_SNVS_LPCR = DSP_SNVS_LPCR | (1u << 24);
+    DSP_SNVS_LPGPR1 = 0xDEADBEE5u;                  /* exactly what IK's app does */
+    dsp_warm_reset();
+  }
+}
+
 /* Returns true if the character belonged to a DSP command. */
 static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   if (!*pend) {
@@ -593,6 +650,7 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   }
 #endif
   if (*pend == 's' && wbuf[0] == 'R' && wbuf[1] == 'O' && wbuf[2] == 'M') dsp_enter_rom_loader();   /* all DSP builds */
+  if (*pend == 's' && wbuf[0] == 'B' && wbuf[1] == 'T') dsp_boot_command(wbuf[2]);         /* all DSP builds */
   if (*pend == 's' && (wbuf[0] == '+' || wbuf[0] == '-') && wbuf[1] >= '0' && wbuf[1] <= '9' && wbuf[2] >= '0' && wbuf[2] <= '9') {
     int db = (wbuf[1] - '0') * 10 + wbuf[2] - '0';
     if (wbuf[0] == '-') db = -db;

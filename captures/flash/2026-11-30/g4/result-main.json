@@ -1,0 +1,117 @@
+{
+  "start_state": {
+    "lpgpr3": "0x5e1c0160",
+    "lpgpr1": "0x0",
+    "sbmr2": "0x1000019"
+  },
+  "scenarios": [
+    {
+      "n": 11,
+      "name": "ToneX-next one-shot -> ToneX request",
+      "ok": true,
+      "ran": "standin",
+      "want": "standin",
+      "state": "0x5e1c0020",
+      "want_state": "0x5e1c0020",
+      "fw_state": null,
+      "ik_lpgpr1": "0x0",
+      "enum_s": 0.5
+    },
+    {
+      "n": 12,
+      "name": "NAM default again, then NAM-next",
+      "ok": true,
+      "ran": "nam",
+      "want": "nam",
+      "state": "0x5e1c0260",
+      "want_state": "0x5e1c0260",
+      "fw_state": "0x5e1c0060",
+      "ik_lpgpr1": "0x0",
+      "enum_s": 0.5
+    },
+    {
+      "n": 13,
+      "name": "ToneX default + NAM-next -> NAM A",
+      "ok": true,
+      "ran": "nam",
+      "want": "nam",
+      "state": "0x5e1c0060",
+      "want_state": "0x5e1c0060",
+      "fw_state": "0x5e1c0060",
+      "ik_lpgpr1": "0x0",
+      "enum_s": 0.5
+    },
+    {
+      "n": 14,
+      "name": "NAM-next consumed -> ToneX default",
+      "ok": true,
+      "ran": "standin",
+      "want": "standin",
+      "state": "0x5e1c0010",
+      "want_state": "0x5e1c0010",
+      "fw_state": null,
+      "ik_lpgpr1": "0x0",
+      "enum_s": 0.5
+    },
+    {
+      "n": 2,
+      "name": "NAM default, A valid -> NAM A (attempt 1)",
+      "ok": true,
+      "ran": "nam",
+      "want": "nam",
+      "state": "0x5e1c0061",
+      "want_state": "0x5e1c0061",
+      "fw_state": null,
+      "ik_lpgpr1": "0x0",
+      "enum_s": 0.5
+    },
+    {
+      "n": 3,
+      "name": "again, image never confirms -> NAM A (attempt 2)",
+      "ok": true,
+      "ran": "nam",
+      "want": "nam",
+      "state": "0x5e1c0062",
+      "want_state": "0x5e1c0062",
+      "fw_state": null,
+      "ik_lpgpr1": "0x0",
+      "enum_s": 0.5
+    },
+    {
+      "n": 4,
+      "name": "counter at max -> ToneX failsafe, counter reset",
+      "ok": true,
+      "ran": "standin",
+      "want": "standin",
+      "state": "0x5e1c0030",
+      "want_state": "0x5e1c0030",
+      "fw_state": null,
+      "ik_lpgpr1": "0x0",
+      "enum_s": 0.5
+    },
+    {
+      "n": 5,
+      "name": "A corrupt, B valid -> NAM B",
+      "ok": true,
+      "ran": "nam",
+      "want": "nam",
+      "state": "0x5e1c0071",
+      "want_state": "0x5e1c0071",
+      "fw_state": null,
+      "ik_lpgpr1": "0x0",
+      "enum_s": 0.5
+    },
+    {
+      "n": 6,
+      "name": "A corrupt, B blank -> ToneX no-image",
+      "ok": true,
+      "ran": "standin",
+      "want": "standin",
+      "state": "0x5e1c0040",
+      "want_state": "0x5e1c0040",
+      "fw_state": null,
+      "ik_lpgpr1": "0x0",
+      "enum_s": 0.5
+    }
+  ]
+}

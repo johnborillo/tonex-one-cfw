@@ -1,0 +1,22 @@
+{
+  "start_state": {
+    "lpgpr3": "0x0",
+    "lpgpr1": "0x0",
+    "sbmr2": "0x1000019"
+  },
+  "scenarios": [
+    {
+      "n": 1,
+      "name": "ToneX default, untouched state -> ToneX, nothing written",
+      "ok": true,
+      "ran": "standin",
+      "want": "standin",
+      "state": "0x0",
+      "want_state": "0x0",
+      "fw_state": null,
+      "ik_lpgpr1": "0x0",
+      "enum_s": 0.5
+    }
+  ],
+  "passed": true
+}
