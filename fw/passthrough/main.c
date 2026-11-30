@@ -186,6 +186,21 @@ static void qt_clock(unsigned k, unsigned fi) {
   *(volatile uint32_t *)QP[k].pad = 0x1088u;                            // weak drive
   *(volatile uint32_t *)QP[k].mux = 1u;                                 // ALT1 = QTIMER
 }
+// Analog +-7 V rail enable = SD_B1_08 (GPIO3.8), ACTIVE LOW. Switching it on hard browns out the
+// board (inrush into the rail capacitors), so ramp it: PWM the enable with a growing low-time.
+static void rails_softstart(uint32_t ramp_ms) {
+  volatile uint32_t *mux = (volatile uint32_t *)(0x401F8014u + 4u * 120u), *pad = (volatile uint32_t *)(0x401F8204u + 4u * 120u);
+  const uint32_t m = 1u << 8;
+  GPIO3->DR |= m; *pad = 0x10B0u; *mux = 5u; GPIO3->GDIR |= m;      // start: driven HIGH (rails off)
+  const uint32_t period_us = 50, steps = ramp_ms * 1000u / period_us;
+  const uint32_t cyc_us = SystemCoreClock / 1000000u;
+  for (uint32_t k = 0; k < steps; k++) {
+    uint32_t on_us = 1 + (period_us - 1) * k / steps;                // low (=on) time grows 1 -> 50 us
+    GPIO3->DR &= ~m; for (volatile uint32_t d = 0; d < on_us * cyc_us / 4; d++) {}
+    if (on_us < period_us) { GPIO3->DR |= m; for (volatile uint32_t d = 0; d < (period_us - on_us) * cyc_us / 4; d++) {} }
+  }
+  GPIO3->DR &= ~m;                                                    // fully on
+}
 static void cp_set(unsigned k, char st) {
   GPIO_Type *G = CP[k].g; uint32_t m = 1u << CP[k].bit;
   *(volatile uint32_t *)(0x401F8204u + 4u * CP[k].idx) = 0x1088u;   // weakest drive: safe if contended
@@ -314,7 +329,10 @@ static void sai_start(void) {
   NVIC_EnableIRQ(SAI1_IRQn);
 }
 
+static uint32_t g_srsr;
 int main(void) {
+  g_srsr = SRC->SRSR;            // reset cause since last clear (sticky): read before anything else
+  SRC->SRSR = g_srsr;            // clear (w1c) so the next reset reports fresh
   board_init();  // built with -DPROBE_SKIP_MPU
   tusb_rhport_init_t dev_init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO};
   tusb_init(BOARD_TUD_RHPORT, &dev_init);
@@ -402,6 +420,9 @@ int main(void) {
       if (c == 'T') { pend = 'T'; wn = 0; continue; }
       if (c == 'V') { pend = 'V'; wn = 0; continue; }
       if (c == 'S') { pend = 'S'; wn = 0; continue; }
+      if (c == 'Y') { static char yl[64]; int n4 = snprintf(yl, sizeof yl, "SRSR=%08lx\r\n", (unsigned long)g_srsr); tud_cdc_write(yl, (uint32_t)n4); tud_cdc_write_flush(); }
+      if (c == 'U') rails_softstart(400);                  // soft-start the analog rails (~0.4 s ramp)
+      if (c == 'u') rails_softstart(1500);                 // slower ramp (~1.5 s)
       if (c == 'Q') {
         static char ql[160]; int m = snprintf(ql, sizeof ql, "CODEC");
         for (int r = 0; r <= 0x14; r++) { int v = lpi2c_rdreg(LPI2C2, AK_ADDR, (uint8_t)r); m += snprintf(ql + m, sizeof ql - m, " %02x", v < 0 ? 0xEE : v); }

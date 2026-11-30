@@ -374,3 +374,15 @@ pedal OUTPUT → server rear Line In (tools/linein.py, tools/gpio_sweep.py, tool
 
 **Next:** map the A↔B 2×10 header with pin-ID (probe-touch each header pin) and, on stock firmware,
 record each header pin with the logic analyzer → identifies the analog-board enables/clocks.
+
+**Multimeter + more tests (2026-11-29 evening):**
+- PCB B underside has labeled test points TP1..TP24. Stock-firmware DC readings (vs ground):
+  TP1/2/4/5 ≈1.42 V, TP6 2.69 V, TP7/12/13/18 1.62 V (≈VCOM), TP20/21/23 ≈3.25 V,
+  **TP22 −6.54 V, TP24 +7.40 V** (op-amp ±7 V rails), others ≈0.
+- Under our firmware: **TP24 1.93 V, TP22 +0.47 V, TP6 0.49 V → the ±7 V analog rails are OFF.**
+  This is the root cause of the quiet/distorted output.
+- **SD_B1_08 LOW → full power-on reset** (SRC_SRSR IPP_RESET_B set after a cleared register),
+  ~0.5 s after the edge, with output thumps → most likely a **power-hold line (keep HIGH)**, not the
+  rail enable. PWM soft-start did not change it. SD_B1_08 HIGH: no effect.
+- Still unknown: the ±7 V enable. Untested: SNVS pads (WAKEUP / PMIC_ON_REQ / PMIC_STBY_REQ,
+  GPIO5), combinations/sequences.
