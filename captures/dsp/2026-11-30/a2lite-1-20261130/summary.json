@@ -1,0 +1,7 @@
+{
+  "elf_sha256": "7005a71b64142c7dd5ce976d36ac3cfe2508dccd899a10e698932dfe036b9504",
+  "restore_elf_sha256": "fcd5c4af247d23eb4e2eeb8b6404ed118028b970fe4369c9db95a16bd4d96ce7",
+  "rate": 48000,
+  "restored": true,
+  "flexram_check": "a2ready"
+}

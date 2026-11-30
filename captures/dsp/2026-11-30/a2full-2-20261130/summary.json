@@ -1,0 +1,16 @@
+{
+  "elf_sha256": "2bbc3e190d4af848ac784077e72720e489fadc512ab38aa57ccf261cc463bc72",
+  "restore_elf_sha256": "fcd5c4af247d23eb4e2eeb8b6404ed118028b970fe4369c9db95a16bd4d96ce7",
+  "rate": 48000,
+  "restored": true,
+  "flexram_check": "a2ready",
+  "model": "tripped",
+  "channels": 8,
+  "deadline_cycles": 400000,
+  "fits": false,
+  "observed_block_cycles": 1391231,
+  "fraction": 3.4780775,
+  "fallback": "bypass+0dB",
+  "late": 3,
+  "stack_used_bytes": 2024
+}

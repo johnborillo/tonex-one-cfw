@@ -1,0 +1,19 @@
+{
+  "elf_sha256": "e42b4c660e856abef576cf07371748be4759c21909afe21f3f5a7bf007254d94",
+  "restore_elf_sha256": "fcd5c4af247d23eb4e2eeb8b6404ed118028b970fe4369c9db95a16bd4d96ce7",
+  "rate": 48000,
+  "restored": true,
+  "flexram_check": "a2ready",
+  "model": "a2model",
+  "channels": 3,
+  "deadline_cycles": 400000,
+  "fits": true,
+  "proc_max_cycles": 219321,
+  "fraction": 0.5483025,
+  "blocks": 55857,
+  "processed": 55857,
+  "late": 0,
+  "isr_max_cycles": 2472,
+  "stack_used_bytes": 2112,
+  "dwell_seconds": 30
+}

@@ -1,0 +1,79 @@
+CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a
+MEM 401b8000=00000001
+MEM 401b8004=00000209
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=212084 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000bb/00 s2=0000bd/00 s3=00010a/00 s4=0000f4/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=4352 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 bl[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=234096 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000b2/00 s2=0000a7/00 s3=0000f9/00 s4=000101/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=4852 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=1680 nam_model=a2ready nam_hidden=3
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=256144 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000a8/00 s2=00009e/00 s3=0000e8/00 s4=0000e7/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=5352 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=1680 nam_model=a2ready nam_hidden=3
+CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a
+MEM 401b8000=00000001
+MEM 401b8004=00000209
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=94096 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000c6/00 s2=0000b3/00 s3=0000fa/00 s4=0000f9/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=8966 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=48000 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blo[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=118092 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000c1/00 s2=0000a9/00 s3=0000e0/00 s4=00011f/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=9466 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=48000 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=400000 load=0 guard=0 clips=0 nonfinite=0 stack_used=1680 nam_model=a2ready nam_hidden=3
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=142092 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000b1/00 s2=0000af/00 s3=0000e8/00 s4=0000f5/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=9966 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=48000 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=400000 load=0 guard=0 clips=0 nonfinite=0 stack_used=1680 nam_model=a2ready nam_hidden=3
+python.exe : Traceback (most recent call last):
+At line:1 char:90
++ ... ython.exe"; & $py -B -u collect_a2.py --elf passthrough-a2lite.elf -- ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], Remot 
+   eException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  File "C:\Users\<user>\tonex\collect_a2.py", line 136, in <module>
+    main()
+  File "C:\Users\<user>\tonex\collect_a2.py", line 93, in main
+    raise ValueError(f'A2 not selected: {d}')
+ValueError: A2 not selected: {'rate': 48000, 'mode': 'deferred', 'src': 'test', 'proc': 
+'bypass+0dB', 'block': 32, 'latency_frames': 64, 'blocks': 8616, 'processed': 8616, 'skipped': 0, 
+'late': 1, 'unpublished': 1, 'proc_last': 226, 'proc_win': 226, 'proc_max': 651988, 'isr_win': 
+1795, 'isr_max': 1828, 'deadline_cycles': 400000, 'load': 0, 'guard': 1, 'clips': 0, 'nonfinite': 
+0, 'stack_used': 1680, 'nam_model': 'a2ready', 'nam_hidden': 3}
+LITE_EXIT=1
+CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a
+MEM 401b8000=00000001
+MEM 401b8004=00000209
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=226444 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000ba/00 s2=0000ac/00 s3=0000f5/00 s4=000100/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=4678 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 bl[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=248472 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000a7/00 s2=0000a8/00 s3=0000f4/00 s4=0000fd/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=5178 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=1752 nam_model=a2ready nam_hidden=8
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=270520 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000b4/00 s2=0000a5/00 s3=0000e7/00 s4=0000e6/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=5678 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=1752 nam_model=a2ready nam_hidden=8
+CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a
+MEM 401b8000=00000001
+MEM 401b8004=00000209
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=93948 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000b7/00 s2=0000a2/00 s3=0000e6/00 s4=000104/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=9290 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=48000 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=400000 load=0 guard=0 clips=0 nonfinite=0 stack_used=1752 nam_model=a2ready nam_hidden=8
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=117948 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000a5/00 s2=0000ab/00 s3=0000e8/00 s4=0000eb/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=9790 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=48000 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=400000 load=0 guard=0 clips=0 nonfinite=0 stack_used=1752 nam_model=a2ready nam_hidden=8
+python.exe : Traceback (most recent call last):
+At line:1 char:239
++ ... TEXITCODE"; & $py -B -u collect_a2.py --elf passthrough-a2full.elf -- ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], Remot 
+   eException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  File "C:\Users\<user>\tonex\collect_a2.py", line 136, in <module>
+    main()
+  File "C:\Users\<user>\tonex\collect_a2.py", line 93, in main
+    raise ValueError(f'A2 not selected: {d}')
+ValueError: A2 not selected: {'rate': 48000, 'mode': 'deferred', 'src': 'test', 'proc': 
+'bypass+0dB', 'block': 32, 'latency_frames': 64, 'blocks': 8162, 'processed': 8156, 'skipped': 6, 
+'late': 7, 'unpublished': 1, 'proc_last': 220, 'proc_win': 226, 'proc_max': 3018129, 'isr_win': 
+1792, 'isr_max': 2458, 'deadline_cycles': 400000, 'load': 0, 'guard': 1, 'clips': 0, 'nonfinite': 
+0, 'stack_used': 1752, 'nam_model': 'a2ready', 'nam_hidden': 8}
+FULL_EXIT=1
+exit=0

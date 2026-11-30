@@ -104,17 +104,28 @@ def main():
     parser.add_argument('captures', type=Path, nargs='+')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--synthetic-hidden', type=int, help='replay fw/dsp/nam_synth.h weights instead of the fixture')
+    parser.add_argument('--kernel', type=Path, help='prebuilt host kernel (e.g. tools/nam_a2_main.c build): <in.f32> <out.f32>')
+    parser.add_argument('--model-note', default=None, help='provenance text for the report (with --kernel)')
+    parser.add_argument('--relative-tolerance', type=float, help='pass if max error <= this x output peak (instead of 1e-5 absolute)')
     args = parser.parse_args()
-    fixture = ({'model': 'synthetic untrained LSTM (fw/dsp/nam_synth.h)', 'hidden': args.synthetic_hidden}
-               if args.synthetic_hidden else json.loads((ROOT / 'fw/dsp/_build/fixture.json').read_text()))
+    if args.kernel:
+        fixture = {'model': args.model_note or str(args.kernel)}
+    elif args.synthetic_hidden:
+        fixture = {'model': 'synthetic untrained LSTM (fw/dsp/nam_synth.h)', 'hidden': args.synthetic_hidden}
+    else:
+        fixture = json.loads((ROOT / 'fw/dsp/_build/fixture.json').read_text())
     report = {'fixture': fixture, 'tolerance_max_abs': TOLERANCE, 'latency_frames': v.LAG,
               'scope': 'live 44.1 kHz block transport, deferred scheduling, deterministic test vector, '
                        'DAC words zero (48 kHz model); numerical agreement only, not a sound/latency claim',
               'captures': {}}
     with tempfile.TemporaryDirectory() as directory:
-        exe = build_kernel(directory, args.synthetic_hidden)
+        exe = [str(args.kernel.resolve())] if args.kernel else build_kernel(directory, args.synthetic_hidden)
         for path in args.captures:
-            report['captures'][path.name] = check_capture(v.parse_pairs(path.read_text()), exe, directory)
+            result = check_capture(v.parse_pairs(path.read_text()), exe, directory)
+            if args.relative_tolerance is not None:
+                result['relative_tolerance'] = args.relative_tolerance
+                result['passed'] = result['max_abs_error'] <= args.relative_tolerance * max(result['output_peak'], 1e-12)
+            report['captures'][path.name] = result
             print(path.name, json.dumps(report['captures'][path.name]), flush=True)
     report['passed'] = all(c['passed'] for c in report['captures'].values())
     args.output.parent.mkdir(parents=True, exist_ok=True)

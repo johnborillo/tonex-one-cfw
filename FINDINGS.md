@@ -156,6 +156,10 @@ us running our own plaintext code.
   external QSPI NOR flash (plaintext FlexSPI config block in IK's image — reusable).
 
 ## NAM feasibility (first-order)
+> **Measured 2026-11-30 (see docs/2026-11-30-afk-progress.md, "NAM A2"):** A2-Lite runs on
+> the pedal at 54.8% of the 48 kHz block budget with exact host-replay agreement.
+> A2-Full measured 348% of budget (1.39M cycles per 32 frames); infeasible at 48 kHz on
+> this CPU without a ~4x speedup. The estimates below predate those measurements.
 - **NAM A2 Lite (WaveNet, ~3 ch): very likely real-time-feasible.** Same tier the Line 6
   HX Stomp runs on its SHARC. Weights are tens of KB (fit in SRAM easily). A dedicated
   600 MHz M7 should handle it at 44.1 kHz with headroom.

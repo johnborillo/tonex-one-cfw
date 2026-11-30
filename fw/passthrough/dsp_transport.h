@@ -39,6 +39,36 @@ static nam_lstm_model g_synth_model;
 static const nam_lstm_model *g_nam_model = &nam_fixture_model;
 #endif
 
+#ifdef TONEX_DSP_A2
+/* NAM A2 WaveNet (!sA2N). Needs IK's FlexRAM bank map, which survives into our RAM
+ * image (GPR17 = 0xFFFFAAAA: 256 KB DTCM + 256 KB ITCM). The state lives in NOLOAD
+ * regions beyond the loaded image (fw/tonex_dtcm.ld), so it is only touched after
+ * dsp_flexram_ok() confirms the banks exist. Output never reaches the DAC here. */
+#ifdef TONEX_A2_SYNTH
+#include "nam_a2_synth.h"
+__attribute__((section(".dtcm_hi"))) static float g_a2_weights[NAM_A2_WEIGHTS];
+static nam_a2_model g_a2_model = {g_a2_weights, 48000u};
+#define DSP_A2_NAME "a2synth"
+#else
+#include "nam_a2_model.h"
+#define g_a2_model nam_a2_model_data
+#define DSP_A2_NAME "a2model"
+#endif
+#if NAM_A2_C <= 3
+__attribute__((section(".dtcm_hi"))) static nam_a2_state g_a2_state;   /* ~86 KB */
+#else
+__attribute__((section(".itcm_bss"))) static nam_a2_state g_a2_state;  /* ~230 KB */
+#endif
+static bool g_a2_ok;
+static bool dsp_flexram_ok(void) {
+  uint32_t gpr16 = IOMUXC_GPR->GPR16, gpr17 = IOMUXC_GPR->GPR17;
+  uint32_t itcmcr = *(volatile uint32_t *)0xE000EF90u, dtcmcr = *(volatile uint32_t *)0xE000EF94u;
+  bool banks = (gpr16 & 4u) && (gpr17 & 0xFFFFu) == 0xAAAAu && (gpr17 >> 16) == 0xFFFFu;
+  bool tcm = (itcmcr & 1u) && (dtcmcr & 1u) && ((itcmcr >> 3) & 0xFu) >= 9u && ((dtcmcr >> 3) & 0xFu) >= 9u;
+  return banks && tcm;                     /* >= 256 KB each, enabled */
+}
+#endif
+
 #define DSP_LOAD_MAX_KCYCLES 600u
 static dsp_ring g_ring;
 static dsp_processor g_proc = {DSP_PROC_BYPASS, 1.0f};
@@ -87,8 +117,15 @@ static void dsp_run_block(uint32_t b) {
   uint32_t load = g_dsp_load;
   if (load) while ((uint32_t)(DWT->CYCCNT - start) < load) {}
   bool published;
+#ifdef TONEX_DSP_A2
+  if (g_proc_nam == 2 && g_a2_ok) {
+    unsigned idx = dsp_ring_begin(&g_ring, b);
+    nam_a2_block(&g_a2_model, &g_a2_state, g_ring.in[idx], g_ring.out[idx], DSP_BLOCK_FRAMES);
+    published = dsp_ring_publish(&g_ring, b);
+  } else
+#endif
 #ifdef TONEX_DSP_NAM
-  if (g_proc_nam && g_nam_valid) {
+  if (g_proc_nam == 1 && g_nam_valid) {
     unsigned idx = dsp_ring_begin(&g_ring, b);
     nam_lstm_block(g_nam_model, &g_nam_state, g_ring.in[idx], g_ring.out[idx], DSP_BLOCK_FRAMES);
     published = dsp_ring_publish(&g_ring, b);
@@ -166,6 +203,12 @@ static void dsp_stats_reset(void) {
 
 /* Thread mode only. Atomic with respect to the SAI interrupt and PendSV. */
 static void dsp_set_mode(int mode, int src) {
+#ifdef TONEX_DSP_A2
+  int model = g_proc_nam;
+  g_proc_nam = 0;                       /* PendSV runs bypass while the large state is cleared */
+  __DSB();
+  if (g_a2_ok) nam_a2_reset(&g_a2_state);
+#endif
   NVIC_DisableIRQ(SAI1_IRQn);
   SCB->ICSR = SCB_ICSR_PENDSVCLR_Msk;
   dsp_ring_reset(&g_ring);
@@ -175,6 +218,9 @@ static void dsp_set_mode(int mode, int src) {
 #endif
   dsp_stats_reset();
   g_dsp_mode = mode; g_dsp_src = src;
+#ifdef TONEX_DSP_A2
+  g_proc_nam = model;
+#endif
   __DSB();
   if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
 }
@@ -182,6 +228,12 @@ static void dsp_set_mode(int mode, int src) {
 static void dsp_init(void) {
   MSDK_EnableCpuCycleCounter();
   NVIC_SetPriority(PendSV_IRQn, 14);             /* below USB (0), SAI (1); above SysTick (15) */
+#ifdef TONEX_DSP_A2
+  g_a2_ok = dsp_flexram_ok();
+#ifdef TONEX_A2_SYNTH
+  if (g_a2_ok) nam_a2_synth(g_a2_weights);
+#endif
+#endif
   g_dsp_load = 0; g_proc_db = 0; g_proc_nam = 0; g_proc.kind = DSP_PROC_BYPASS; g_proc.gain = 1.0f;
   dsp_set_mode(0, 0);
 }
@@ -225,6 +277,14 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     }
   }
 #endif
+#ifdef TONEX_DSP_A2
+  if (*pend == 's' && wbuf[0] == 'A' && wbuf[1] == '2' && wbuf[2] == 'N' && g_a2_ok) {
+    g_proc_nam = 0; __DSB();
+    nam_a2_reset(&g_a2_state);          /* zero history, no prewarm (matches the host replay) */
+    NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 2;
+    if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+  }
+#endif
   if (*pend == 's' && (wbuf[0] == '+' || wbuf[0] == '-') && wbuf[1] >= '0' && wbuf[1] <= '9' && wbuf[2] >= '0' && wbuf[2] <= '9') {
     int db = (wbuf[1] - '0') * 10 + wbuf[2] - '0';
     if (wbuf[0] == '-') db = -db;
@@ -255,7 +315,9 @@ static int dsp_status(char *line, int size) {
     (unsigned long)g_proc_last, (unsigned long)g_proc_win, (unsigned long)g_proc_max,
     (unsigned long)g_isr_win, (unsigned long)g_isr_max, (unsigned long)deadline,
     (unsigned long)g_dsp_load, (unsigned long)g_dsp_guard, (unsigned long)g_ring.clips, (unsigned long)g_ring.nonfinite, (unsigned long)dsp_stack_used(),
-#ifdef TONEX_DSP_NAM
+#if defined(TONEX_DSP_A2)
+    g_proc_nam == 2 ? DSP_A2_NAME : g_a2_ok ? "a2ready" : "a2unavailable", (unsigned)NAM_A2_C);
+#elif defined(TONEX_DSP_NAM)
     g_nam_model == &nam_fixture_model ? "fixture" : "synth", g_nam_model->hidden);
 #else
     "none", 0u);

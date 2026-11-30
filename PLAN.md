@@ -136,6 +136,9 @@ pick a model based only on an architecture label such as “Lite.”
   single-layer LSTM fits up to hidden 8 at ≤70% (69.6%) and hidden 10 at 89.8%;
   hidden ≥12 misses deadlines. Cost is dominated by expf/tanhf, the first
   optimization target. WaveNet/A2 not measured.*
+- [~] *NAM A2 (2026-11-30): A2-Lite kernel implemented, matches upstream (≤7.8e-6
+  of peak) and runs on the pedal at 54.8% of the 48 kHz block with exact replay;
+  A2-Full measured 348% (infeasible). Needs prewarm, DAC routing and listening.*
 - [ ] Choose the device implementation based on that one architecture, memory,
   dependencies and measured cost. Export fixed weights/configuration on the host
   initially; a general-purpose on-device JSON/file loader is unnecessary here.
@@ -233,6 +236,10 @@ is not required to finish stages 1–5.
 - Stock flash and the EEPROM remain unchanged during the next implementation
   stages. Future bench measurements are driven by a concrete unresolved symptom,
   not by a need to finish mapping every component before software can progress.
+
+**Next work (updated by Claude, A2):** add A2-Lite prewarm and an explicit,
+user-attended path to hear it at 48 kHz (dry/A2 toggle, conservative level), then
+choose a real A2 capture. Earlier note follows.
 
 **Next work (updated by Claude):** user listening: dry vs `!m1` DSP bypass at
 44.1 kHz, then dry at 48 kHz (`!~48!O1`). Then select a real (licensed/user-owned)

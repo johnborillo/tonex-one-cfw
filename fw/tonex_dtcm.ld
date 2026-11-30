@@ -11,6 +11,11 @@ MEMORY
 {
   m_core   (RWX) : ORIGIN = 0x20000000, LENGTH = 0x00020000  /* DTCM 128 KB */
   m_ncache (RW)  : ORIGIN = 0x20200000, LENGTH = 0x00040000  /* OCRAM 256 KB (USB DMA) */
+  /* Present only with IK's FlexRAM bank map (GPR17=0xFFFFAAAA: 256 KB DTCM + 256 KB ITCM),
+     which survives into our RAM image. NOLOAD and never initialized by startup: code using
+     these must verify the bank map at runtime first (see dsp_transport.h). */
+  m_dtcm_hi (RW) : ORIGIN = 0x20020000, LENGTH = 0x00020000  /* upper 128 KB DTCM */
+  m_itcm   (RW)  : ORIGIN = 0x00000100, LENGTH = 0x0003FF00  /* ITCM data use, first 256 B kept free */
 }
 
 SECTIONS
@@ -43,6 +48,9 @@ SECTIONS
   } > m_ncache
   __NCACHE_REGION_SIZE = __noncachedata_end__ - __NCACHE_REGION_START;
   __noncachedata_init_end__ = __noncachedata_start__;
+
+  .dtcm_hi (NOLOAD) : { . = ALIGN(8); *(.dtcm_hi .dtcm_hi.*) } > m_dtcm_hi
+  .itcm_bss (NOLOAD) : { . = ALIGN(8); *(.itcm_bss .itcm_bss.*) } > m_itcm
 
   .bss : { . = ALIGN(4); __START_BSS = .; __bss_start__ = .; *(.bss) *(.bss*) *(COMMON) . = ALIGN(4); __bss_end__ = .; __END_BSS = .; } > m_core
   .heap : { . = ALIGN(8); __end__ = .; PROVIDE(end = .); __HeapBase = .; . += HEAP_SIZE; __HeapLimit = .; __heap_limit = .; } > m_core

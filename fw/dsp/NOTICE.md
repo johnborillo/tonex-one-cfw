@@ -31,3 +31,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## A2 WaveNet kernel
+
+`nam_a2.h` implements the fixed NAM "A2" WaveNet shape following
+NeuralAmpModelerCore `NAM/wavenet/a2_fast.cpp` and the generic WaveNet
+(revision `d3189ed482ded880c128bf312941266c4fa5ceec`, MIT, notice above).
+Model weights are not vendored: `tools/prepare_a2_model.py` exports them from a
+user-supplied `.nam` into the ignored `fw/dsp/_build/` directory.
