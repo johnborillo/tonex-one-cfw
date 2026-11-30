@@ -1,0 +1,26 @@
+{
+  "models": [
+    {
+      "side": "left",
+      "source": "model.nam",
+      "source_sha256": "ea2ae5b382c1f73de008151e94436764fcda82b6300c60bbbffd521129018d3b",
+      "submodel": "submodels[0] (max_value=0.5)",
+      "name": "94 Match C30 A 3 MV30",
+      "weights": 1871,
+      "head_scale_weight": 0.006241953000426292
+    },
+    {
+      "side": "right",
+      "source": "model.nam",
+      "source_sha256": "ab55301598b3edce00f8e0f6cd9e747085e4fd7e703b07f4cfffd7819342d27d",
+      "submodel": "submodels[0] (max_value=0.5)",
+      "name": "94 Match C30 J 5 ES412",
+      "weights": 1871,
+      "head_scale_weight": 0.008837456814944744
+    }
+  ],
+  "channels": 3,
+  "variant": "A2-Lite",
+  "sample_rate": 48000,
+  "prewarm_samples": 6347
+}

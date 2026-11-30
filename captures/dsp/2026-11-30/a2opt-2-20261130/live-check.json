@@ -1,0 +1,22 @@
+{
+  "fixture": {
+    "model": "A2-Lite J 5 ES412, M7 asm inner loops, ITCM code, prewarm"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "scope": "live 44.1 kHz block transport, deferred scheduling, deterministic test vector, DAC words zero (48 kHz model); numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "a2-asm-itcm.txt": {
+      "capture_start_frame": 478264,
+      "samples": 4096,
+      "exact_words": 255,
+      "max_abs_error": 1.564621925354004e-07,
+      "rms_error": 3.7464788164594036e-08,
+      "clamped": 0,
+      "output_peak": 0.21245397627353668,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true
+}

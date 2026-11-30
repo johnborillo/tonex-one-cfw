@@ -80,3 +80,16 @@ Before loading, check it against upstream on the server (needs the upstream
 reference build, see the progress log):
 `tools/check_a2_reference.py --prewarm`. Output level: one fixed −18 dB for every
 capture, no per-model loudness compensation.
+
+## Two models in stereo (worked on 2026-11-30)
+
+```bash
+python3 tools/prepare_a2_model.py <left.nam> <right.nam> --channels 3 --output-dir fw/dsp/_build/a2-pair
+python3 tools/build_audio.py --dsp-a2 fw/dsp/_build/a2-pair/nam_a2_model.h --output backups/<dir>/passthrough-a2dual.elf
+bash tools/pc.sh put backups/<dir>/passthrough-a2dual.elf
+bash tools/pc.sh load --elf passthrough-a2dual.elf --muted
+bash tools/pc.sh con '~48' l-18 z060 sA2S r0 m1 O1
+```
+
+`con sA2L m1` = left model in both ears, `con sA2S m1` = stereo pair. Cost ≈ 77% of
+the 48 kHz block (single model ≈ 36%).

@@ -1,0 +1,22 @@
+{
+  "fixture": {
+    "model": "dual right = 94 Match C30 J 5 ES412"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "scope": "live 44.1 kHz block transport, deferred scheduling, deterministic test vector, DAC words zero (48 kHz model); numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "a2-dual-right.txt": {
+      "capture_start_frame": 1508216,
+      "samples": 4096,
+      "exact_words": 263,
+      "max_abs_error": 1.424923539161682e-07,
+      "rms_error": 3.7756657678750964e-08,
+      "clamped": 0,
+      "output_peak": 0.2535511255264282,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true
+}

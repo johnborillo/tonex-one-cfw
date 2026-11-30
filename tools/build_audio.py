@@ -15,6 +15,30 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 
 
+def check_relocatable(elf):
+    """The A2 kernel in .a2hot is copied to ITCM at runtime: every branch and PC-relative
+    literal inside [__a2hot_start, __a2hot_end) must stay inside it."""
+    import re
+    nm=subprocess.check_output(['arm-none-eabi-nm',str(elf)],text=True)
+    start=int(re.search(r'([0-9a-f]+) . __a2hot_start',nm).group(1),16)
+    end=int(re.search(r'([0-9a-f]+) . __a2hot_end',nm).group(1),16)
+    if end-start<256:raise SystemExit(f'.a2hot is only {end-start} bytes: kernel not inlined into the relocatable entry')
+    asm=subprocess.check_output(['arm-none-eabi-objdump','-d','--no-show-raw-insn',
+                                 f'--start-address={start:#x}',f'--stop-address={end:#x}',str(elf)],text=True)
+    bad=[]
+    for line in asm.splitlines():
+        m=re.match(r'\s*([0-9a-f]+):\s+(\S+)\s+(.*)',line)
+        if not m:continue
+        op,operands=m.group(2),m.group(3)
+        if op in('blx','bx') or (op.startswith(('b','cb')) and not op.startswith(('bic','bfi','bfc'))):
+            target=re.match(r'([0-9a-f]+)\s',operands+' ')
+            if target and not start<=int(target.group(1),16)<end:bad.append(line.strip())
+            if op in('blx',) and not target:bad.append(line.strip())
+        literal=re.search(r'\[pc.*@ \(?([0-9a-f]+)',operands)
+        if literal and not start<=int(literal.group(1),16)<end:bad.append(line.strip())
+    if bad:raise SystemExit('A2 kernel is not relocatable to ITCM:\n  '+'\n  '.join(bad[:10]))
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,required=True)
@@ -70,6 +94,8 @@ def main():
     sys.path.insert(0,str(ROOT/'deskkit'))
     from desk_load import extract_elf
     entry,image,memory_size=extract_elf(elf)
+    if args.dsp_a2 or args.dsp_a2_full_synth:
+        check_relocatable(example/'_build/mimxrt1060_evk/passthrough.elf')
     args.output.write_bytes(elf)
     sources.append(ROOT/'fw/tonex_dtcm.ld')
     sources.append(family)

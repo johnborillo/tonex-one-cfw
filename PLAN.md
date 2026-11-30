@@ -238,6 +238,9 @@ is not required to finish stages 1–5.
   stages. Future bench measurements are driven by a concrete unresolved symptom,
   not by a need to finish mapping every component before software can progress.
 
+**Stereo dual A2-Lite works (2026-11-30):** two models, one per ear, ≈77% of the
+48 kHz block, user-confirmed stereo. Single A2-Lite now ≈36%.
+
 **Next work (updated by Claude, A2):** prewarm and a gated listen mode are done and
 verified silently; run the user-attended [A2 listening check](docs/A2_LISTENING.md)
 (also the first 48 kHz listen), then choose a real A2 capture. Earlier note follows.

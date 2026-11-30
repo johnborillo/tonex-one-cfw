@@ -157,7 +157,8 @@ us running our own plaintext code.
 
 ## NAM feasibility (first-order)
 > **Measured 2026-11-30 (see docs/2026-11-30-afk-progress.md, "NAM A2"):** A2-Lite runs on
-> the pedal at 54.8% of the 48 kHz block budget with exact host-replay agreement.
+> the pedal at 36% of the 48 kHz block budget (first 54.8%) with exact host-replay agreement;
+> two A2-Lites run in stereo at ≈77%, user-confirmed.
 > A2-Full measured 348% of budget (1.39M cycles per 32 frames); infeasible at 48 kHz on
 > this CPU without a ~4x speedup. The estimates below predate those measurements.
 - **NAM A2 Lite (WaveNet, ~3 ch): very likely real-time-feasible.** Same tier the Line 6

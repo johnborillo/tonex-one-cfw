@@ -47,6 +47,7 @@ static const nam_lstm_model *g_nam_model = &nam_fixture_model;
 #define NAM_A2_HOT_SECTION ".a2hot"   /* kernel entry in its own section, copied to ITCM */
 #define NAM_A2_CYCLES() (DWT->CYCCNT)  /* per-stage kernel profile in the status line */
 #define NAM_A2_HAVE_VMAXNM 1           /* -mfpu=fpv5-d16: VMAXNM exists (assembler rejects it otherwise) */
+#define NAM_A2_ASM_M7 1                /* hand-scheduled 3-channel inner loops (bit-identical to C) */
 #ifdef TONEX_A2_SYNTH
 #include "nam_a2_synth.h"
 __attribute__((section(".dtcm_hi"))) static float g_a2_weights[NAM_A2_WEIGHTS];
@@ -57,26 +58,40 @@ static nam_a2_model g_a2_model = {g_a2_weights, 48000u};
 #define g_a2_model nam_a2_model_data
 #define DSP_A2_NAME "a2model"
 #endif
-#if NAM_A2_C <= 3
-__attribute__((section(".dtcm_hi"))) static nam_a2_state g_a2_state;   /* ~86 KB */
-#else
-__attribute__((section(".itcm_bss"))) static nam_a2_state g_a2_state;  /* ~230 KB */
+#ifndef NAM_A2_MODELS
+#define NAM_A2_MODELS 1
 #endif
+#if NAM_A2_C <= 3
+__attribute__((section(".dtcm_hi"))) static nam_a2_state g_a2_state;   /* ~95 KB, left / mono */
+#else
+__attribute__((section(".itcm_bss"))) static nam_a2_state g_a2_state;  /* ~240 KB */
+#endif
+#if NAM_A2_MODELS > 1
+/* Stereo pair (!sA2M measure / !sA2S listen): one input, model 0 -> left (slots 1-2),
+ * model 1 -> right (slots 3-4; slot 1 = jack left, slot 3 = jack right, confirmed by ear). */
+__attribute__((section(".itcm_bss"))) static nam_a2_state g_a2_state_r;  /* ~95 KB, right */
+#endif
+static volatile int g_a2_stereo;
 static bool g_a2_ok;
 /* Listening (!sA2L) lets A2 output reach the DAC, but only with ADC input, sample
  * output on, and the model's own rate (48 kHz). !sA2N = measure only (DAC zero).
  * Input trim (!sT+n / !sT-n, 6 dB steps, -12..+18 dB) scales the model input only. */
 static volatile int g_a2_listen, g_a2_trim;      /* trim in 6 dB steps */
-static dsp_dc_blocker g_a2_dc;
+static dsp_dc_blocker g_a2_dc, g_a2_dc_r;
 static volatile uint32_t g_a2_prewarm_cycles;
-/* Kernel code location (!sXIT = ITCM copy, !sXDT = original in DTCM). Same machine code;
+/* Kernel code location (!sXIT = ITCM copy, default when available; !sXDT = original in DTCM). Same machine code;
  * the copy keeps the original 8-byte alignment so PC-relative literal loads still work. */
 typedef void (*dsp_a2_fn)(const nam_a2_model *, nam_a2_state *, const float *, float *, unsigned);
 extern char __a2hot_start[], __a2hot_end[];
+#if NAM_A2_C <= 3
 __attribute__((section(".itcm_bss"), aligned(8))) static uint8_t g_a2_itcm_code[16384];
+#else
+static uint8_t g_a2_itcm_code[1];   /* A2-Full benchmark: its ~250 KB state needs all of ITCM */
+#endif
 static dsp_a2_fn g_a2_itcm_fn;
 static volatile int g_a2_code_itcm;
 static void dsp_a2_itcm_init(void) {
+  if (sizeof g_a2_itcm_code < 1024) return;   /* no ITCM code copy in this build */
   uintptr_t start = (uintptr_t)__a2hot_start, end = (uintptr_t)__a2hot_end, off = start & 7u;
   uintptr_t fn = (uintptr_t)nam_a2_block_hot & ~1u;
   if (end <= start || end - start + off > sizeof g_a2_itcm_code || fn < start || fn >= end) return;
@@ -85,6 +100,7 @@ static void dsp_a2_itcm_init(void) {
   for (uintptr_t k = 0; k < end - start; k++) if (dst[k] != ((const uint8_t *)start)[k]) return;
   __DSB(); __ISB();
   g_a2_itcm_fn = (dsp_a2_fn)((uintptr_t)g_a2_itcm_code + off + (fn - start) + 1u);   /* Thumb */
+  g_a2_code_itcm = 1;      /* default: measured faster (95k vs 109k conv cycles); !sXDT reverts */
 }
 static bool dsp_flexram_ok(void) {
   uint32_t gpr16 = IOMUXC_GPR->GPR16, gpr17 = IOMUXC_GPR->GPR17;
@@ -100,7 +116,10 @@ static void dsp_a2_restart(void) {          /* thread mode, with g_proc_nam != 2
   uint32_t t0 = DWT->CYCCNT;
   nam_a2_reset(&g_a2_state);
   nam_a2_prewarm(&g_a2_model, &g_a2_state); /* ~200 blocks of silence, ~75 ms */
-  g_a2_dc.primed = false;
+#if NAM_A2_MODELS > 1
+  if (g_a2_stereo) { nam_a2_reset(&g_a2_state_r); nam_a2_prewarm(&nam_a2_models[1], &g_a2_state_r); }
+#endif
+  g_a2_dc.primed = false; g_a2_dc_r.primed = false;
   g_a2_prewarm_cycles = DWT->CYCCNT - t0;
 }
 #endif
@@ -114,7 +133,8 @@ static volatile uint32_t g_dsp_processed, g_dsp_skipped, g_dsp_unpublished, g_ds
 static volatile uint32_t g_proc_last, g_proc_max, g_proc_win, g_isr_max, g_isr_win;
 static uint32_t g_dsp_last_block = DSP_NO_BLOCK, g_test_lcg = 1;
 static float g_dsp_y;                           /* current frame's mono output (pre output gain) */
-static int32_t g_dsp_word;                      /* current frame's output word */
+static int32_t g_dsp_word, g_dsp_word2;         /* current frame's output words (left/mono, right) */
+static volatile int g_cap_right;                /* !sKRC: !C records the right output */
 
 static void audio_apply_clean(void);
 static volatile uint32_t g_rate = 44100, g_rate_req = 44100;
@@ -125,6 +145,14 @@ static void dsp_apply_rate(void) {          /* called by audio_apply_clean with 
   CLOCK_InitAudioPll(g_rate_req == 48000 ? &pll48 : &pll44);   /* /4 /16 -> 256fs MCLK */
   g_rate = g_rate_req;
 }
+
+/* Any CPU fault in an experimental DSP image resets the chip (SYSRESETREQ, like !q):
+ * the ROM boots stock firmware instead of the pedal hanging until a power cycle. */
+static void dsp_fault_reset(void) { __DSB(); SCB->AIRCR = (0x5FAUL << 16) | (1UL << 2); for (;;) {} }
+void HardFault_Handler(void) { dsp_fault_reset(); }
+void MemManage_Handler(void) { dsp_fault_reset(); }
+void BusFault_Handler(void) { dsp_fault_reset(); }
+void UsageFault_Handler(void) { dsp_fault_reset(); }
 
 static void dsp_guard_trip(void) {
   if (g_dsp_load || g_proc_nam) { g_dsp_load = 0; g_proc_nam = 0; g_dsp_guard++; }
@@ -164,6 +192,12 @@ static void dsp_run_block(uint32_t b) {
     dsp_a2_fn fn = g_a2_code_itcm && g_a2_itcm_fn ? g_a2_itcm_fn : nam_a2_block_hot;
     fn(&g_a2_model, &g_a2_state, g_ring.in[idx], g_ring.out[idx], DSP_BLOCK_FRAMES);
     if (g_a2_listen) dsp_dc_block(&g_a2_dc, g_ring.out[idx], DSP_BLOCK_FRAMES, DSP_DC_R_48K);
+#if NAM_A2_MODELS > 1
+    if (g_a2_stereo) {           /* same (trimmed) input block, second model, second output */
+      fn(&nam_a2_models[1], &g_a2_state_r, g_ring.in[idx], g_ring.out2[idx], DSP_BLOCK_FRAMES);
+      if (g_a2_listen) dsp_dc_block(&g_a2_dc_r, g_ring.out2[idx], DSP_BLOCK_FRAMES, DSP_DC_R_48K);
+    }
+#endif
     published = dsp_ring_publish(&g_ring, b);
   } else
 #endif
@@ -204,6 +238,11 @@ static void dsp_sai_isr(void) {
   if (out && !src && g_proc_nam == 2 && g_a2_listen && g_rate == g_a2_model.sample_rate) dac = 1;  /* ...A2 listening */
 #endif
   float out_gain = dsp_shift_gain(g_shift);
+#ifdef TONEX_DSP_A2
+  const int stereo = g_proc_nam == 2 && g_a2_stereo;
+#else
+  const int stereo = 0;
+#endif
   while (S->RCSR & I2S_RCSR_FRF_MASK) {
     int32_t in[16];
     for (int i = 0; i < 16; i++) in[i] = (int32_t)S->RDR[0];
@@ -218,14 +257,18 @@ static void dsp_sai_isr(void) {
         bool done;
         g_dsp_y = dsp_ring_frame(&g_ring, dsp_word_to_float(x), &done);
         g_dsp_word = dsp_float_to_word(g_dsp_y * out_gain, &g_ring);
+        g_dsp_word2 = stereo ? dsp_float_to_word(g_ring.y2 * out_gain, &g_ring) : g_dsp_word;
         if (g_capstate == 1 && a > 200000u) { g_capstate = 2; g_capn = 0; }
-        if (g_capstate == 2) { g_cap[g_capn][0] = x; g_cap[g_capn][1] = g_dsp_word; if (++g_capn >= CAPN) g_capstate = 3; }
+        if (g_capstate == 2) {
+          g_cap[g_capn][0] = x; g_cap[g_capn][1] = g_cap_right ? g_dsp_word2 : g_dsp_word;
+          if (++g_capn >= CAPN) g_capstate = 3;
+        }
         if (done) {
           if (g_dsp_mode == 2) dsp_run_block(g_ring.completed);
           else SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
         }
       }
-      int64_t o = (dac && sl < 4) ? (int64_t)g_dsp_word * opat[pat][sl] : 0;
+      int64_t o = (dac && sl < 4) ? (int64_t)(sl >= 2 ? g_dsp_word2 : g_dsp_word) * opat[pat][sl] : 0;
       if (o > 0x7FFFFF00LL) o = 0x7FFFFF00LL; else if (o < -0x7FFFFF00LL) o = -0x7FFFFF00LL;
       { uint32_t oa = (uint32_t)((o < 0 ? -o : o) >> 8); if (oa > g_opeak[sl]) g_opeak[sl] = oa; }
       S->TDR[0] = (uint32_t)o;
@@ -258,7 +301,7 @@ static void dsp_set_mode(int mode, int src) {
   NVIC_DisableIRQ(SAI1_IRQn);
   SCB->ICSR = SCB_ICSR_PENDSVCLR_Msk;
   dsp_ring_reset(&g_ring);
-  g_dsp_last_block = DSP_NO_BLOCK; g_test_lcg = 1; g_dsp_y = 0.0f; g_dsp_word = 0;
+  g_dsp_last_block = DSP_NO_BLOCK; g_test_lcg = 1; g_dsp_y = 0.0f; g_dsp_word = 0; g_dsp_word2 = 0;
 #ifdef TONEX_DSP_NAM
   g_nam_valid = nam_lstm_reset(g_nam_model, &g_nam_state); /* no prewarm, like the host reference */
 #endif
@@ -288,6 +331,9 @@ static void dsp_init(void) {
 /* Returns true if the character belonged to a DSP command. */
 static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   if (!*pend) {
+#ifdef TONEX_DSP_A2
+    if ((c == 'C' || c == 'D') && !g_a2_ok) return true;   /* g_cap lives in upper DTCM in A2 builds */
+#endif
     if (c == 'm' || c == 's' || c == 'i' || c == 'r' || c == '~') { *pend = c; *wn = 0; return true; }
     if (c == 'A' || c == 'R') {                    /* safe profile: 44.1 kHz, no model on the DAC */
       g_rate_req = 44100;
@@ -330,12 +376,16 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   }
 #endif
 #ifdef TONEX_DSP_A2
-  if (*pend == 's' && wbuf[0] == 'A' && wbuf[1] == '2' && (wbuf[2] == 'N' || wbuf[2] == 'L') && g_a2_ok) {
+  if (*pend == 's' && wbuf[0] == 'A' && wbuf[1] == '2' && g_a2_ok &&
+      (wbuf[2] == 'N' || wbuf[2] == 'L' || (NAM_A2_MODELS > 1 && (wbuf[2] == 'M' || wbuf[2] == 'S')))) {
     g_proc_nam = 0; g_a2_listen = 0; __DSB();
+    g_a2_stereo = wbuf[2] == 'M' || wbuf[2] == 'S';
     dsp_a2_restart();                   /* zero history + upstream prewarm (host replay does the same) */
-    NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 2; g_a2_listen = wbuf[2] == 'L';
+    NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 2; g_a2_listen = wbuf[2] == 'L' || wbuf[2] == 'S';
     if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
   }
+  if (*pend == 's' && wbuf[0] == 'K' && (wbuf[1] == 'L' || wbuf[1] == 'R') && wbuf[2] == 'C')
+    g_cap_right = wbuf[1] == 'R';       /* which output channel !C records */
   if (*pend == 's' && wbuf[0] == 'X' && (wbuf[1] == 'I' || wbuf[1] == 'D') && wbuf[2] == 'T')
     g_a2_code_itcm = wbuf[1] == 'I' && g_a2_itcm_fn;   /* next block onwards; same code either way */
   if (*pend == 's' && wbuf[0] == 'T' && (wbuf[1] == '+' || wbuf[1] == '-') && wbuf[2] >= '0' && wbuf[2] <= '3') {
@@ -371,7 +421,8 @@ static int dsp_status(char *line, int size) {
   static const char *const names[] = {"dry", "deferred", "inline"};
   uint32_t deadline = (uint32_t)((uint64_t)SystemCoreClock * DSP_BLOCK_FRAMES / g_rate);
 #if defined(TONEX_DSP_A2)
-  const char *model = g_proc_nam == 2 ? (g_a2_listen ? "a2listen" : DSP_A2_NAME) : g_a2_ok ? "a2ready" : "a2unavailable";
+  const char *model = g_proc_nam != 2 ? (g_a2_ok ? "a2ready" : "a2unavailable")
+                    : g_a2_stereo ? (g_a2_listen ? "a2duallisten" : "a2dual") : (g_a2_listen ? "a2listen" : DSP_A2_NAME);
   unsigned hidden = NAM_A2_C;
   int dac = g_out && !g_dsp_src && (!g_proc_nam || (g_proc_nam == 2 && g_a2_listen && g_rate == g_a2_model.sample_rate));
 #elif defined(TONEX_DSP_NAM)
@@ -394,8 +445,8 @@ static int dsp_status(char *line, int size) {
   g_proc_win = 0; g_isr_win = 0;
 #if defined(TONEX_DSP_A2)
   if (n > 0) { tud_cdc_write(line, (uint32_t)(n < size ? n : size - 1)); tud_cdc_write_flush(); }
-  n = snprintf(line, (size_t)size, "A2 a2_trim=%+ddB a2_prewarm_cycles=%lu a2_code=%s a2_prof=%lu/%lu/%lu/%lu\r\n",
-    6 * g_a2_trim, (unsigned long)g_a2_prewarm_cycles,
+  n = snprintf(line, (size_t)size, "A2 a2_models=%d a2_stereo=%d cap=%c a2_trim=%+ddB a2_prewarm_cycles=%lu a2_code=%s a2_prof=%lu/%lu/%lu/%lu\r\n",
+    NAM_A2_MODELS, g_a2_stereo, g_cap_right ? 'R' : 'L', 6 * g_a2_trim, (unsigned long)g_a2_prewarm_cycles,
     g_a2_code_itcm ? "itcm" : g_a2_itcm_fn ? "dtcm(itcm_ready)" : "dtcm",
     (unsigned long)g_a2_state.prof[0], (unsigned long)g_a2_state.prof[1],
     (unsigned long)g_a2_state.prof[2], (unsigned long)g_a2_state.prof[3]);

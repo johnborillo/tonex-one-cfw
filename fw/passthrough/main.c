@@ -260,6 +260,9 @@ static void cp_set(unsigned k, char st) {
 static volatile uint32_t g_slot, g_frames, g_rxerr, g_txerr, g_peak[8], g_lowor[8], g_opeak[8];
 static volatile int g_mix = 0, g_tlvl = 0, g_tf = 0, g_pat = 0;
 #define CAPN 4096
+#ifdef TONEX_DSP_A2
+__attribute__((section(".dtcm_hi")))   // A2 builds: frees 32 KB of loaded DTCM (FlexRAM-checked use)
+#endif
 static int32_t g_cap[CAPN][2];               // [n][0] = input slot1, [n][1] = output slot1 (32-bit words)
 static volatile int g_capstate = 0, g_capn = 0;   // 0 idle, 1 armed (waits for a strum), 2 capturing, 3 done
 static const int8_t opat[][4] = {{1,1,1,1}, {1,0,0,0}, {0,1,0,0}, {0,0,1,0}, {0,0,0,1}, {1,1,-1,-1}, {1,-1,0,0}, {0,0,1,-1}, {1,0,-1,0}, {0,1,0,-1}};

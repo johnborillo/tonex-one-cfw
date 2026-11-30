@@ -31,6 +31,8 @@ typedef struct {
 typedef struct {
   float in[DSP_RING_BLOCKS][DSP_BLOCK_FRAMES];
   float out[DSP_RING_BLOCKS][DSP_BLOCK_FRAMES];
+  float out2[DSP_RING_BLOCKS][DSP_BLOCK_FRAMES]; /* optional second output (stereo), same timing */
+  float y2;                                      /* second output for the frame just returned */
   volatile uint32_t out_seq[DSP_RING_BLOCKS]; /* block whose output is published in out[k] */
   volatile uint32_t block;      /* block currently being filled */
   volatile uint32_t completed;  /* last completely filled block, DSP_NO_BLOCK before the first */
@@ -43,10 +45,10 @@ typedef struct {
 static inline void dsp_ring_reset(dsp_ring *r) {
   for (unsigned b = 0; b < DSP_RING_BLOCKS; b++) {
     r->out_seq[b] = DSP_NO_BLOCK;
-    for (unsigned k = 0; k < DSP_BLOCK_FRAMES; k++) { r->in[b][k] = 0.0f; r->out[b][k] = 0.0f; }
+    for (unsigned k = 0; k < DSP_BLOCK_FRAMES; k++) { r->in[b][k] = 0.0f; r->out[b][k] = 0.0f; r->out2[b][k] = 0.0f; }
   }
   r->block = 0; r->completed = DSP_NO_BLOCK; r->pos = 0; r->play_ok = false;
-  r->late = 0; r->clips = 0; r->nonfinite = 0;
+  r->late = 0; r->clips = 0; r->nonfinite = 0; r->y2 = 0.0f;
 }
 
 /* 32-bit slot word carrying a 24-bit MSB-justified sample -> [-1, 1). Exact. */
@@ -105,6 +107,7 @@ static inline float dsp_ring_frame(dsp_ring *r, float x, bool *done) {
     if (b >= 2u && !r->play_ok) r->late++;
   }
   float y = r->play_ok ? r->out[pidx][pos] : 0.0f;
+  r->y2 = r->play_ok ? r->out2[pidx][pos] : 0.0f;
   *done = false;
   if (++pos >= DSP_BLOCK_FRAMES) {
     r->pos = 0; r->completed = b; r->block = b + 1u; *done = true;
