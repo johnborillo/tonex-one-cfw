@@ -135,6 +135,15 @@ static uint32_t g_dsp_last_block = DSP_NO_BLOCK, g_test_lcg = 1;
 static float g_dsp_y;                           /* current frame's mono output (pre output gain) */
 static int32_t g_dsp_word, g_dsp_word2;         /* current frame's output words (left/mono, right) */
 static volatile int g_cap_right;                /* !sKRC: !C records the right output */
+/* Optional left/right balance (!sBLn / !sBRn: turn that side down n dB, n = hex digit 0..F = 0..15 dB). Default 0 dB
+ * on both = native capture levels (bit-identical to no balance); !A/!R reset it. A stereo
+ * pair may carry an optional default from tools/prepare_a2_model.py --balance-db. */
+static const float dsp_db_atten[16] = {  /* float32(10^(-n/20)), n = 0..15 dB */
+  0x1.0000000000000p+0f, 0x1.c8520a0000000p-1f, 0x1.96b2300000000p-1f, 0x1.6a77de0000000p-1f,
+  0x1.430cd80000000p-1f, 0x1.1feb340000000p-1f, 0x1.009b9c0000000p-1f, 0x1.c9676c0000000p-2f,
+  0x1.97a9680000000p-2f, 0x1.6b54340000000p-2f, 0x1.43d1360000000p-2f, 0x1.209a380000000p-2f,
+  0x1.0137980000000p-2f, 0x1.ca7d760000000p-3f, 0x1.98a1360000000p-3f, 0x1.6c310e0000000p-3f};
+static volatile uint8_t g_bal_l, g_bal_r;
 
 static void audio_apply_clean(void);
 static volatile uint32_t g_rate = 44100, g_rate_req = 44100;
@@ -243,6 +252,10 @@ static void dsp_sai_isr(void) {
 #else
   const int stereo = 0;
 #endif
+  const unsigned bal_l = g_bal_l, bal_r = g_bal_r;
+  const float gain_l = out_gain * dsp_db_atten[bal_l < 16u ? bal_l : 0u];
+  const float gain_r = out_gain * dsp_db_atten[bal_r < 16u ? bal_r : 0u];
+  const int split = stereo || bal_l != bal_r;      /* left and right words differ */
   while (S->RCSR & I2S_RCSR_FRF_MASK) {
     int32_t in[16];
     for (int i = 0; i < 16; i++) in[i] = (int32_t)S->RDR[0];
@@ -256,8 +269,8 @@ static void dsp_sai_isr(void) {
         int32_t x = src ? dsp_test_word() : in[i];
         bool done;
         g_dsp_y = dsp_ring_frame(&g_ring, dsp_word_to_float(x), &done);
-        g_dsp_word = dsp_float_to_word(g_dsp_y * out_gain, &g_ring);
-        g_dsp_word2 = stereo ? dsp_float_to_word(g_ring.y2 * out_gain, &g_ring) : g_dsp_word;
+        g_dsp_word = dsp_float_to_word(g_dsp_y * gain_l, &g_ring);
+        g_dsp_word2 = split ? dsp_float_to_word((stereo ? g_ring.y2 : g_dsp_y) * gain_r, &g_ring) : g_dsp_word;
         if (g_capstate == 1 && a > 200000u) { g_capstate = 2; g_capn = 0; }
         if (g_capstate == 2) {
           g_cap[g_capn][0] = x; g_cap[g_capn][1] = g_cap_right ? g_dsp_word2 : g_dsp_word;
@@ -324,6 +337,9 @@ static void dsp_init(void) {
   if (g_a2_ok) nam_a2_synth(g_a2_weights);
 #endif
 #endif
+#if defined(TONEX_DSP_A2) && defined(NAM_A2_BALANCE_L_DB)
+  g_bal_l = NAM_A2_BALANCE_L_DB; g_bal_r = NAM_A2_BALANCE_R_DB;  /* optional pair default */
+#endif
   g_dsp_load = 0; g_proc_db = 0; g_proc_nam = 0; g_proc.kind = DSP_PROC_BYPASS; g_proc.gain = 1.0f;
   dsp_set_mode(0, 0);
 }
@@ -336,7 +352,7 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
 #endif
     if (c == 'm' || c == 's' || c == 'i' || c == 'r' || c == '~') { *pend = c; *wn = 0; return true; }
     if (c == 'A' || c == 'R') {                    /* safe profile: 44.1 kHz, no model on the DAC */
-      g_rate_req = 44100;
+      g_rate_req = 44100; g_bal_l = 0; g_bal_r = 0;
 #ifdef TONEX_DSP_A2
       g_a2_listen = 0;
 #endif
@@ -383,6 +399,11 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     dsp_a2_restart();                   /* zero history + upstream prewarm (host replay does the same) */
     NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 2; g_a2_listen = wbuf[2] == 'L' || wbuf[2] == 'S';
     if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+  }
+  if (*pend == 's' && wbuf[0] == 'B' && (wbuf[1] == 'L' || wbuf[1] == 'R')) {
+    char h = wbuf[2];
+    int db = h >= '0' && h <= '9' ? h - '0' : h >= 'A' && h <= 'F' ? h - 'A' + 10 : h >= 'a' && h <= 'f' ? h - 'a' + 10 : -1;
+    if (db >= 0) { if (wbuf[1] == 'L') g_bal_l = (uint8_t)db; else g_bal_r = (uint8_t)db; }
   }
   if (*pend == 's' && wbuf[0] == 'K' && (wbuf[1] == 'L' || wbuf[1] == 'R') && wbuf[2] == 'C')
     g_cap_right = wbuf[1] == 'R';       /* which output channel !C records */
@@ -445,8 +466,8 @@ static int dsp_status(char *line, int size) {
   g_proc_win = 0; g_isr_win = 0;
 #if defined(TONEX_DSP_A2)
   if (n > 0) { tud_cdc_write(line, (uint32_t)(n < size ? n : size - 1)); tud_cdc_write_flush(); }
-  n = snprintf(line, (size_t)size, "A2 a2_models=%d a2_stereo=%d cap=%c a2_trim=%+ddB a2_prewarm_cycles=%lu a2_code=%s a2_prof=%lu/%lu/%lu/%lu\r\n",
-    NAM_A2_MODELS, g_a2_stereo, g_cap_right ? 'R' : 'L', 6 * g_a2_trim, (unsigned long)g_a2_prewarm_cycles,
+  n = snprintf(line, (size_t)size, "A2 a2_models=%d a2_stereo=%d cap=%c bal=L-%u/R-%udB a2_trim=%+ddB a2_prewarm_cycles=%lu a2_code=%s a2_prof=%lu/%lu/%lu/%lu\r\n",
+    NAM_A2_MODELS, g_a2_stereo, g_cap_right ? 'R' : 'L', (unsigned)g_bal_l, (unsigned)g_bal_r, 6 * g_a2_trim, (unsigned long)g_a2_prewarm_cycles,
     g_a2_code_itcm ? "itcm" : g_a2_itcm_fn ? "dtcm(itcm_ready)" : "dtcm",
     (unsigned long)g_a2_state.prof[0], (unsigned long)g_a2_state.prof[1],
     (unsigned long)g_a2_state.prof[2], (unsigned long)g_a2_state.prof[3]);

@@ -1,0 +1,22 @@
+{
+  "fixture": {
+    "model": "pair right, balance -3 dB"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "scope": "live 44.1 kHz block transport, deferred scheduling, deterministic test vector, DAC words zero (48 kHz model); numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "right-bal3.txt": {
+      "capture_start_frame": 804156,
+      "samples": 4096,
+      "exact_words": 288,
+      "max_abs_error": 1.8608263348263154e-07,
+      "rms_error": 3.688813410596917e-08,
+      "clamped": 0,
+      "output_peak": 0.21637949347496033,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true
+}

@@ -125,7 +125,11 @@ def main():
     parser.add_argument('model', type=Path, nargs='+', help='one .nam, or two for a left/right pair')
     parser.add_argument('--channels', type=int, choices=(3, 8), default=3)
     parser.add_argument('--output-dir', type=Path, default=Path('fw/dsp/_build'))
+    parser.add_argument('--balance-db', type=int, nargs=2, metavar=('LEFT', 'RIGHT'),
+                        help='optional default attenuation per side, 0..15 dB (omit = native levels)')
     args = parser.parse_args()
+    if args.balance_db and (len(args.model) != 2 or not all(0 <= v <= 15 for v in args.balance_db)):
+        parser.error('--balance-db needs a left/right pair and values 0..15')
     if len(args.model) > 2:
         parser.error('at most two models (left, right)')
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -157,6 +161,8 @@ def main():
         text += '\n};\n'
     text += 'static const nam_a2_model nam_a2_models[NAM_A2_MODELS] = {' + \
         ', '.join(f'{{nam_a2_weights{i}, {rate}u}}' for i in range(len(exported))) + '};\n'
+    if args.balance_db:
+        text += f'#define NAM_A2_BALANCE_L_DB {args.balance_db[0]}\n#define NAM_A2_BALANCE_R_DB {args.balance_db[1]}\n'
     text += '#define nam_a2_model_data (nam_a2_models[0])\n#endif\n'
     (args.output_dir / 'nam_a2_model.h').write_text(text)
     lookback = 1 + sum((k - 1) * d for k, d in zip(KERNELS, DILATIONS)) + HEAD_K - 1
@@ -165,7 +171,8 @@ def main():
                         'name': e['name'],
                         'weights': len(e['weights']), 'head_scale_weight': e['permuted'][-1]} for i, e in enumerate(exported)],
             'channels': c, 'variant': 'A2-Lite' if c == 3 else 'A2-Full', 'sample_rate': rate,
-            'prewarm_samples': lookback}
+            'prewarm_samples': lookback,
+            'balance_db': ({'left': args.balance_db[0], 'right': args.balance_db[1]} if args.balance_db else None)}
     if len(exported) == 1:   # keep the earlier single-model fields
         meta.update(source=exported[0]['path'].name, source_sha256=exported[0]['sha'], submodel=exported[0]['where'],
                     weights=len(exported[0]['weights']), head_scale_weight=exported[0]['permuted'][-1])

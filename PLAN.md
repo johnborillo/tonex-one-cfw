@@ -208,6 +208,10 @@ supported model architecture/rate rather than claiming general NAM compatibility
 
 - [ ] Add model transfer/selection over USB, with explicit compatibility and
   size validation. Keep all parsing/loading outside audio processing.
+  *Design note (user, 2026-11-30): adding/editing/removing captures should be
+  user-friendly; per-capture/pair settings such as stereo balance are **optional**
+  fields (absent = native capture level). Balance already exists as an optional
+  exporter default (`--balance-db`) and a runtime control (`!sB…`).*
 - [ ] Integrate physical knobs/buttons from existing board evidence/software
   observation where possible; retain host control until mappings are reliable.
 - [ ] Add cabinet IR support if required by amp-only models, accounting for its

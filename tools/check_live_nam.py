@@ -55,8 +55,19 @@ def test_inputs(count):
     return xs
 
 
+BALANCE_DB = 0       # set by --balance-db: firmware multiplies by float32(2^-shift * float32(10^(-dB/20)))
+
+
+def f32(v):
+    return struct.unpack('<f', struct.pack('<f', v))[0]
+
+
 def expected_word(y):
-    f = struct.unpack('<f', struct.pack('<f', y))[0] * 2.0 ** (31 - OUTPUT_SHIFT)  # OUTPUT_SHIFT set by --output-db
+    if BALANCE_DB:
+        gain = f32(f32(10 ** (-BALANCE_DB / 20)) * 2.0 ** -OUTPUT_SHIFT)
+        f = f32(f32(y) * gain) * 2.0 ** 31
+        return max(-v.LIMIT, min(v.LIMIT, math.floor(f)))
+    f = f32(y) * 2.0 ** (31 - OUTPUT_SHIFT)  # OUTPUT_SHIFT set by --output-db
     return max(-v.LIMIT, min(v.LIMIT, math.floor(f)))
 
 
@@ -94,7 +105,8 @@ def check_capture(pairs, exe, directory):
             if word != want:
                 errors.append(float('inf'))
             continue
-        errors.append(abs(word / 2.0 ** (31 - OUTPUT_SHIFT) - y))   # noqa: E501
+        scale = 2.0 ** (31 - OUTPUT_SHIFT) * (f32(10 ** (-BALANCE_DB / 20)) if BALANCE_DB else 1.0)
+        errors.append(abs(word / scale - y))
     return {'capture_start_frame': start, 'samples': len(pairs), 'exact_words': exact,
             'max_abs_error': max(errors), 'rms_error': math.sqrt(sum(e * e for e in errors) / len(errors)),
             'clamped': clamped, 'output_peak': max(abs(y) for y in ys[max(0, start - v.LAG):]),
@@ -110,12 +122,15 @@ def main():
     parser.add_argument('--kernel-flags', default='', help='extra argument for --kernel (nam_a2: p=prewarm, d=DC blocker)')
     parser.add_argument('--model-note', default=None, help='provenance text for the report (with --kernel)')
     parser.add_argument('--output-db', type=int, default=-12, help='firmware !l output gain during the capture (6 dB steps)')
+    parser.add_argument('--balance-db', type=int, default=0, help='firmware balance attenuation (0..15 dB) on the captured side')
     parser.add_argument('--relative-tolerance', type=float, help='pass if max error <= this x output peak (instead of 1e-5 absolute)')
     args = parser.parse_args()
     global OUTPUT_SHIFT
     if args.output_db % 6:
         parser.error('--output-db must be a multiple of 6')
     OUTPUT_SHIFT = -args.output_db // 6
+    global BALANCE_DB
+    BALANCE_DB = args.balance_db
     if args.kernel:
         fixture = {'model': args.model_note or str(args.kernel)}
     elif args.synthetic_hidden:
