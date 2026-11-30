@@ -154,6 +154,18 @@ static inline void nam_a2_block(const nam_a2_model *m, nam_a2_state *s, const fl
     y[f] = acc * head_scale;
   }
 }
+
+/* Upstream DSP::prewarm(): run NAM_A2_PREWARM samples of silence after a reset so the
+ * histories reach the model's silence steady state (no startup transient). The
+ * kernel's per-frame arithmetic does not depend on block boundaries. */
+static inline void nam_a2_prewarm(const nam_a2_model *m, nam_a2_state *s) {
+  float zero[NAM_A2_BLOCK] = {0}, out[NAM_A2_BLOCK];
+  for (unsigned left = NAM_A2_PREWARM; left;) {
+    unsigned n = left < NAM_A2_BLOCK ? left : NAM_A2_BLOCK;
+    nam_a2_block(m, s, zero, out, n);
+    left -= n;
+  }
+}
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
 #endif

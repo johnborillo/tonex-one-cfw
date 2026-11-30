@@ -80,6 +80,19 @@ static inline void dsp_process(const dsp_processor *p, const float *in, float *o
   else { for (unsigned k = 0; k < n; k++) out[k] = in[k]; }
 }
 
+/* One-pole DC blocker, y[n] = x[n] - x[n-1] + r*y[n-1] (r = 1 - 2*pi*fc/fs).
+ * Primed on its first sample so a steady model offset starts at 0 instead of
+ * stepping onto the output. Used only when a model is allowed to reach the DAC. */
+#define DSP_DC_R_48K 0.99934550f                 /* fc = 5 Hz at 48 kHz */
+typedef struct { float x1, y1; bool primed; } dsp_dc_blocker;
+static inline void dsp_dc_block(dsp_dc_blocker *d, float *buf, unsigned n, float r) {
+  if (!d->primed && n) { d->x1 = buf[0]; d->y1 = 0.0f; d->primed = true; }
+  for (unsigned k = 0; k < n; k++) {
+    float y = buf[k] - d->x1 + r * d->y1;
+    d->x1 = buf[k]; d->y1 = y; buf[k] = y;
+  }
+}
+
 /* Transport side, once per audio frame. Stores x, returns the delayed mono output
  * (before output gain). Sets *done to true when this frame completed a block;
  * the completed block number is then in r->completed. */

@@ -1,16 +1,19 @@
 // Numerical oracle using the unmodified upstream NAM implementation.
 #include <filesystem>
+#include <string>
 #include <fstream>
 #include <vector>
 #include "NAM/get_dsp.h"
 #include "NAM/activations.h"
 
+// Optional 4th argument "prewarm": upstream prewarm on reset (default off).
 int main(int argc,char** argv) {
-  if(argc!=4) return 2;
+  if(argc!=4 && argc!=5) return 2;
+  const bool prewarm=argc==5 && std::string(argv[4])=="prewarm";
   nam::DspLoadOptions options; options.prewarm=false;
   auto model=nam::get_dsp(std::filesystem::path(argv[1]),options);
   if(model->NumInputChannels()!=1 || model->NumOutputChannels()!=1) return 3;
-  model->SetPrewarmOnReset(false);
+  model->SetPrewarmOnReset(prewarm);
   nam::activations::Activation::disable_fast_tanh();
   model->Reset(model->GetExpectedSampleRate(),32);
   std::ifstream input(argv[2],std::ios::binary);

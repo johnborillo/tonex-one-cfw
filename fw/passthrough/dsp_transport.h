@@ -60,12 +60,28 @@ __attribute__((section(".dtcm_hi"))) static nam_a2_state g_a2_state;   /* ~86 KB
 __attribute__((section(".itcm_bss"))) static nam_a2_state g_a2_state;  /* ~230 KB */
 #endif
 static bool g_a2_ok;
+/* Listening (!sA2L) lets A2 output reach the DAC, but only with ADC input, sample
+ * output on, and the model's own rate (48 kHz). !sA2N = measure only (DAC zero).
+ * Input trim (!sT+n / !sT-n, 6 dB steps, -12..+18 dB) scales the model input only. */
+static volatile int g_a2_listen, g_a2_trim;      /* trim in 6 dB steps */
+static dsp_dc_blocker g_a2_dc;
+static volatile uint32_t g_a2_prewarm_cycles;
 static bool dsp_flexram_ok(void) {
   uint32_t gpr16 = IOMUXC_GPR->GPR16, gpr17 = IOMUXC_GPR->GPR17;
   uint32_t itcmcr = *(volatile uint32_t *)0xE000EF90u, dtcmcr = *(volatile uint32_t *)0xE000EF94u;
   bool banks = (gpr16 & 4u) && (gpr17 & 0xFFFFu) == 0xAAAAu && (gpr17 >> 16) == 0xFFFFu;
   bool tcm = (itcmcr & 1u) && (dtcmcr & 1u) && ((itcmcr >> 3) & 0xFu) >= 9u && ((dtcmcr >> 3) & 0xFu) >= 9u;
   return banks && tcm;                     /* >= 256 KB each, enabled */
+}
+#endif
+
+#ifdef TONEX_DSP_A2
+static void dsp_a2_restart(void) {          /* thread mode, with g_proc_nam != 2 */
+  uint32_t t0 = DWT->CYCCNT;
+  nam_a2_reset(&g_a2_state);
+  nam_a2_prewarm(&g_a2_model, &g_a2_state); /* ~200 blocks of silence, ~75 ms */
+  g_a2_dc.primed = false;
+  g_a2_prewarm_cycles = DWT->CYCCNT - t0;
 }
 #endif
 
@@ -120,7 +136,13 @@ static void dsp_run_block(uint32_t b) {
 #ifdef TONEX_DSP_A2
   if (g_proc_nam == 2 && g_a2_ok) {
     unsigned idx = dsp_ring_begin(&g_ring, b);
+    int trim = g_a2_trim;
+    if (trim) {
+      float t = dsp_shift_gain(-trim);
+      for (unsigned k = 0; k < DSP_BLOCK_FRAMES; k++) g_ring.in[idx][k] *= t;
+    }
     nam_a2_block(&g_a2_model, &g_a2_state, g_ring.in[idx], g_ring.out[idx], DSP_BLOCK_FRAMES);
+    if (g_a2_listen) dsp_dc_block(&g_a2_dc, g_ring.out[idx], DSP_BLOCK_FRAMES, DSP_DC_R_48K);
     published = dsp_ring_publish(&g_ring, b);
   } else
 #endif
@@ -156,7 +178,10 @@ static void dsp_sai_isr(void) {
   I2S_Type *S = SAI1;
   uint32_t ns = g_fmt->slots;
   int pat = g_pat, out = g_out, src = g_dsp_src;
-  int dac = out && !src && !g_proc_nam;          /* NAM fixture is 48 kHz: never to the DAC here */
+  int dac = out && !src && !g_proc_nam;          /* models never reach the DAC unless... */
+#ifdef TONEX_DSP_A2
+  if (out && !src && g_proc_nam == 2 && g_a2_listen && g_rate == g_a2_model.sample_rate) dac = 1;  /* ...A2 listening */
+#endif
   float out_gain = dsp_shift_gain(g_shift);
   while (S->RCSR & I2S_RCSR_FRF_MASK) {
     int32_t in[16];
@@ -207,7 +232,7 @@ static void dsp_set_mode(int mode, int src) {
   int model = g_proc_nam;
   g_proc_nam = 0;                       /* PendSV runs bypass while the large state is cleared */
   __DSB();
-  if (g_a2_ok) nam_a2_reset(&g_a2_state);
+  if (g_a2_ok && model == 2) dsp_a2_restart();   /* zero histories + upstream prewarm */
 #endif
   NVIC_DisableIRQ(SAI1_IRQn);
   SCB->ICSR = SCB_ICSR_PENDSVCLR_Msk;
@@ -242,7 +267,12 @@ static void dsp_init(void) {
 static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   if (!*pend) {
     if (c == 'm' || c == 's' || c == 'i' || c == 'r' || c == '~') { *pend = c; *wn = 0; return true; }
-    if (c == 'A' || c == 'R') g_rate_req = 44100;   /* safe profile is 44.1 kHz; main.c applies it */
+    if (c == 'A' || c == 'R') {                    /* safe profile: 44.1 kHz, no model on the DAC */
+      g_rate_req = 44100;
+#ifdef TONEX_DSP_A2
+      g_a2_listen = 0;
+#endif
+    }
     return false;
   }
   if (*pend != 'm' && *pend != 's' && *pend != 'i' && *pend != 'r' && *pend != '~') return false;
@@ -278,11 +308,16 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   }
 #endif
 #ifdef TONEX_DSP_A2
-  if (*pend == 's' && wbuf[0] == 'A' && wbuf[1] == '2' && wbuf[2] == 'N' && g_a2_ok) {
-    g_proc_nam = 0; __DSB();
-    nam_a2_reset(&g_a2_state);          /* zero history, no prewarm (matches the host replay) */
-    NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 2;
+  if (*pend == 's' && wbuf[0] == 'A' && wbuf[1] == '2' && (wbuf[2] == 'N' || wbuf[2] == 'L') && g_a2_ok) {
+    g_proc_nam = 0; g_a2_listen = 0; __DSB();
+    dsp_a2_restart();                   /* zero history + upstream prewarm (host replay does the same) */
+    NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 2; g_a2_listen = wbuf[2] == 'L';
     if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+  }
+  if (*pend == 's' && wbuf[0] == 'T' && (wbuf[1] == '+' || wbuf[1] == '-') && wbuf[2] >= '0' && wbuf[2] <= '3') {
+    int steps = wbuf[2] - '0';
+    if (wbuf[1] == '-') steps = -steps;
+    if (steps >= -2) g_a2_trim = steps;
   }
 #endif
   if (*pend == 's' && (wbuf[0] == '+' || wbuf[0] == '-') && wbuf[1] >= '0' && wbuf[1] <= '9' && wbuf[2] >= '0' && wbuf[2] <= '9') {
@@ -291,6 +326,9 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     if (db >= -48 && db <= 12 && db % 6 == 0) {
       dsp_processor p = {db ? DSP_PROC_GAIN : DSP_PROC_BYPASS, dsp_shift_gain(-db / 6)};
       NVIC_DisableIRQ(SAI1_IRQn); g_proc = p; g_proc_db = db; g_proc_nam = 0;
+#ifdef TONEX_DSP_A2
+      g_a2_listen = 0;
+#endif
       if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
     }
   }
@@ -308,7 +346,7 @@ static int dsp_status(char *line, int size) {
   uint32_t deadline = (uint32_t)((uint64_t)SystemCoreClock * DSP_BLOCK_FRAMES / g_rate);
   int n = snprintf(line, (size_t)size,
     "DSP rate=%lu mode=%s src=%s proc=%s%+ddB block=%u latency_frames=%u blocks=%lu processed=%lu skipped=%lu late=%lu unpublished=%lu "
-    "proc_last=%lu proc_win=%lu proc_max=%lu isr_win=%lu isr_max=%lu deadline_cycles=%lu load=%lu guard=%lu clips=%lu nonfinite=%lu stack_used=%lu nam_model=%s nam_hidden=%u\r\n",
+    "proc_last=%lu proc_win=%lu proc_max=%lu isr_win=%lu isr_max=%lu deadline_cycles=%lu load=%lu guard=%lu clips=%lu nonfinite=%lu stack_used=%lu nam_model=%s nam_hidden=%u dac=%d a2_trim=%+ddB a2_prewarm_cycles=%lu\r\n",
     (unsigned long)g_rate, names[g_dsp_mode], g_dsp_src ? "test" : "adc", g_proc_nam ? "nam" : g_proc.kind == DSP_PROC_GAIN ? "gain" : "bypass", g_proc_nam ? 0 : g_proc_db,
     DSP_BLOCK_FRAMES, DSP_LATENCY_FRAMES, (unsigned long)g_ring.block, (unsigned long)g_dsp_processed,
     (unsigned long)g_dsp_skipped, (unsigned long)g_ring.late, (unsigned long)g_dsp_unpublished,
@@ -316,11 +354,14 @@ static int dsp_status(char *line, int size) {
     (unsigned long)g_isr_win, (unsigned long)g_isr_max, (unsigned long)deadline,
     (unsigned long)g_dsp_load, (unsigned long)g_dsp_guard, (unsigned long)g_ring.clips, (unsigned long)g_ring.nonfinite, (unsigned long)dsp_stack_used(),
 #if defined(TONEX_DSP_A2)
-    g_proc_nam == 2 ? DSP_A2_NAME : g_a2_ok ? "a2ready" : "a2unavailable", (unsigned)NAM_A2_C);
+    g_proc_nam == 2 ? (g_a2_listen ? "a2listen" : DSP_A2_NAME) : g_a2_ok ? "a2ready" : "a2unavailable", (unsigned)NAM_A2_C,
+    g_out && !g_dsp_src && (!g_proc_nam || (g_proc_nam == 2 && g_a2_listen && g_rate == g_a2_model.sample_rate)),
+    6 * g_a2_trim, (unsigned long)g_a2_prewarm_cycles);
 #elif defined(TONEX_DSP_NAM)
-    g_nam_model == &nam_fixture_model ? "fixture" : "synth", g_nam_model->hidden);
+    g_nam_model == &nam_fixture_model ? "fixture" : "synth", g_nam_model->hidden,
+    g_out && !g_dsp_src && !g_proc_nam, 0, 0ul);
 #else
-    "none", 0u);
+    "none", 0u, g_out && !g_dsp_src && !g_proc_nam, 0, 0ul);
 #endif
   g_proc_win = 0; g_isr_win = 0;
   return n;

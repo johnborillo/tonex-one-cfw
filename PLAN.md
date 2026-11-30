@@ -237,9 +237,9 @@ is not required to finish stages 1–5.
   stages. Future bench measurements are driven by a concrete unresolved symptom,
   not by a need to finish mapping every component before software can progress.
 
-**Next work (updated by Claude, A2):** add A2-Lite prewarm and an explicit,
-user-attended path to hear it at 48 kHz (dry/A2 toggle, conservative level), then
-choose a real A2 capture. Earlier note follows.
+**Next work (updated by Claude, A2):** prewarm and a gated listen mode are done and
+verified silently; run the user-attended [A2 listening check](docs/A2_LISTENING.md)
+(also the first 48 kHz listen), then choose a real A2 capture. Earlier note follows.
 
 **Next work (updated by Claude):** user listening: dry vs `!m1` DSP bypass at
 44.1 kHz, then dry at 48 kHz (`!~48!O1`). Then select a real (licensed/user-owned)

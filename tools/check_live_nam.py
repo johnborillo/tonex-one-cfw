@@ -72,7 +72,9 @@ def build_kernel(directory, hidden=None):
 def run_kernel(exe, xs, directory):
     src, dst = Path(directory) / 'in.f32', Path(directory) / 'out.f32'
     src.write_bytes(struct.pack(f'<{len(xs)}f', *xs))
-    subprocess.run(exe + [str(src), str(dst)], check=True)
+    flags = [e[len('__FLAGS__'):] for e in exe if e.startswith('__FLAGS__')]
+    cmd = [e for e in exe if not e.startswith('__FLAGS__')]
+    subprocess.run(cmd + [str(src), str(dst)] + flags, check=True)
     return list(struct.unpack(f'<{len(xs)}f', dst.read_bytes()))
 
 
@@ -105,6 +107,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--synthetic-hidden', type=int, help='replay fw/dsp/nam_synth.h weights instead of the fixture')
     parser.add_argument('--kernel', type=Path, help='prebuilt host kernel (e.g. tools/nam_a2_main.c build): <in.f32> <out.f32>')
+    parser.add_argument('--kernel-flags', default='', help='extra argument for --kernel (nam_a2: p=prewarm, d=DC blocker)')
     parser.add_argument('--model-note', default=None, help='provenance text for the report (with --kernel)')
     parser.add_argument('--relative-tolerance', type=float, help='pass if max error <= this x output peak (instead of 1e-5 absolute)')
     args = parser.parse_args()
@@ -120,6 +123,8 @@ def main():
               'captures': {}}
     with tempfile.TemporaryDirectory() as directory:
         exe = [str(args.kernel.resolve())] if args.kernel else build_kernel(directory, args.synthetic_hidden)
+        if args.kernel and args.kernel_flags:
+            exe = exe + ['__FLAGS__' + args.kernel_flags]
         for path in args.captures:
             result = check_capture(v.parse_pairs(path.read_text()), exe, directory)
             if args.relative_tolerance is not None:

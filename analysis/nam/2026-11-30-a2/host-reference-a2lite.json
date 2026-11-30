@@ -1,5 +1,6 @@
 {
   "model": "a2_submodel.nam",
+  "prewarm": false,
   "cases": {
     "silence": {
       "samples": 8192,

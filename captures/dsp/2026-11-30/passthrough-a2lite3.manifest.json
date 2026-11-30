@@ -1,0 +1,26 @@
+{
+  "elf_sha256": "444685ef910a71b9f4421f1bf99ece6265aed1d965a5472389dcdb511429420e",
+  "dtcm_image_sha256": "a00eb0634e53996ad65e414e3c5cf28cf48bff3dfa7b492d7886e314d36a104b",
+  "entry": "0x20000401",
+  "dtcm_file_bytes": 62924,
+  "dtcm_memory_bytes": 108256,
+  "compile_flags": "-DPROBE_SKIP_MPU -DTONEX_DSP -DTONEX_DSP_A2",
+  "ram_only": true,
+  "tinyusb_revision": "40b179720fc349e534452040b242c9c575a9a038",
+  "source_sha256": {
+    "fw/passthrough/main.c": "a780141e338536fb4e2d7e203f39576caa0b9d14c5b512c001437a797bd603b0",
+    "fw/passthrough/board_audio.h": "6fc1c9c3ed1794db427c85d0c2b04b8fb1393543b8353009711b7f2b42ba392c",
+    "fw/passthrough/eeprom_readonly.h": "1217322eca0cda4c4b122a65b98241df2d4b8f75cfc52b921b37755fb3d0481a",
+    "fw/dsp/dsp_block.h": "a9116f4a29f53c610bd3bbfcb61366f515602da16dab3587934657eb0fd68453",
+    "fw/passthrough/dsp_transport.h": "8a65dd01c778a98764a53c5edde0b78ead8ea023a5f3e27e5b27941af372db66",
+    "fw/dsp/nam_a2.h": "d66179d6525fdfbba520996a551070bfbd9fd3360e18180ccbec95c037d17b97",
+    "fw/dsp/_build/a2lite/nam_a2_model.h": "278ec64acebb32c31a1ea8a6fb07c604c674cce946bf9297a93d650e95bf44ae",
+    "fw/tonex_dtcm.ld": "92c1c8c7592ca7da1c7bd130ef419e4653b8575fcaca521f60bd9152b2e83da1",
+    "fw/tinyusb/hw/bsp/imxrt/family.c": "7c0bcf1915a33e2998aeebf3068b8a0fd0a346893bbc592f6d87119ec77f5548",
+    "fw/tinyusb/examples/device/passthrough/Makefile": "22863310a51d72d6c5e6cbdaaca89faa141cb2e48f9c286f33079b869cac8e30",
+    "fw/tinyusb/examples/device/passthrough/CMakeLists.txt": "11f5b0edc55cd60e566558f1715c2f0a526f6624c34e601388a625d1a05bcfdb",
+    "fw/tinyusb/examples/device/passthrough/src/msc_disk.c": "735b5c5538ef48e58afc904dfc5bf6aa5eeb92a318dcc2b68bedb5f182b1846e",
+    "fw/tinyusb/examples/device/passthrough/src/tusb_config.h": "fdf9aa90c1855aadbfbfe1367abf37f314d643b6e3f7d1897e3155b37f3f9b9f",
+    "fw/tinyusb/examples/device/passthrough/src/usb_descriptors.c": "f3760ee518392734ee3a4849a81a2cffac67f70c286965418dff1cba450cc33b"
+  }
+}

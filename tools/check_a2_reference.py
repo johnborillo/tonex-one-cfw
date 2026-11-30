@@ -33,10 +33,10 @@ def vectors(rate):
     }
 
 
-def run(exe, xs, d):
+def run_flags(exe, xs, d, extra):
     src, dst = Path(d) / 'x.f32', Path(d) / 'y.f32'
     src.write_bytes(struct.pack(f'<{len(xs)}f', *xs))
-    subprocess.run(exe + [str(src), str(dst)], check=True)
+    subprocess.run(exe + [str(src), str(dst)] + extra, check=True)
     return struct.unpack(f'<{len(xs)}f', dst.read_bytes())
 
 
@@ -46,15 +46,16 @@ def main():
     parser.add_argument('--model', type=Path, required=True, help='standalone a2_submodel.nam')
     parser.add_argument('--reference', type=Path, action='append', required=True)
     parser.add_argument('--rate', type=int, default=48000)
+    parser.add_argument('--prewarm', action='store_true', help='upstream prewarm on both sides')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    report = {'model': str(args.model.name), 'cases': {}}
+    report = {'model': str(args.model.name), 'prewarm': args.prewarm, 'cases': {}}
     with tempfile.TemporaryDirectory() as d:
         for name, xs in vectors(args.rate).items():
-            mine = run([str(args.kernel)], xs, d)
+            mine = run_flags([str(args.kernel)], xs, d, ['p'] if args.prewarm else [])
             case = {'samples': len(xs), 'kernel_peak': max(abs(v) for v in mine)}
             for ref in args.reference:
-                theirs = run([str(ref), str(args.model)], xs, d)
+                theirs = run_flags([str(ref), str(args.model)], xs, d, ['prewarm'] if args.prewarm else [])
                 err = [abs(a - b) for a, b in zip(mine, theirs)]
                 peak = max(max(abs(v) for v in theirs), 1e-12)
                 case[ref.name] = {'max_abs_error': max(err), 'max_error_rel_peak': max(err) / peak,
