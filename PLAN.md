@@ -136,9 +136,10 @@ pick a model based only on an architecture label such as “Lite.”
   single-layer LSTM fits up to hidden 8 at ≤70% (69.6%) and hidden 10 at 89.8%;
   hidden ≥12 misses deadlines. Cost is dominated by expf/tanhf, the first
   optimization target. WaveNet/A2 not measured.*
-- [~] *NAM A2 (2026-11-30): A2-Lite kernel implemented, matches upstream (≤7.8e-6
-  of peak) and runs on the pedal at 54.8% of the 48 kHz block with exact replay;
-  A2-Full measured 348% (infeasible). Needs prewarm, DAC routing and listening.*
+- [x] *NAM A2 (2026-11-30): A2-Lite kernel implemented, matches upstream (≤7.8e-6
+  of peak), runs at ~55% of the 48 kHz block with prewarm; **first user listening:
+  "an actual amp sound on the edge of breakup"**, ~3 min with zero late blocks or
+  errors. A2-Full measured 348% (infeasible).*
 - [ ] Choose the device implementation based on that one architecture, memory,
   dependencies and measured cost. Export fixed weights/configuration on the host
   initially; a general-purpose on-device JSON/file loader is unnecessary here.

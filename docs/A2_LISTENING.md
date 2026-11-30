@@ -1,5 +1,8 @@
 # A2-Lite listening check (user-attended)
 
+**Done 2026-11-30:** dry 48 kHz clean; A2-Lite "less of a DI and more of an actual
+amp sound on the edge of breakup" — see the progress log's last section.
+
 First time NAM output reaches the headphones. Image `passthrough-a2lite3.elf`
 (SHA256 `444685ef…`, on home-pc in `%USERPROFILE%\tonex`; source/ELF archived in
 ignored `backups/dsp-a2-3-2026-11-30/`). RAM only: unplug/replug returns to stock.
