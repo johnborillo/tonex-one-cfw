@@ -60,17 +60,19 @@ def expected_word(y):
     return max(-v.LIMIT, min(v.LIMIT, math.floor(f)))
 
 
-def build_kernel(directory):
-    exe = Path(directory) / 'nam_kernel'
+def build_kernel(directory, hidden=None):
+    """Host build of the MCU kernel: the fixture, or a synthetic LSTM of `hidden` units."""
+    main = 'nam_synth_main.c' if hidden else 'nam_kernel_main.c'
+    exe = Path(directory) / ('nam_synth' if hidden else 'nam_kernel')
     subprocess.run(['cc', '-std=c11', '-O2', '-I', str(ROOT / 'fw/dsp'), '-I', str(ROOT / 'fw/dsp/_build'),
-                    str(ROOT / 'tools/nam_kernel_main.c'), '-o', str(exe), '-lm'], check=True)
-    return exe
+                    str(ROOT / 'tools' / main), '-o', str(exe), '-lm'], check=True)
+    return [str(exe), str(hidden)] if hidden else [str(exe)]
 
 
 def run_kernel(exe, xs, directory):
     src, dst = Path(directory) / 'in.f32', Path(directory) / 'out.f32'
     src.write_bytes(struct.pack(f'<{len(xs)}f', *xs))
-    subprocess.run([str(exe), str(src), str(dst)], check=True)
+    subprocess.run(exe + [str(src), str(dst)], check=True)
     return list(struct.unpack(f'<{len(xs)}f', dst.read_bytes()))
 
 
@@ -85,26 +87,32 @@ def check_capture(pairs, exe, directory):
         y = ys[m] if m >= 0 else 0.0
         want = expected_word(y)
         exact += word == want
-        clamped += abs(want) == v.LIMIT
+        if abs(want) == v.LIMIT:        # clamped: compare words only, no float error
+            clamped += 1
+            if word != want:
+                errors.append(float('inf'))
+            continue
         errors.append(abs(word / 2.0 ** (31 - OUTPUT_SHIFT) - y))
     return {'capture_start_frame': start, 'samples': len(pairs), 'exact_words': exact,
             'max_abs_error': max(errors), 'rms_error': math.sqrt(sum(e * e for e in errors) / len(errors)),
             'clamped': clamped, 'output_peak': max(abs(y) for y in ys[max(0, start - v.LAG):]),
-            'passed': max(errors) <= TOLERANCE and clamped == 0}
+            'passed': max(errors) <= TOLERANCE}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('captures', type=Path, nargs='+')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--synthetic-hidden', type=int, help='replay fw/dsp/nam_synth.h weights instead of the fixture')
     args = parser.parse_args()
-    fixture = json.loads((ROOT / 'fw/dsp/_build/fixture.json').read_text())
+    fixture = ({'model': 'synthetic untrained LSTM (fw/dsp/nam_synth.h)', 'hidden': args.synthetic_hidden}
+               if args.synthetic_hidden else json.loads((ROOT / 'fw/dsp/_build/fixture.json').read_text()))
     report = {'fixture': fixture, 'tolerance_max_abs': TOLERANCE, 'latency_frames': v.LAG,
               'scope': 'live 44.1 kHz block transport, deferred scheduling, deterministic test vector, '
                        'DAC words zero (48 kHz model); numerical agreement only, not a sound/latency claim',
               'captures': {}}
     with tempfile.TemporaryDirectory() as directory:
-        exe = build_kernel(directory)
+        exe = build_kernel(directory, args.synthetic_hidden)
         for path in args.captures:
             report['captures'][path.name] = check_capture(v.parse_pairs(path.read_text()), exe, directory)
             print(path.name, json.dumps(report['captures'][path.name]), flush=True)

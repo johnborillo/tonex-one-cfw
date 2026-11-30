@@ -42,7 +42,7 @@ def main():
     if args.dsp:
         sources += [ROOT/'fw/dsp/dsp_block.h',ROOT/'fw/passthrough/dsp_transport.h']
     if args.dsp_nam:
-        sources += [ROOT/'fw/dsp/nam_lstm.h',ROOT/'fw/dsp/_build/nam_fixture.h']
+        sources += [ROOT/'fw/dsp/nam_lstm.h',ROOT/'fw/dsp/nam_synth.h',ROOT/'fw/dsp/_build/nam_fixture.h']
     for source in sources:
         if not source.is_file():raise SystemExit('Missing source/fixture: '+str(source))
         shutil.copyfile(source,example/'src'/source.name)

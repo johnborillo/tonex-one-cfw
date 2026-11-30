@@ -1,0 +1,22 @@
+{
+  "fixture": {
+    "model": "synthetic untrained LSTM (fw/dsp/nam_synth.h)",
+    "hidden": 5
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "scope": "live 44.1 kHz block transport, deferred scheduling, deterministic test vector, DAC words zero (48 kHz model); numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "synth05.txt": {
+      "capture_start_frame": 187416,
+      "samples": 4096,
+      "exact_words": 3274,
+      "max_abs_error": 5.960464477539063e-08,
+      "rms_error": 1.3447859397338378e-08,
+      "clamped": 0,
+      "output_peak": 0.38650113344192505,
+      "passed": true
+    }
+  },
+  "passed": true
+}

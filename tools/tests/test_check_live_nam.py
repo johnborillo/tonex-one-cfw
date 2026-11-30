@@ -28,6 +28,16 @@ class CheckLiveNamTest(unittest.TestCase):
             outs[2000] += 1 << 20
             self.assertFalse(c.check_capture(list(zip(words, outs)), exe, d)['passed'])
 
+    def test_synthetic_model_replay(self):
+        start = 777
+        with tempfile.TemporaryDirectory() as d:
+            exe = c.build_kernel(d, 12)
+            ys = c.run_kernel(exe, c.test_inputs(start + 4096), d)
+            self.assertTrue(all(abs(y) < 8 for y in ys))
+            words = [c.v.test_word(s) for s in self.states(start, 4096)]
+            outs = [c.expected_word(ys[start + i - 64]) for i in range(4096)]
+            self.assertTrue(c.check_capture(list(zip(words, outs)), exe, d)['passed'])
+
     @staticmethod
     def states(start, count):
         s = 1

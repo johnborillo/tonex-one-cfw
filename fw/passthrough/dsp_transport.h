@@ -15,6 +15,8 @@
  * measured/captured only and DAC words are always zero. Model state, ring and
  * test-vector generator all reset together on every !m/!r, so the host can
  * replay the identical input stream through the same kernel.
+ * Synthetic LSTM (!sLnn, nn = 01..24, -DTONEX_DSP_NAM): deterministic, untrained
+ * weights from nam_synth.h, for model-size cost sweeps; same DAC-zero rule.
  * Sample rate (!~44 / !~48): reprograms the audio PLL for MCLK = 256fs and runs the
  * full clean-profile startup (PDN cycle, codec map, muted). AK4619 FS[2:0]=000
  * covers 8-48 kHz at 256fs and de-emphasis is off (0x13=05), so the verified codec
@@ -28,8 +30,13 @@
 #include "dsp_block.h"
 #ifdef TONEX_DSP_NAM
 #include "nam_fixture.h"
+#include "nam_synth.h"
 static nam_lstm_state g_nam_state;
 static bool g_nam_valid;
+#define DSP_SYNTH_MAX_HIDDEN 24u   /* hidden 32 would push .bss past the loader IVT at 0x2001D000 */
+static float g_synth_weights[NAM_SYNTH_WEIGHTS(DSP_SYNTH_MAX_HIDDEN)];   /* !sLnn: size sweeps only */
+static nam_lstm_model g_synth_model;
+static const nam_lstm_model *g_nam_model = &nam_fixture_model;
 #endif
 
 #define DSP_LOAD_MAX_KCYCLES 600u
@@ -83,7 +90,7 @@ static void dsp_run_block(uint32_t b) {
 #ifdef TONEX_DSP_NAM
   if (g_proc_nam && g_nam_valid) {
     unsigned idx = dsp_ring_begin(&g_ring, b);
-    nam_lstm_block(&nam_fixture_model, &g_nam_state, g_ring.in[idx], g_ring.out[idx], DSP_BLOCK_FRAMES);
+    nam_lstm_block(g_nam_model, &g_nam_state, g_ring.in[idx], g_ring.out[idx], DSP_BLOCK_FRAMES);
     published = dsp_ring_publish(&g_ring, b);
   } else
 #endif
@@ -164,7 +171,7 @@ static void dsp_set_mode(int mode, int src) {
   dsp_ring_reset(&g_ring);
   g_dsp_last_block = DSP_NO_BLOCK; g_test_lcg = 1; g_dsp_y = 0.0f; g_dsp_word = 0;
 #ifdef TONEX_DSP_NAM
-  g_nam_valid = nam_lstm_reset(&nam_fixture_model, &g_nam_state); /* no prewarm, like the host reference */
+  g_nam_valid = nam_lstm_reset(g_nam_model, &g_nam_state); /* no prewarm, like the host reference */
 #endif
   dsp_stats_reset();
   g_dsp_mode = mode; g_dsp_src = src;
@@ -200,8 +207,22 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   if (*pend == 'r' && (c == '0' || c == '1')) dsp_set_mode(g_dsp_mode, c - '0');
 #ifdef TONEX_DSP_NAM
   if (*pend == 's' && wbuf[0] == 'N' && wbuf[1] == 'A' && wbuf[2] == 'M') {
-    NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 1;
+    NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 1; g_nam_model = &nam_fixture_model;
+    g_nam_valid = nam_lstm_reset(g_nam_model, &g_nam_state);
     if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+  }
+  if (*pend == 's' && wbuf[0] == 'L' && wbuf[1] >= '0' && wbuf[1] <= '3' && wbuf[2] >= '0' && wbuf[2] <= '9') {
+    unsigned hidden = (unsigned)(wbuf[1] - '0') * 10u + (unsigned)(wbuf[2] - '0');
+    if (hidden >= 1u && hidden <= DSP_SYNTH_MAX_HIDDEN) {
+      g_proc_nam = 0;             /* PendSV cannot be active here; stop it using the weights first */
+      __DSB();
+      nam_synth_make(&g_synth_model, g_synth_weights, hidden, g_rate);   /* IRQs stay on */
+      NVIC_DisableIRQ(SAI1_IRQn);
+      g_nam_model = &g_synth_model;
+      g_nam_valid = nam_lstm_reset(g_nam_model, &g_nam_state);
+      g_proc_nam = 1;
+      if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+    }
   }
 #endif
   if (*pend == 's' && (wbuf[0] == '+' || wbuf[0] == '-') && wbuf[1] >= '0' && wbuf[1] <= '9' && wbuf[2] >= '0' && wbuf[2] <= '9') {
@@ -227,13 +248,18 @@ static int dsp_status(char *line, int size) {
   uint32_t deadline = (uint32_t)((uint64_t)SystemCoreClock * DSP_BLOCK_FRAMES / g_rate);
   int n = snprintf(line, (size_t)size,
     "DSP rate=%lu mode=%s src=%s proc=%s%+ddB block=%u latency_frames=%u blocks=%lu processed=%lu skipped=%lu late=%lu unpublished=%lu "
-    "proc_last=%lu proc_win=%lu proc_max=%lu isr_win=%lu isr_max=%lu deadline_cycles=%lu load=%lu guard=%lu clips=%lu nonfinite=%lu stack_used=%lu\r\n",
+    "proc_last=%lu proc_win=%lu proc_max=%lu isr_win=%lu isr_max=%lu deadline_cycles=%lu load=%lu guard=%lu clips=%lu nonfinite=%lu stack_used=%lu nam_model=%s nam_hidden=%u\r\n",
     (unsigned long)g_rate, names[g_dsp_mode], g_dsp_src ? "test" : "adc", g_proc_nam ? "nam" : g_proc.kind == DSP_PROC_GAIN ? "gain" : "bypass", g_proc_nam ? 0 : g_proc_db,
     DSP_BLOCK_FRAMES, DSP_LATENCY_FRAMES, (unsigned long)g_ring.block, (unsigned long)g_dsp_processed,
     (unsigned long)g_dsp_skipped, (unsigned long)g_ring.late, (unsigned long)g_dsp_unpublished,
     (unsigned long)g_proc_last, (unsigned long)g_proc_win, (unsigned long)g_proc_max,
     (unsigned long)g_isr_win, (unsigned long)g_isr_max, (unsigned long)deadline,
-    (unsigned long)g_dsp_load, (unsigned long)g_dsp_guard, (unsigned long)g_ring.clips, (unsigned long)g_ring.nonfinite, (unsigned long)dsp_stack_used());
+    (unsigned long)g_dsp_load, (unsigned long)g_dsp_guard, (unsigned long)g_ring.clips, (unsigned long)g_ring.nonfinite, (unsigned long)dsp_stack_used(),
+#ifdef TONEX_DSP_NAM
+    g_nam_model == &nam_fixture_model ? "fixture" : "synth", g_nam_model->hidden);
+#else
+    "none", 0u);
+#endif
   g_proc_win = 0; g_isr_win = 0;
   return n;
 }

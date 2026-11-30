@@ -132,6 +132,10 @@ pick a model based only on an architecture label such as “Lite.”
 - [ ] Pin an upstream NAM reference revision. Run the chosen model on the host
   with deterministic silence, impulse, and recorded guitar inputs; save expected
   outputs and reset/prewarm behavior for comparison with the embedded version.
+- [~] *Capacity measured (2026-11-30): with the current kernel at 48 kHz a
+  single-layer LSTM fits up to hidden 8 at ≤70% (69.6%) and hidden 10 at 89.8%;
+  hidden ≥12 misses deadlines. Cost is dominated by expf/tanhf, the first
+  optimization target. WaveNet/A2 not measured.*
 - [ ] Choose the device implementation based on that one architecture, memory,
   dependencies and measured cost. Export fixed weights/configuration on the host
   initially; a general-purpose on-device JSON/file loader is unnecessary here.
