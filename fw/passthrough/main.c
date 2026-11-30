@@ -115,18 +115,22 @@ static int lpi2c_rdreg(LPI2C_Type *L, uint8_t addr, uint8_t reg) {
   L->MSR = 0x00007F00u;
   return val;
 }
+#include "eeprom_readonly.h"
 // ================= Milestone 3: SAI1 <-> AK4619 audio passthrough =================
 // IK's design (from snapshots): SAI1 is clock master. Audio PLL -> SAI1 clock root ->
 // MCLK OUT on B0_13 (GPR1 SAI1_MCLK_DIR=1), RX_BCLK B0_15, RX_SYNC B0_14 (outputs),
 // RX_DATA00 B1_00 <- codec SDTO, TX_DATA00 B1_01 -> codec SDIN; TX synchronous to RX.
-// Codec (LPI2C2 SD_B1_11/10 @0x10) keeps IK's config: TDM "PCM long frame", 32-bit slots,
+// Codec (LPI2C2 SD_B1_11/10 @0x10): TDM128 MSB-justified, 32-bit slots,
 // MCLK = 256fs. fs = 44.1 kHz -> MCLK 11.2896 MHz.
 // SAFETY: output starts MUTED; 'o' enables passthrough at -12 dB. CDC commands:
 //   a/b/c/d/e/f = frame variants (see fmt[]), p = flip BCLK polarity, o = output on/off,
 //   1..8 = route input slot N to every output slot, 0 = straight slot-to-slot,
-//   g = louder (-6 dB step), q = quit (reset to stock)
+//   g/] = louder, [ = quieter; l+06/l-12 = explicit gain, O0/O1 = output off/on,
+//   v18..v90 = paired DAC volume (0..-60 dB), z001..z120 = timeout minutes,
+//   A/R = reapply verified board profile (muted), q = quit (reset to stock)
 #include "fsl_device_registers.h"
 #include "fsl_clock.h"
+#include "board_audio.h"
 
 #define AK_ADDR 0x10
 typedef struct { char id; uint8_t slots, sywd, fse; const char *desc; } fmt_t;
@@ -139,7 +143,12 @@ static const fmt_t fmt[] = {
   {'f', 2, 32, 0, "2x32 sync=1slot FSE=0 (I2S-like)"},
 };
 static volatile const fmt_t *g_fmt = &fmt[0];
-static volatile int g_txfse = 1, g_bcp = 1, g_out = 0, g_route = -1, g_shift = 2, g_tone = 0;
+static volatile int g_txfse = 0, g_bcp = 1, g_out = 0, g_route = 0, g_shift = AUDIO_DEFAULT_SHIFT, g_tone = 0;
+static bool g_audio_ready;
+static uint32_t g_codec_errors;
+static uint32_t g_timeout_ms = 20u * 60u * 1000u;
+static uint8_t g_output_volume = 0x18;
+static volatile uint32_t g_clips;
 static const int16_t sine32[32] = {0,1598,3135,4551,5793,6811,7568,8035,8192,8035,7568,6811,5793,4551,3135,1598,
                                    0,-1598,-3135,-4551,-5793,-6811,-7568,-8035,-8192,-8035,-7568,-6811,-5793,-4551,-3135,-1598};
 static volatile uint32_t g_ph;
@@ -158,8 +167,8 @@ static void pad_drive(int idx, char st) {       // any pad by IOMUX index -> GPI
   else return;
   uint32_t m = 1u << bit;
   *(volatile uint32_t *)(0x401F8204u + 4u * idx) = 0x1088u;
-  *(volatile uint32_t *)(0x401F8014u + 4u * idx) = 5u;
   if (st == 'H') { G->DR |= m; G->GDIR |= m; } else if (st == 'L') { G->DR &= ~m; G->GDIR |= m; } else G->GDIR &= ~m;
+  *(volatile uint32_t *)(0x401F8014u + 4u * idx) = 5u; // establish output latch before exposing GPIO
 }
 // IK's QTIMER pads: drive a 50% square wave on one of them (charge-pump-clock hypothesis)
 static const struct { TMR_Type *t; uint8_t ch; uint8_t gate; uint32_t mux, pad; } QP[12] = {
@@ -172,7 +181,7 @@ static const struct { TMR_Type *t; uint8_t ch; uint8_t gate; uint32_t mux, pad; 
 static const struct { GPIO_Type *g; uint8_t bit; } QG[12] = {
   {GPIO1,16},{GPIO1,17},{GPIO1,18},{GPIO1,19},{GPIO2,3},{GPIO2,4},{GPIO2,5},{GPIO2,25},{GPIO2,9},{GPIO2,10},{GPIO2,11},{GPIO2,27} };
 static const uint16_t qcmp[7] = {0, 1499, 749, 299, 149, 74, 36};   // off, 50k,100k,250k,500k,1M,2M (IPG 150 MHz)
-static void qt_clock(unsigned k, unsigned fi) {
+static void qt_clock_d(unsigned k, unsigned fi, int strong) {
   if (k >= 12 || fi >= 7) return;
   TMR_Type *T = QP[k].t; unsigned c = QP[k].ch;
   CCM->CCGR6 |= (3u << (2 * QP[k].gate));
@@ -183,11 +192,30 @@ static void qt_clock(unsigned k, unsigned fi) {
   T->CHANNEL[c].COMP1 = qcmp[fi]; T->CHANNEL[c].CMPLD1 = qcmp[fi];
   T->CHANNEL[0].ENBL |= (uint16_t)(1u << c);
   T->CHANNEL[c].CTRL = TMR_CTRL_CM(1) | TMR_CTRL_PCS(8) | TMR_CTRL_LENGTH_MASK | TMR_CTRL_OUTMODE(3);
-  *(volatile uint32_t *)QP[k].pad = 0x1088u;                            // weak drive
+  *(volatile uint32_t *)QP[k].pad = strong ? 0x10B0u : 0x1088u;         // strong: charge pumps need current
   *(volatile uint32_t *)QP[k].mux = 1u;                                 // ALT1 = QTIMER
 }
-// Analog +-7 V rail enable = SD_B1_08 (GPIO3.8), ACTIVE LOW. Switching it on hard browns out the
-// board (inrush into the rail capacitors), so ramp it: PWM the enable with a growing low-time.
+static void qt_clock(unsigned k, unsigned fi) { qt_clock_d(k, fi, 0); }
+// Variable-duty hardware PWM on timer pin k (strong drive). hi/lo = IP-clock (150 MHz) counts of the
+// high and low phases; toggles OFLAG using alternating compare registers (OUTMODE 4). hi=lo=0 -> off.
+static void qt_pwm(unsigned k, uint16_t hi, uint16_t lo) {
+  if (k >= 12) return;
+  TMR_Type *T = QP[k].t; unsigned c = QP[k].ch;
+  CCM->CCGR6 |= (3u << (2 * QP[k].gate));
+  T->CHANNEL[c].CTRL = 0; T->CHANNEL[c].SCTRL = 0;
+  if (hi == 0 && lo == 0) { *(volatile uint32_t *)QP[k].mux = 5u; return; }
+  T->CHANNEL[c].LOAD = 0; T->CHANNEL[c].CNTR = 0;
+  T->CHANNEL[c].COMP1 = hi; T->CHANNEL[c].CMPLD1 = hi;
+  T->CHANNEL[c].COMP2 = lo; T->CHANNEL[c].CMPLD2 = lo;
+  T->CHANNEL[c].CSCTRL = TMR_CSCTRL_CL1(1) | TMR_CSCTRL_CL2(1);         // reload each compare from its CMPLD
+  T->CHANNEL[c].SCTRL = TMR_SCTRL_OEN_MASK;
+  T->CHANNEL[0].ENBL |= (uint16_t)(1u << c);
+  T->CHANNEL[c].CTRL = TMR_CTRL_CM(1) | TMR_CTRL_PCS(8) | TMR_CTRL_LENGTH_MASK | TMR_CTRL_OUTMODE(4);
+  *(volatile uint32_t *)QP[k].pad = 0x10B0u;
+  *(volatile uint32_t *)QP[k].mux = 1u;
+}
+// HISTORICAL, DISPROVED rail hypothesis: SD_B1_08 LOW resets the pedal.
+// Retained diagnostic only; actual rail enable is AD_B0_00 HIGH (board_audio.h).
 static void rails_softstart(uint32_t ramp_ms) {
   volatile uint32_t *mux = (volatile uint32_t *)(0x401F8014u + 4u * 120u), *pad = (volatile uint32_t *)(0x401F8204u + 4u * 120u);
   const uint32_t m = 1u << 8;
@@ -225,8 +253,8 @@ static void bitbang_clock(int idx, uint32_t khz, uint32_t ms) {
 static void cp_set(unsigned k, char st) {
   GPIO_Type *G = CP[k].g; uint32_t m = 1u << CP[k].bit;
   *(volatile uint32_t *)(0x401F8204u + 4u * CP[k].idx) = 0x1088u;   // weakest drive: safe if contended
-  *(volatile uint32_t *)(0x401F8014u + 4u * CP[k].idx) = 5u;
   if (st == 'H') { G->DR |= m; G->GDIR |= m; } else if (st == 'L') { G->DR &= ~m; G->GDIR |= m; } else G->GDIR &= ~m;
+  *(volatile uint32_t *)(0x401F8014u + 4u * CP[k].idx) = 5u;
   cp_state[k] = st;
 }
 static volatile uint32_t g_slot, g_frames, g_rxerr, g_txerr, g_peak[8], g_lowor[8], g_opeak[8];
@@ -237,8 +265,14 @@ static volatile int g_capstate = 0, g_capn = 0;   // 0 idle, 1 armed (waits for 
 static const int8_t opat[][4] = {{1,1,1,1}, {1,0,0,0}, {0,1,0,0}, {0,0,1,0}, {0,0,0,1}, {1,1,-1,-1}, {1,-1,0,0}, {0,0,1,-1}, {1,0,-1,0}, {0,1,0,-1}};
 #define NPAT (sizeof opat / sizeof opat[0])
 static const uint32_t tinc[] = {65536, 32768, 16384, 8192, 4096};   /* 1378, 689, 345, 172, 86 Hz */
+#ifdef TONEX_DSP
+#include "dsp_transport.h"
+#endif
 
 void SAI1_IRQHandler(void) {
+#ifdef TONEX_DSP
+  if (g_dsp_mode) { dsp_sai_isr(); return; }
+#endif
   I2S_Type *S = SAI1;
   uint32_t ns = g_fmt->slots;
   while (S->RCSR & I2S_RCSR_FRF_MASK) {
@@ -251,8 +285,8 @@ void SAI1_IRQHandler(void) {
       if (a > g_peak[sl]) g_peak[sl] = a;
       g_lowor[sl] |= (uint32_t)in[i] & 0xFFu;                // padding bits: must stay 0 if aligned
       int64_t o = 0;
-      int64_t tone = (int64_t)((int32_t)sine32[(g_ph >> 16) & 31] << 16);
-      tone = g_tlvl >= 0 ? tone >> g_tlvl : tone << (-g_tlvl);       // -12 dBFS - 6*lvl (lvl -2 = 0 dBFS)
+      int64_t tone = (int64_t)sine32[(g_ph >> 16) & 31] * 65536;
+      tone = g_tlvl >= 0 ? tone >> g_tlvl : tone * (1LL << (-g_tlvl)); // signed multiplication avoids negative-shift UB
       if (tone > 0x7FFFFF00LL) tone = 0x7FFFFF00LL; else if (tone < -0x7FFFFF00LL) tone = -0x7FFFFF00LL;
       if (sl == ns - 1) g_ph += tinc[g_tf];
       if (g_out) {
@@ -262,11 +296,12 @@ void SAI1_IRQHandler(void) {
           int k = base + g_route;
           src = (base >= 0 && k < 16 && g_route < (int)ns) ? in[k] : 0;
         }
-        o = g_shift >= 0 ? (int64_t)(src >> g_shift) : (int64_t)src << (-g_shift);   // gain
+        o = g_shift >= 0 ? (int64_t)(src >> g_shift) : (int64_t)src * (1LL << (-g_shift));
       }
       if (g_tone) o = g_mix ? o + (tone >> 3) : tone;        // mix: tone at -30 dBFS under the guitar
       if (sl < 4) o *= opat[g_pat][sl];                      // per-output-slot sign/mute pattern
-      if (o > 0x7FFFFF00LL) o = 0x7FFFFF00LL; else if (o < -0x7FFFFF00LL) o = -0x7FFFFF00LL;
+      if (o > 0x7FFFFF00LL) { o = 0x7FFFFF00LL; g_clips++; }
+      else if (o < -0x7FFFFF00LL) { o = -0x7FFFFF00LL; g_clips++; }
       { uint32_t oa = (uint32_t)((o < 0 ? -o : o) >> 8); if (oa > g_opeak[sl]) g_opeak[sl] = oa; }
       S->TDR[0] = (uint32_t)o;
       if (sl == 0) {
@@ -281,23 +316,35 @@ void SAI1_IRQHandler(void) {
   __DSB();
 }
 
-static void ak_w(uint8_t r, uint8_t v) {
+static bool ak_w(uint8_t r, uint8_t v) {
   LPI2C2->MCR |= LPI2C_MCR_RRF_MASK | LPI2C_MCR_RTF_MASK; LPI2C2->MSR = 0x7F00u;
   LPI2C2->MTDR = LPI2C_MTDR_CMD(4) | (AK_ADDR << 1);
   LPI2C2->MTDR = LPI2C_MTDR_CMD(0) | r;
   LPI2C2->MTDR = LPI2C_MTDR_CMD(0) | v;
   LPI2C2->MTDR = LPI2C_MTDR_CMD(2);
   for (uint32_t to = 0; !(LPI2C2->MSR & (LPI2C_MSR_SDF_MASK | LPI2C_MSR_NDF_MASK)) && to < 400000u; to++) {}
+  uint32_t status = LPI2C2->MSR;
+  bool ok = (status & LPI2C_MSR_SDF_MASK) && !(status & (LPI2C_MSR_NDF_MASK | LPI2C_MSR_ALF_MASK | LPI2C_MSR_FEF_MASK | LPI2C_MSR_PLTF_MASK));
+  if (!ok) g_codec_errors++;
   LPI2C2->MSR = 0x7F00u;
+  return ok;
 }
 
-static const uint8_t ik_codec[0x15] = {0x37,0xfd,0x1c,0x00,0x22,0x22,0x30,0x30,0x30,0x30,0x22,0x00,0x00,0x00,
-                                       0x18,0x18,0x18,0x18,0x04,0x05,0x0a};
-static void codec_rewrite(void) {          // IK's register set; RSTN cycled
-  ak_w(0x00, 0x36);
-  for (uint8_t r = 0x01; r <= 0x14; r++) if (r != 0x0C) ak_w(r, ik_codec[r]);
-  for (volatile int d = 0; d < 3000000; d++) {}
-  ak_w(0x00, 0x37);
+static void audio_wait_ms(uint32_t duration) {
+  uint32_t started = tusb_time_millis_api();
+  while ((uint32_t)(tusb_time_millis_api() - started) < duration) tud_task();
+}
+
+static bool codec_verify(bool reset, bool soft_muted) {
+  bool ok = true;
+  for (uint8_t r = 0; r <= 0x14; r++) {
+    if (r == 0x0c) continue; // reserved
+    uint8_t expected = board_codec[r];
+    if (r == 0x00 && reset) expected = 0x36;
+    if (r == 0x14 && soft_muted) expected |= 0x30;
+    if (lpi2c_rdreg(LPI2C2, AK_ADDR, r) != expected) { g_codec_errors++; ok = false; }
+  }
+  return ok;
 }
 static void clocks_init(void) {
   const clock_audio_pll_config_t pll = {.loopDivider = 30, .postDivider = 1,
@@ -350,8 +397,56 @@ static void sai_start(void) {
   NVIC_EnableIRQ(SAI1_IRQn);
 }
 
+// A fresh PDN cycle proves initialization does not inherit stock's codec state.
+// Failure leaves both sample output and the external analog stage muted; USB
+// remains alive for status, recovery, or reset to stock. This never writes flash.
+static void audio_apply_clean(void) {
+  g_audio_ready = false; g_out = 0; g_tone = 0;
+#ifdef TONEX_DSP
+  g_dsp_load = 0; dsp_set_mode(0, 0); // safe profile is always the established dry path
+#endif
+  cp_set(AUDIO_OUTPUT_MUTE_CP, 'H');
+  NVIC_DisableIRQ(SAI1_IRQn);
+  SAI1->RCSR = 0; SAI1->TCSR = 0;
+#ifdef TONEX_DSP
+  dsp_apply_rate(); // requested PLL rate (44.1 kHz unless !~48); SAI stopped, output muted
+#endif
+  pad_drive(AUDIO_RAIL_PAD, 'H');
+  pad_drive(AUDIO_CODEC_PDN_PAD, 'L');
+  audio_wait_ms(2);
+  pad_drive(AUDIO_CODEC_PDN_PAD, 'H');
+  audio_wait_ms(20); // AK4619 control access requires >=10 ms after PDN release
+  g_fmt = &fmt[0]; g_txfse = 0; g_bcp = 1; g_route = 0;
+  g_shift = AUDIO_DEFAULT_SHIFT; g_pat = 0; g_mix = 0; g_output_volume = 0x18;
+  if (!ak_w(0x00, 0x36)) return;
+  for (uint8_t r = 1; r <= 0x14; r++) {
+    if (r == 0x0c) continue;
+    uint8_t value = board_codec[r];
+    if (r == 0x14) value |= 0x30;
+    if (!ak_w(r, value)) return;
+  }
+  if (!codec_verify(true, true)) return;
+  sai_start(); // zero samples while output remains muted
+  if (!ak_w(0x00, 0x37)) return;
+  audio_wait_ms(120); // ADC input/HPF settling; no guitar/tone output during wait
+  if (!codec_verify(false, true)) return;
+  if (!ak_w(0x14, board_codec[0x14])) return;
+  cp_set(AUDIO_OUTPUT_MUTE_CP, 'L');
+  g_audio_ready = true;
+}
+
+#ifdef TONEX_NAM_BENCH
+#include "nam_bench.h"
+#endif
+
 static uint32_t g_srsr;
 int main(void) {
+#ifdef TONEX_DSP
+  dsp_stack_mark(); // observed high-water includes startup, USB, SAI and PendSV nesting
+#endif
+#ifdef TONEX_NAM_BENCH
+  nam_stack_mark(); // include startup, nested USB/audio IRQs, and benchmark in high-water observation
+#endif
   g_srsr = SRC->SRSR;            // reset cause since last clear (sticky): read before anything else
   SRC->SRSR = g_srsr;            // clear (w1c) so the next reset reports fresh
   board_init();  // built with -DPROBE_SKIP_MPU
@@ -367,19 +462,70 @@ int main(void) {
 
   CCM->CCGR1 |= (3u << 26); CCM->CCGR2 |= (3u << 26); CCM->CCGR3 |= (3u << 12);   // GPIO1, GPIO3, GPIO4
   for (unsigned k = 0; k < NCP; k++) cp_state[k] = 'z';
-  ak_w(0x00, 0x36);                 // codec: powered but held in reset (RSTN=0) while clocks start
-  clocks_init(); pins_init(); sai_start();
-  for (volatile int d = 0; d < 3000000; d++) {}
-  ak_w(0x00, 0x37);                 // release RSTN: codec syncs to our MCLK/BCLK/SYNC
+#ifdef TONEX_DSP
+  dsp_init();
+#endif
+  clocks_init(); pins_init(); audio_apply_clean();
 
-  uint32_t last = 0, t0 = tusb_time_millis_api(); char ln[400];
+  uint32_t last = 0, t0 = tusb_time_millis_api(); char ln[640];
   while (1) {
     tud_task();
-    static int armed = 0; static char pend = 0; static char wbuf[4]; static int wn = 0;
+    static int armed = 0; static char pend = 0; static char wbuf[8]; static int wn = 0;
     while (tud_cdc_available()) {
       char c = (char)tud_cdc_read_char(); int re = 0;
       if (c == '!') { armed = 1; pend = 0; continue; }
       if (!armed) continue;
+#ifdef TONEX_DSP
+      if (dsp_console(c, &pend, &armed, wbuf, &wn)) continue;
+#endif
+      if (pend == 'l') { // exact sample gain, e.g. !l-12 / !l+06; -48..+12 dB in 6 dB steps
+        wbuf[wn++] = c;
+        if (wn == 3) {
+          if ((wbuf[0] == '+' || wbuf[0] == '-') && wbuf[1] >= '0' && wbuf[1] <= '9' && wbuf[2] >= '0' && wbuf[2] <= '9') {
+            int db = (wbuf[1] - '0') * 10 + wbuf[2] - '0';
+            if (wbuf[0] == '-') db = -db;
+            if (db >= -48 && db <= 12 && db % 6 == 0) g_shift = -db / 6;
+          }
+          pend = 0; armed = 0; wn = 0;
+        }
+        continue;
+      }
+      if (pend == 'v') { // paired headphone DAC attenuation; hex 18..90 (0..-60 dB), FF=mute
+        wbuf[wn++] = c;
+        if (wn == 2) {
+          unsigned value = 0; bool valid = true;
+          for (unsigned k = 0; k < 2; k++) {
+            char h = wbuf[k] | 0x20;
+            if (h >= '0' && h <= '9') value = value * 16 + (unsigned)(h - '0');
+            else if (h >= 'a' && h <= 'f') value = value * 16 + (unsigned)(h - 'a' + 10);
+            else valid = false;
+          }
+          if (valid && ((value >= 0x18 && value <= 0x90) || value == 0xff)) {
+            bool ok1 = ak_w(0x0e, (uint8_t)value), ok2 = ak_w(0x10, (uint8_t)value);
+            if (ok1 && ok2) g_output_volume = (uint8_t)value;
+            else { g_audio_ready = false; g_out = 0; cp_set(AUDIO_OUTPUT_MUTE_CP, 'H'); }
+          }
+          pend = 0; armed = 0; wn = 0;
+        }
+        continue;
+      }
+      if (pend == 'z') { // diagnostic timeout in minutes, 001..120; does not reset uptime
+        wbuf[wn++] = c;
+        if (wn == 3) {
+          unsigned minutes = 0; bool valid = true;
+          for (unsigned k = 0; k < 3; k++) {
+            if (wbuf[k] < '0' || wbuf[k] > '9') valid = false;
+            else minutes = minutes * 10 + (unsigned)(wbuf[k] - '0');
+          }
+          if (valid && minutes >= 1 && minutes <= 120) g_timeout_ms = minutes * 60000u;
+          pend = 0; armed = 0; wn = 0;
+        }
+        continue;
+      }
+      if (pend == 'O') { // explicit, idempotent sample-output state: !O0 / !O1
+        if (c == '0' || c == '1') g_out = (c == '1' && g_audio_ready);
+        pend = 0; armed = 0; continue;
+      }
       if (pend == 'B') {                                   // "!Bnnnf": bit-bang pad nnn, f: 1=50k 2=100k 3=200k 4=400k, 1.5 s
         wbuf[wn++] = c;
         if (wn == 4) {
@@ -459,10 +605,46 @@ int main(void) {
         }
         continue;
       }
+      if (pend == 'M') {                                   // "!M" + 8 hex digits: peek a 32-bit word (read-only)
+        wbuf[wn++] = c;
+        if (wn == 8) {
+          uint32_t a = 0;
+          for (int q = 0; q < 8; q++) { char h = wbuf[q]; a = (a << 4) | (uint32_t)(h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10); }
+          static char ml[48]; int n6 = snprintf(ml, sizeof ml, "MEM %08lx=%08lx\r\n", (unsigned long)a, (unsigned long)*(volatile uint32_t *)a);
+          tud_cdc_write(ml, (uint32_t)n6); tud_cdc_write_flush(); pend = 0; armed = 0; wn = 0;
+        }
+        continue;
+      }
+      if (pend == 'E') {                                   // "!E" + freq digit: ALL 12 timer pins, strong square wave
+        unsigned fi = (unsigned)(c - '0');
+        if (fi < 7) for (unsigned k = 0; k < 12; k++) qt_clock_d(k, fi, 1);
+        pend = 0; armed = 0; continue;
+      }
+      if (pend == 'j') {                                   // "!j" + letter a..l + freq digit: one pin, strong square wave
+        wbuf[wn++] = c;
+        if (wn == 2) { qt_clock_d((unsigned)(wbuf[0] - 'a'), (unsigned)(wbuf[1] - '0'), 1); pend = 0; armed = 0; wn = 0; }
+        continue;
+      }
+      if (pend == 'J') {                                   // "!J" + letter a..l + duty 0..9: one pin, ~100 kHz variable-duty PWM
+        wbuf[wn++] = c;
+        if (wn == 2) {
+          unsigned d = (unsigned)(wbuf[1] - '0'); if (d > 9) d = 5;
+          uint16_t per = 1500, hi = (uint16_t)(per * (d + 1) / 11);     // ~9%..91% duty, ~100 kHz
+          qt_pwm((unsigned)(wbuf[0] - 'a'), hi, (uint16_t)(per - hi));
+          pend = 0; armed = 0; wn = 0;
+        }
+        continue;
+      }
       if (pend == 'P') { unsigned k = (unsigned)(c - '0'); if (k < NPAT) g_pat = (int)k; pend = 0; armed = 0; continue; }
       if (pend) { unsigned k = (unsigned)(c - '1'); if (k < NCP) cp_set(k, pend); pend = 0; armed = 0; continue; }
       if (c == 'H' || c == 'L' || c == 'Z' || c == 'P') { pend = (char)(c == 'Z' ? 'z' : c); continue; }
       if (c == 'W') { pend = 'W'; wn = 0; continue; }
+      if (c == 'O') { pend = 'O'; continue; }
+      if (c == 'l' || c == 'v' || c == 'z') { pend = c; wn = 0; continue; }
+      if (c == 'M') { pend = 'M'; wn = 0; continue; }
+      if (c == 'E') { pend = 'E'; wn = 0; continue; }
+      if (c == 'j') { pend = 'j'; wn = 0; continue; }
+      if (c == 'J') { pend = 'J'; wn = 0; continue; }
       if (c == 'G') { pend = 'G'; wn = 0; continue; }
       if (c == 'T') { pend = 'T'; wn = 0; continue; }
       if (c == 'V') { pend = 'V'; wn = 0; continue; }
@@ -485,15 +667,24 @@ int main(void) {
         for (int r = 0; r <= 0x14; r++) { int v = lpi2c_rdreg(LPI2C2, AK_ADDR, (uint8_t)r); m += snprintf(ql + m, sizeof ql - m, " %02x", v < 0 ? 0xEE : v); }
         m += snprintf(ql + m, sizeof ql - m, "\r\n"); tud_cdc_write(ql, (uint32_t)m); tud_cdc_write_flush();
       }
+      if (c == 'I') {   // full codec register map 0x00-0x3F (0xEE = NACK/absent); 0x15+ keep stock's config
+        static char il[360]; int mi = snprintf(il, sizeof il, "CODECX");
+        for (int r = 0; r <= 0x3F; r++) { int v = lpi2c_rdreg(LPI2C2, AK_ADDR, (uint8_t)r); mi += snprintf(il + mi, sizeof il - mi, " %02x", v < 0 ? 0xEE : v); }
+        mi += snprintf(il + mi, sizeof il - mi, "\r\n"); tud_cdc_write(il, (uint32_t)mi); tud_cdc_write_flush();
+      }
       armed = 0;
+#ifdef TONEX_NAM_BENCH
+      if (c == 'y') nam_benchmark(); // isolated, muted test; no live NAM routing
+#endif
+      if (c == 'h') { g_out = 0; g_tone = 0; eeprom_dump_readonly(); } // read-only 0x53 address window
       if (c == 't') g_tone = !g_tone;
-      if (c == 'R') codec_rewrite();
+      if (c == 'R' || c == 'A') audio_apply_clean(); // safe profile, output muted until !O1
       for (unsigned i = 0; i < sizeof fmt / sizeof fmt[0]; i++) if (fmt[i].id == c) { g_fmt = &fmt[i]; re = 1; }
       if (c == 'p') { g_bcp = !g_bcp; re = 1; }
       if (c == 'X') { g_txfse = !g_txfse; re = 1; }
-      if (c == 'o') g_out = !g_out;
-      if (c == 'g' && g_shift > -4) g_shift--;          // louder, down to +24 dB
-      if (c == 'G' && g_shift < 4) g_shift++;           // quieter
+      if (c == 'o') g_out = g_audio_ready && !g_out;
+      if ((c == 'g' || c == ']') && g_shift > -2) g_shift--; // louder, bounded at +12 dB
+      if (c == '[' && g_shift < 8) g_shift++;              // quieter, bounded at -48 dB
       if (c == 'x') g_mix = !g_mix;
       if (c == 'F') g_tf = (g_tf + 1) % 5;
       if (c == 'w') g_pat = (g_pat + 1) % (int)NPAT;
@@ -504,14 +695,13 @@ int main(void) {
       if (c >= '1' && c <= '8') g_route = c - '1';
       if (c == '0') g_route = -1;
       if (c == 'q') { __DSB(); SCB->AIRCR = (0x5FAUL << 16) | (1UL << 2); for (;;) {} }
-      if (re) { g_out = 0; ak_w(0x00, 0x36); sai_start(); for (volatile int d = 0; d < 3000000; d++) {} ak_w(0x00, 0x37); }
+      if (re) { g_out = 0; ak_w(0x00, 0x36); sai_start(); audio_wait_ms(120); ak_w(0x00, 0x37); }
     }
     if (g_capstate == 3 && tud_cdc_connected()) {
       static char cl[96];
       for (int k = 0; k < CAPN; k++) {
         int m = snprintf(cl, sizeof cl, "CAP %d %08lx %08lx\r\n", k, (unsigned long)(uint32_t)g_cap[k][0], (unsigned long)(uint32_t)g_cap[k][1]);
-        for (int st = 0; tud_cdc_write_available() < (uint32_t)m && st < 200000; st++) tud_task();
-        tud_cdc_write(cl, (uint32_t)m); tud_cdc_write_flush();
+        if (!eeprom_cdc_send(cl, (uint32_t)m)) break; // bounded, complete CDC record or abort
       }
       g_capstate = 0;
     }
@@ -532,9 +722,19 @@ int main(void) {
       for (unsigned k = 0; k < NCP && n < (int)sizeof ln - 16; k++)
         n += snprintf(ln + n, sizeof ln - n, " %u:%c%lu", k + 1, cp_state[k], (unsigned long)((CP[k].g->PSR >> CP[k].bit) & 1u));
       n += snprintf(ln + n, sizeof ln - n, "\r\n");
+      // Metadata is a separate line so existing status consumers remain usable.
       tud_cdc_write(ln, (uint32_t)n); tud_cdc_write_flush();
+      n = snprintf(ln, sizeof ln, "AUDIO fw=%s ready=%d i2cerr=%lu uptime_ms=%lu cpu_hz=%lu volume_reg=%02x timeout_ms=%lu clips=%lu\r\n",
+                   AUDIO_FIRMWARE_ID, g_audio_ready, (unsigned long)g_codec_errors,
+                   (unsigned long)(now - t0), (unsigned long)SystemCoreClock,
+                   g_output_volume, (unsigned long)g_timeout_ms, (unsigned long)g_clips);
+      tud_cdc_write(ln, (uint32_t)n); tud_cdc_write_flush();
+#ifdef TONEX_DSP
+      n = dsp_status(ln, sizeof ln);
+      tud_cdc_write(ln, (uint32_t)n); tud_cdc_write_flush();
+#endif
     }
-    if (now - t0 > 20u * 60u * 1000u) { __DSB(); SCB->AIRCR = (0x5FAUL << 16) | (1UL << 2); for (;;) {} }  // 20 min safety
+    if (now - t0 > g_timeout_ms) { __DSB(); SCB->AIRCR = (0x5FAUL << 16) | (1UL << 2); for (;;) {} }
   }
 }
 

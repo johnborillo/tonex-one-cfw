@@ -1,0 +1,39 @@
+{
+  "started_at_utc": "2026-11-30T15:09:44.812443+00:00",
+  "elf_sha256": "28fd427a6e6837c8ed16147a50be9c76567dc8e463224437c9a48190f1c87663",
+  "test": "software-reset stock-to-RAM loads; full codec PDN reset each boot",
+  "physical_power_cycles_tested": false,
+  "listening_verified": false,
+  "cycles": [
+    {
+      "number": 1,
+      "seconds": 15.078,
+      "returncode": 0,
+      "passed": true
+    },
+    {
+      "number": 2,
+      "seconds": 15.39,
+      "returncode": 0,
+      "passed": true
+    },
+    {
+      "number": 3,
+      "seconds": 14.563,
+      "returncode": 0,
+      "passed": true
+    },
+    {
+      "number": 4,
+      "seconds": 15.172,
+      "returncode": 0,
+      "passed": true
+    },
+    {
+      "number": 5,
+      "seconds": 16.422,
+      "returncode": 0,
+      "passed": true
+    }
+  ]
+}

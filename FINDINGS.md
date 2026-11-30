@@ -1,10 +1,42 @@
 # ToneX One — reverse-engineering findings
 
+## Current status — 2026-11-30 (read this first)
+
+**The rail issue has a confirmed software solution, and the user has confirmed
+clean CFW guitar audio in both ears through Sony XM4 headphones.**
+
+- `GPIO_AD_B0_00` / GPIO1 bit 0 / console `!G042H` enables the analog rails:
+  LWW gate 3.52 V, TP24 +7.40 V, TP22 −6.53 V.
+- Clean transmit setting is **TX FSE=0**, with RX FSE=0, BCP=1, 4×32-bit framing.
+- With input slot 1 copied to all slots, **mute codec DAC1R/DAC2R**:
+  `0F=FF`, `11=FF`; leave `0E=18`, `10=18`. All-four-output operation caused
+  silence; muting these two DAC channels restored clean audio in both ears.
+  Cancellation is the leading explanation, not yet a traced circuit topology.
+- **AFK implementation update:** the clean profile is now applied/verified at
+  startup; five stock-to-RAM reloads passed machine checks. Physical power-cycle
+  and new-build listening acceptance remain pending. Stock flash is unchanged.
+  The diagnostic timeout defaults to 20 minutes and can be set explicitly.
+  See [implementation progress](docs/2026-11-30-afk-progress.md).
+- EEPROM `0x53` has now been backed up twice: identical CRC-checked 64 KiB
+  address-window reads, repeating every 16 KiB. Only the 25-byte boot record is
+  non-FF in that repeating region. It is not the rail fix or a model/preset dump.
+
+**Superseded:** the older claims below that all GPIOs were ruled out, that the
+rail could not be enabled in software, or that a hardware jumper/NAM pivot was
+necessary. The old TX FSE=1 recommendation also failed the powered-rail listening
+test. Historical notes are retained to explain what was actually tried.
+
+See [the detailed handoff](docs/2026-11-30-rail-audio-handoff.md) for measurements,
+component orientation, exact reproduction steps, research sources, limitations,
+and the EEPROM backup outcome. Do not resume the old rail hunt from its conclusions.
+
+---
+
 Date: 2026-11-27. Based on: the device on the server, the TONEX app files in
 `incoming/tonex-app/`, and a USB capture of a live firmware update
 (`incoming/captures/tonex-one-fwupdate.pcapng`).
 
-## TL;DR
+## Initial assessment — 2026-11-27 (superseded by subsequent live tests)
 - **Processor: NXP i.MX RT106x** (ARM Cortex-M7, ~600 MHz), running execute-in-place
   from an external QSPI NOR flash chip. Confirmed three ways (below).
 - **The application firmware is encrypted** (AES, ~8.0 bits/byte entropy) and the pedal
@@ -335,6 +367,9 @@ AD_B0_03 driven high, but likely awake regardless).
 
 # Milestone 3 (audio) status — 2026-11-29
 
+> Historical, with underpowered analog rails. TX FSE=1 and the output-routing
+> conclusions here must not override the clean, powered-rail test on 2026-11-30.
+
 **Working:** our RAM firmware runs IK's audio interface: audio PLL 722.5344 MHz → SAI1 root
 11.2896 MHz → MCLK out on B0_13 (GPR1 SAI1_MCLK_DIR=1), SAI1 RX master + TX sync, TDM128
 (4×32-bit slots, sync 1 slot wide), 44.1 kHz. Codec (AK4619 @0x10 on LPI2C2) keeps IK's config.
@@ -386,3 +421,177 @@ record each header pin with the logic analyzer → identifies the analog-board e
   rail enable. PWM soft-start did not change it. SD_B1_08 HIGH: no effect.
 - Still unknown: the ±7 V enable. Untested: SNVS pads (WAKEUP / PMIC_ON_REQ / PMIC_STBY_REQ,
   GPIO5), combinations/sequences.
+
+---
+
+# Rail hunt update + remote desk bridge (2026-11-29)
+
+> Historical negatives below did not rule out a GPIO rail enable. Direct pin-ID
+> on the LWW gate subsequently identified AD_B0_00 and enabled both rails.
+
+**TP23 pin-ID (logic analyzer):** probed TP23 while the pin-ID firmware broadcast each pad name.
+MCLK pad decoded cleanly as **B0_01** (control, proves the rig), **TP23 stayed a steady HIGH** =>
+TP23 is NOT one of the 70 CPU pads pin-ID covers (AD_B0/AD_B1/B0/B1/SD_B0). It is a supply/enable
+node driven by another chip, not a processor GPIO.
+
+**Rail voltages by state (multimeter):**
+| State | TP23 | TP24 (+7V) |
+|---|---|---|
+| ROM loader (no app) | 1.73 | 1.5 |
+| our RAM firmware    | 2.14 | 1.93 |
+| stock               | 3.24 | 7.40 |
+Rail is OFF before any app runs => **stock actively switches it ON**; our firmware does not. Our
+firmware nudges TP23 up a little (1.73->2.14) just by bringing up clocks/codec.
+
+**IK bootloader (plaintext, 0x60000000-0x60004000) disassembled:** only pin work is drive AD_B0_05
+HIGH and read SD_B1_04 (a button). The main app (0x60004000+) is BEE-encrypted, unreadable.
+
+**All-timer-pins test (NEW, strong drive, measured on TP23 directly):** drove ALL 12 of IK's QTIMER
+pads at a strong 250 kHz square wave simultaneously (fw cmd `!E3`). **TP23 did not move (2.14).**
+Earlier timer sweeps only watched Line In audio; this watched TP23 and is a clean negative =>
+the rail driver is not a charge-pump clock on any IK timer pad. (fw also gained `!j`/`!J` for
+single-pin strong square / variable-duty PWM, and `!M<8hex>` read-only register peek.)
+
+**Rail enable now ruled out:** all 8 GPIO-mode pads, all 12 timer pads (clock + strong), SNVS pads,
+SD_B1_08 (power-hold). TP23 is not a CPU pad. Leaning toward: the converter's enable/feed is gated
+by a chip (load switch / the SOT23-6 "HY3rT" converter's own EN), not a direct CPU GPIO toggle.
+
+**Remote desk bridge (home-pc, Windows, over Tailscale):** pedal now plugs into home-pc at the
+user's desk; this server drives it over Tailscale SSH. Set up: SSH key ~/.ssh/<ssh-key> trusted
+on home-pc (user john), Python 3.12 + pyserial + spsdk installed, desk kit + con.py in
+%USERPROFILE%\tonex. SDP works over HID on Windows with no Zadig. Helper: `tools/pc.sh`
+(con/load/put/ps/sh). Only text crosses the link, so the analyzer (once PulseView is installed on
+home-pc) runs locally and stays fast. Pedal console = COMx (cafe:4007); stock = COM3 (1963:00d1).
+
+**Excluded-pad test (2026-11-29, via bridge + meter):** drove the pads the earlier Line-In sweep
+skipped because they had dedicated functions but are idle under our RAM firmware -- flash
+AD_B1_08-15, JTAG/SWO AD_B0_06/07/08/10/11, UART AD_B0_12/13 -- all HIGH at once. TP23 unchanged
+(2.15), TP6 unchanged (0.49). => Combined with the broad pad_sweep, EVERY safely-drivable CPU pad
+is now ruled out as the rail enable. The only untested pads are the audio-critical ones (MCLK/SAI
+B0_01/13/14/15, B1_00/01, codec I2C SD_B1_10/11) and the power-hold pins. The rail is not switched
+by a plain GPIO. Leads: TP6 is high in stock (2.69) / low in ours (0.49) -- but may be cause OR a
+downstream effect of +7V; pin-ID on TP6 (needs analyzer) would disambiguate and, if it's CPU-driven,
+name the pin. TP23 is a gated 3.3V (load switch output, likely on PCB A) feeding the HY3rT boost VIN.
+
+**TP6 pin-ID (2026-11-29, via home-pc analyzer):** MCLK-pad control decoded B0_01 cleanly (89x at
+250 kHz) => rig/analyzer/decoder all good. TP6 capture showed a signal but NO decodable pad name at
+any baud (9600/19200/38400/4800/115200); TP6 sat mostly below the LA threshold (~0.5 V) with noise.
+=> TP6 is NOT a processor pin; it's an analog node (a downstream EFFECT of the +7V rail, not its
+cause). Both TP23 and TP6 are confirmed non-CPU. The rail enable is not reachable as a CPU signal at
+any test point we have. Next ideas: capture stock's I2C init at boot (SCL/SDA labeled on PCB A) for a
+power/enable command we don't send; and read the codec's full register map (0x15+) for a control bit
+stock sets that we don't replicate (codec keeps IK config until our rewrite).
+
+**Full codec register map (2026-11-29, fw cmd !I, codec holding stock config):** 0x00-0x14 =
+`37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 18 18 18 04 05 0a`, 0x15-0x3F = all 0x00. No register
+or GPO beyond 0x14; our firmware already replicates 0x00-0x14 exactly. => The codec is NOT the hidden
+rail enable.
+
+RAIL HUNT SUMMARY (all ruled out): every drivable CPU GPIO, all 12 QTIMER pads (clock+strong),
+SNVS pads, SD_B1_08 power-hold, TP23 & TP6 (both analog nodes, not CPU pins), and the codec register
+set. The +7V/-6.5V rail enable is not reachable as a CPU signal and not an I2C/codec command we can
+see from our side. Best remaining lead: capture stock's I2C bus (SCL/SDA, labeled on PCB A) DURING
+power-on to catch any write to a hidden power/load-switch chip (our live I2C scan found only the
+codec@0x10, but a boot capture is more thorough). Pragmatic alternative: the analog rail is only
+needed for loud/clean ANALOG output; the digital NAM path (ADC->SAI->DSP->SAI->DAC) can be developed
+and validated via digital capture / Line In without it, and the rail solved later (possibly a hardware
+EN jumper once the HY3rT converter is identified).
+
+**I2C boot-capture attempt BLOCKED (2026-11-29, home-pc analyzer):** the SCL/SDA test pads on PCB A
+tore off earlier; user scraped copper + exposed the vias. Verification (drive I2C from our firmware,
+20 codec reads, capture D0=SCL/D1=SDA): both lines read static (high when probes float, low when
+pressed into the holes = hitting a ground plane), ZERO I2C edges, while the codec reads still
+succeeded. => The test-point taps are electrically dead; the codec bus itself is fine. Without a good
+I2C tap, the stock-boot I2C capture can't be done from these pads. Not pursuing finer taps (codec
+pins / pull-ups) on the damaged board; live bus scan already found only codec@0x10, so payoff was low.
+
+RAIL HUNT PAUSED. Everything reachable from the processor/firmware side is exhausted (all GPIOs,
+timers, SNVS, power-hold, codec regs; TP23 & TP6 are analog nodes). The +7/-6.5V enable is a
+hardware-level signal we can't reach non-destructively. Recommended: treat the analog rail as a
+bench/hardware task (e.g. ID the HY3rT converter and jumper its EN) and PIVOT firmware work to the
+NAM/DSP port, which runs on the working digital path (ADC->SAI->DSP->SAI->DAC) and is validated via
+digital capture / Line In without the analog rail at full strength.
+
+# I2C BOOT CAPTURE SUCCEEDED (2026-11-30, home-pc analyzer)
+
+> The captured transactions remain useful evidence. The subsequent inference
+> that the rail could not be enabled in firmware was disproved by the LWW-gate
+> pin-ID and `!G042H` measurement. EEPROM contents are not required to enable it.
+
+Captured stock's power-on I2C by probing the SCL/SDA vias (pads torn off; probed the plated via
+barrels, taped in place, power-cycled at the PC end). The fx2lafw clone won't stream long or
+continuous (caps ~2 s, --continuous exits instantly), so the working method is a LOOP of back-to-back
+`--samples 2000000 -O binary -o cN.bin` captures (each a reliable 2 s) covering ~30 s; power-cycle
+once during it; scan all for activity. Decode raw binary on the server:
+`sigrok-cli -I binary:numchannels=2:samplerate=1000000 -i cN.bin -P i2c:scl=D0:sda=D1 -A i2c`.
+
+RESULT - stock boot I2C has exactly TWO devices:
+- **0x10 = AK4619 codec**: register writes match our config exactly (00=37,01=FD,02=1C,0A=22,14=0A,...).
+- **0x53 = an EEPROM (NEW, never seen before)**: stock writes 2-byte address `00 00`, reads a 25-byte
+  block `<25 per-unit bytes, not published>`. 24C-series style
+  (16-bit addressing). Holds IK device config/calibration/ID. Our earlier bus scan missed it.
+
+=> The +-7V rail is NOT enabled via I2C (no power-management chip on the bus; the EEPROM read is
+read-only data; codec config matches ours). Combined with all prior negatives, the rail enable is
+DEFINITIVELY a hardware-level signal, not anything reproducible in firmware. Rail hunt concluded on
+the software side. Follow-ups: (1) dump the full 0x53 EEPROM via our firmware's working LPI2C2 (it may
+hold presets/cal useful later); (2) pivot firmware to the NAM/DSP port; (3) rail = bench hardware task.
+
+**TP23 pin-ID RE-CONFIRMED (2026-11-30, good taped contact):** re-ran with the reliable setup +
+proper control. MCLK control decoded B0_01 ~160x in all 4 captures (contact/analyzer/decode all good);
+TP23 stayed static-high, no pad name. => TP23 is definitively NOT a processor pin (earlier result was
+correct, not a contact artifact). Rail enable conclusively a hardware signal; software avenues fully
+exhausted.
+
+---
+
+# Rail and clean stereo audio resolved at runtime — 2026-11-30
+
+Direct continuity established LWW drain → S5B gate and S5B drain → G6B VIN.
+Pin-ID on the **LWW gate**, rather than on a supply test point, decoded
+`AD_B0_00` 101 times in a 2-second capture. Driving this pad HIGH restored the
+stock-like positive and negative rails. No jumper was fitted.
+
+The initial audible CFW signal still sounded fuzzy. Digital zeros were silent;
+a −36 dBFS internal tone was clean. With only the left output active, changing
+TX FSE from 1 to 0 produced clean guitar. Enabling all four slots then made the
+sound disappear; keeping TX FSE=0 and muting DAC regs 0F/11 restored clean guitar
+in both ears. The user explicitly confirmed this through wired Sony XM4s.
+
+Complete working state and remaining integration work:
+[2026-11-30 rail/audio handoff](docs/2026-11-30-rail-audio-handoff.md).
+
+After the user requested documentation and an EEPROM backup, the only functional
+source addition was the read-only `!h` dump command and its host capture tool.
+The audio startup defaults were not silently changed. Two identical, CRC-checked
+64 KiB EEPROM address-window reads were saved under ignored
+`backups/eeprom-53-2026-11-30/`, with copies on home-pc. SHA256:
+`e201006bd38b081bd3d9958433d496947b983f976c077bbb2eaef71500121849`.
+The window repeats every 16 KiB; only the 25-byte record at 0000–0018 is non-FF
+per region. Physical model/capacity remain unconfirmed. After the dump, the
+clean settings were restored and the user again confirmed clean audio in both
+ears. See the handoff for backup filenames, first-16-KiB export and validation.
+
+
+# Automatic startup, controls and isolated NAM feasibility — 2026-11-30
+
+The known clean configuration now initializes automatically with a full codec
+PDN reset, register readback and fail-muted loader verification. The final
+normal RAM image passed five repeated stock-to-RAM loads. Bounded sample gain,
+paired DAC volume and explicit mute controls passed 20 hardware checks; four
+4,096-sample captures matched expected integer gain/mute outputs. The earlier
+controls image passed a 30-minute idle continuity run with no reported FIFO/I2C
+errors or resets. Subsequently, two physical power cycles/fresh loads of the
+final normal build passed verification; the user confirmed "clean in both ears"
+after each. Detailed playing/level and startup-pop observations were not
+separately reported. See the
+[Claude continuation handoff](docs/2026-11-30-claude-handoff.md).
+
+A small upstream NAM LSTM fixture matched the host reference and the Cortex-M7
+kernel outputs. Its maximum observed isolated 32-sample inference cost was
+89,224 cycles at 600 MHz, or 22.306% of its 48 kHz model deadline. This is not
+live NAM: audio remains 44.1 kHz, and block scheduling/sample rate still need
+implementation and validation. A 4 KiB minimum stack replaces the EVK's 2 KiB
+request; the benchmark observed 2,484 bytes used. Stock flash/EEPROM remain
+unchanged. Exact image hashes, source archives, limitations and next steps:
+[AFK implementation progress](docs/2026-11-30-afk-progress.md).

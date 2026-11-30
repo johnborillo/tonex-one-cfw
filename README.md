@@ -7,16 +7,33 @@ Personal interoperability / modification research. Contains **no** IK proprietar
 binaries — those are git-ignored and must come from your own TONEX install.
 
 ## Status (see [FINDINGS.md](FINDINGS.md) for the full log)
-All research blockers are resolved; what remains is firmware engineering.
+**2026-11-30: clean guitar passthrough confirmed in both headphone channels under
+RAM-loaded custom firmware.** The missing analog rails are enabled by a GPIO;
+corrected transmit timing and DAC routing remove the fuzz/cancellation.
+Automatic initialization now applies these settings and verifies codec readback
+before the loader enables audio. Five stock-to-RAM reloads passed machine
+verification; two subsequent physical power cycles/fresh loads also passed,
+with the user confirming clean sound in both ears after each. See
+[Claude continuation handoff](docs/2026-11-30-claude-handoff.md) and
+[AFK implementation progress](docs/2026-11-30-afk-progress.md).
+See the [current handoff](docs/2026-11-30-rail-audio-handoff.md) before using the
+older chronological notes, several of which contain superseded conclusions.
+A small NAM LSTM fixture now matches the reference on the host and pedal; its
+isolated benchmark fits the model deadline. Live DSP transport/NAM integration
+and sample-rate validation remain future work.
+The staged [implementation plan](PLAN.md) starts with automatic audio startup,
+then gain/stability, a measured DSP path, and one verified real-time NAM model.
 
 | Item | Result |
 |---|---|
-| Processor | NXP i.MX RT1062 (Cortex-M7 @ 600 MHz) |
+| Processor | NXP i.MX RT106x (Cortex-M7; firmware targets the RT1062 SDK) |
 | Secure boot | **OFF** (HAB open) — runs unsigned code, confirmed on silicon |
 | Flash | 16 MB QSPI NOR — backed up + restore script ready |
 | Audio codec | AKM **AK4619VN** (I²C ctrl ~0x10, I²S/TDM slave) |
 | Clocks/SDRAM | reusable from IK's plaintext DCD |
 | Dev loop | load to RAM over SDP — flash untouched, non-destructive |
+| Analog rails | GPIO_AD_B0_00 HIGH: measured TP24 +7.40 V, TP22 −6.53 V |
+| Clean audio | TDM 4×32, RX FSE=0, TX FSE=0; DAC regs 0F/11=FF, 0E/10=18 |
 
 ## Layout
 ```
@@ -34,6 +51,8 @@ fw/
 analysis/             decoded captures + IK DCD register dump (ik_dcd_writes.txt)
 captures/             baseline device replies + full USB descriptor (lsusb_v.txt)
 FINDINGS.md           chronological research log — the main document
+docs/2026-11-30-rail-audio-handoff.md  current evidence, working recipe, caveats
+tools/eeprom_dump.py  verify and back up the read-only !h EEPROM capture twice
 ```
 
 ## Not in git (obtain locally)

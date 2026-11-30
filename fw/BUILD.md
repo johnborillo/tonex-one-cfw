@@ -1,9 +1,84 @@
 # ToneX One custom firmware — build notes
 
+## Current reference — 2026-11-30
+
+Clean rail/audio runtime settings and the verified EEPROM capture are documented
+in [the current handoff](../docs/2026-11-30-rail-audio-handoff.md). The milestone
+notes below are historical; several of their initial unknowns are resolved.
+
+The tracked passthrough sources live in `fw/passthrough/`; TinyUSB's ignored
+example tree is a build copy. Prefer the project build helper, which copies all
+headers, forces recompilation and records source/ELF hashes and RAM bounds:
+
+```bash
+python3 tools/build_audio.py --output /tmp/passthrough-controls.elf
+```
+
+Equivalent manual source synchronization:
+
+```bash
+cp fw/passthrough/main.c fw/passthrough/board_audio.h fw/passthrough/eeprom_readonly.h \
+  fw/tinyusb/examples/device/passthrough/src/
+cd fw/tinyusb/examples/device/passthrough
+make -j4 BOARD=mimxrt1060_evk LD_FILE=../tonex_dtcm.ld CFLAGS_CLI=-DPROBE_SKIP_MPU
+```
+
+`LD_FILE` is relative to TinyUSB's root; passing an absolute path causes its make
+rules to prepend that root again. The ELF is
+`_build/mimxrt1060_evk/passthrough.elf`. Firmware initializes/verifies the clean
+board profile and starts with samples muted. The updated desk loader verifies
+codec/GPIO/status and uses `!O1` to enable output; manual GPIO/timing commands are
+no longer needed. See the [AFK implementation log](../docs/2026-11-30-afk-progress.md)
+for which build hashes passed machine tests versus user listening/power cycling.
+
+The RAM linker now enforces a minimum 4 KiB stack despite the EVK make default
+of 2 KiB. The optional benchmark's compiler-generated main frame used about
+1.9 KiB before nested calls, so the smaller reservation was insufficient margin.
+
+For the isolated NAM benchmark (generated samples never reach the DAC):
+
+```bash
+python3 tools/prepare_nam_fixture.py --reference /path/to/pinned/NeuralAmpModelerCore
+python3 tools/build_audio.py --nam-bench --output /tmp/passthrough-nam-bench.elf
+```
+
+The exporter pins reference revision `d3189ed482ded880c128bf312941266c4fa5ceec`;
+see `fw/dsp/NOTICE.md`. To reproduce the host numerical oracle, initialize the
+upstream Eigen/AudioDSPTools submodules, configure a Release CMake build with
+`NAM_ENABLE_A2_FAST=OFF`, build its `render` target, then run:
+
+```bash
+python3 tools/check_nam_reference.py --reference /path/to/reference \
+  --reference-build /path/to/reference-build
+```
+
+The host fixture is a tiny one-layer mono LSTM at 48 kHz. This is not a live NAM
+audio implementation or evidence that all NAM architectures fit the pedal.
+
+For the EEPROM backup, use the extended image with `!h` support. On the host
+physically connected to the CFW CDC port:
+
+```bash
+python tools/eeprom_dump.py --output-dir backups/eeprom-53-NEW-CAPTURE
+```
+
+Use a new/empty output directory. This command takes two complete, checked
+64 KiB address-window reads at 0x53 and saves a manifest. It is not a physical
+capacity detector and does not program EEPROM. It mutes sample output; restore
+the clean configuration afterward. The completed 2026-11-30 capture is in ignored
+`backups/eeprom-53-2026-11-30/` on the server and in the home-pc desk directory.
+
+Validation for the capture parser:
+
+```bash
+python3 -B -m unittest discover -s tools/tests -p test_eeprom_dump.py -v
+```
+
 ## Safe method: run from RAM, never touch flash
 The probe does NOT get flashed. Like the NXP flashloader, it is loaded into RAM over
 SDP and jumped to; the stock firmware in flash is untouched, so a power cycle always
-restores the pedal. **Zero brick risk.** We only consider flashing much later, once code
+restores the pedal. RAM execution avoids flash programming; bad runtime setup can
+still hang or reset the device and require a power cycle. We only consider flashing much later, once code
 is proven from RAM — and even then with a built-in "re-enter SDP" escape.
 
 ## Environment (installed)

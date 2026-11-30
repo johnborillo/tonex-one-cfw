@@ -1,0 +1,13 @@
+{
+  "paired_records": 3598,
+  "first": [
+    254644,
+    238915
+  ],
+  "last": [
+    79568496,
+    2037415
+  ],
+  "observed_frame_rate_hz": 44100.00111203781,
+  "note": "Use paired same-cycle frame/uptime records. Initial monitor summary used independently selected endpoints and had a one-status pairing offset."
+}

@@ -1,0 +1,21 @@
+{
+  "elf_sha256": "fcd5c4af247d23eb4e2eeb8b6404ed118028b970fe4369c9db95a16bd4d96ce7",
+  "entry": "0x20000401",
+  "dtcm_file_bytes": 49380,
+  "dtcm_memory_bytes": 93816,
+  "compile_flags": "-DPROBE_SKIP_MPU",
+  "ram_only": true,
+  "tinyusb_revision": "40b179720fc349e534452040b242c9c575a9a038",
+  "source_sha256": {
+    "fw/passthrough/main.c": "72656e96cdd46240483f891b55fd04ea84b28afe6056a7b48ceaf2705fb3e2e9",
+    "fw/passthrough/board_audio.h": "6fc1c9c3ed1794db427c85d0c2b04b8fb1393543b8353009711b7f2b42ba392c",
+    "fw/passthrough/eeprom_readonly.h": "1217322eca0cda4c4b122a65b98241df2d4b8f75cfc52b921b37755fb3d0481a",
+    "fw/tonex_dtcm.ld": "f50cd0e00c324acfe956339115d9e935aa9ca4264a78f802334a99f1bd3ea7e3",
+    "fw/tinyusb/hw/bsp/imxrt/family.c": "7c0bcf1915a33e2998aeebf3068b8a0fd0a346893bbc592f6d87119ec77f5548",
+    "fw/tinyusb/examples/device/passthrough/Makefile": "22863310a51d72d6c5e6cbdaaca89faa141cb2e48f9c286f33079b869cac8e30",
+    "fw/tinyusb/examples/device/passthrough/CMakeLists.txt": "11f5b0edc55cd60e566558f1715c2f0a526f6624c34e601388a625d1a05bcfdb",
+    "fw/tinyusb/examples/device/passthrough/src/msc_disk.c": "735b5c5538ef48e58afc904dfc5bf6aa5eeb92a318dcc2b68bedb5f182b1846e",
+    "fw/tinyusb/examples/device/passthrough/src/tusb_config.h": "fdf9aa90c1855aadbfbfe1367abf37f314d643b6e3f7d1897e3155b37f3f9b9f",
+    "fw/tinyusb/examples/device/passthrough/src/usb_descriptors.c": "f3760ee518392734ee3a4849a81a2cffac67f70c286965418dff1cba450cc33b"
+  }
+}

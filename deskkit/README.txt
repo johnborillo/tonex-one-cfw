@@ -1,4 +1,30 @@
-ToneX One desk kit  (nothing is ever written to flash; unplug/replug = back to stock)
+ToneX One desk kit (Windows/macOS/Linux; RAM-only, power cycle = stock)
+
+Normal audio development (no internal probes required):
+  Install a matching newly built passthrough.elf and desk_load.py, then:
+    python desk_load.py
+  This resets the codec, verifies the board's clean profile, and enables stereo
+  passthrough at the conservative -12 dB sample gain. --muted leaves it silent.
+  --elf PATH selects a named test image. The default diagnostic timeout is 20 min.
+
+Explicit controls through the portable console (not a CON-named Windows file):
+    python desk_console.py --gain-db -6 --unmute
+    python desk_console.py --volume-db -12
+    python desk_console.py --mute
+    python desk_console.py --timeout-minutes 90
+    python desk_console.py Q --seconds 2
+  Sample gain is -48..+12 dB in 6 dB steps. DAC attenuation is -60..0 dB in
+  0.5 dB steps; the two extra DAC outputs remain muted. Use a conservative level
+  when checking headphones. A/R reapplies the default profile and mutes samples.
+
+Unattended checks:
+    python verify_startup.py --elf passthrough.elf --output-dir NEW-DIR
+    python verify_controls.py --output-dir NEW-DIR
+    python watch_audio.py --seconds 1800 --output-dir NEW-DIR
+  Use a different empty/new directory for each run. These checks cannot confirm
+  analog sound quality, comfortable volume, or physical power cycling.
+
+Legacy pin-ID/bench setup (not needed for normal audio/NAM work below):
 
 One-time setup (Terminal):
   python3 -m pip install --user spsdk pyserial

@@ -1,0 +1,39 @@
+{
+  "fixture": {
+    "reference_revision": "d3189ed482ded880c128bf312941266c4fa5ceec",
+    "source": "example_models/lstm.nam",
+    "model_sha256": "df9f78c49f49c2bb32411df47e3f53746075adb206b92d017e06379d1e56234a",
+    "architecture": "LSTM",
+    "hidden": 3,
+    "layers": 1,
+    "weights": 70,
+    "sample_rate": 48000,
+    "scope": "compatibility/performance fixture; live audio not connected"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "scope": "live 44.1 kHz block transport, deferred scheduling, deterministic test vector, DAC words zero (48 kHz model); numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "nam48-test-1.txt": {
+      "capture_start_frame": 100996,
+      "samples": 4096,
+      "exact_words": 2548,
+      "max_abs_error": 8.940696716308594e-08,
+      "rms_error": 2.0104491286839267e-08,
+      "clamped": 0,
+      "output_peak": 0.018645405769348145,
+      "passed": true
+    },
+    "nam48-test-2.txt": {
+      "capture_start_frame": 261540,
+      "samples": 4096,
+      "exact_words": 2459,
+      "max_abs_error": 1.1920928955078125e-07,
+      "rms_error": 2.088219609556595e-08,
+      "clamped": 0,
+      "output_peak": 0.018462717533111572,
+      "passed": true
+    }
+  },
+  "passed": true
+}

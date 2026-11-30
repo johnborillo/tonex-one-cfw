@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Check live-transport NAM fixture captures (deskkit/collect_dsp_nam.py) on the host.
+
+The firmware resets the model, the block ring and its test-vector LCG together.
+Each capture's inputs identify their absolute frame index in that stream, so the
+host regenerates every input from the reset onward, runs the same kernel
+(tools/nam_kernel_main.c, compiled for the host) and compares each captured output
+word with the host output 64 frames earlier, at the capture's -12 dB output gain.
+"""
+import argparse
+import json
+import math
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'deskkit'))
+import verify_dsp as v  # noqa: E402
+
+OUTPUT_SHIFT = 2         # capture uses !l-12: output word = floor(y * 2^(31-2))
+TOLERANCE = 1e-5         # same declared tolerance as the isolated MCU benchmark
+
+
+def recover_state(words):
+    """Full 32-bit LCG state that produced words[0] (low 10 bits found by search)."""
+    top = (words[0] // 256) & 0x3FFFFF
+    found = []
+    for low in range(1024):
+        s = t = (top << 10) | low
+        if all(v.test_word(t := v.lcg_next(t)) == w for w in words[1:12]):
+            found.append(s)
+    if len(found) != 1:
+        raise ValueError(f'Cannot identify test-vector state ({len(found)} candidates)')
+    return found[0]
+
+
+def frame_index(state, limit=50_000_000):
+    """Frame n whose input word came from `state`; frame 0 uses lcg(1)."""
+    s = 1
+    for n in range(limit):
+        s = v.lcg_next(s)
+        if s == state:
+            return n
+    raise ValueError('State not reached from the firmware reset seed')
+
+
+def test_inputs(count):
+    s, xs = 1, []
+    for _ in range(count):
+        s = v.lcg_next(s)
+        xs.append((v.test_word(s) >> 8) / 8388608.0)
+    return xs
+
+
+def expected_word(y):
+    f = struct.unpack('<f', struct.pack('<f', y))[0] * 2.0 ** (31 - OUTPUT_SHIFT)
+    return max(-v.LIMIT, min(v.LIMIT, math.floor(f)))
+
+
+def build_kernel(directory):
+    exe = Path(directory) / 'nam_kernel'
+    subprocess.run(['cc', '-std=c11', '-O2', '-I', str(ROOT / 'fw/dsp'), '-I', str(ROOT / 'fw/dsp/_build'),
+                    str(ROOT / 'tools/nam_kernel_main.c'), '-o', str(exe), '-lm'], check=True)
+    return exe
+
+
+def run_kernel(exe, xs, directory):
+    src, dst = Path(directory) / 'in.f32', Path(directory) / 'out.f32'
+    src.write_bytes(struct.pack(f'<{len(xs)}f', *xs))
+    subprocess.run([str(exe), str(src), str(dst)], check=True)
+    return list(struct.unpack(f'<{len(xs)}f', dst.read_bytes()))
+
+
+def check_capture(pairs, exe, directory):
+    words = [a for a, _ in pairs]
+    v.check_test_vector(words)
+    start = frame_index(recover_state(words))
+    ys = run_kernel(exe, test_inputs(start + len(pairs)), directory)
+    exact, errors, clamped = 0, [], 0
+    for i, (_, word) in enumerate(pairs):
+        m = start + i - v.LAG
+        y = ys[m] if m >= 0 else 0.0
+        want = expected_word(y)
+        exact += word == want
+        clamped += abs(want) == v.LIMIT
+        errors.append(abs(word / 2.0 ** (31 - OUTPUT_SHIFT) - y))
+    return {'capture_start_frame': start, 'samples': len(pairs), 'exact_words': exact,
+            'max_abs_error': max(errors), 'rms_error': math.sqrt(sum(e * e for e in errors) / len(errors)),
+            'clamped': clamped, 'output_peak': max(abs(y) for y in ys[max(0, start - v.LAG):]),
+            'passed': max(errors) <= TOLERANCE and clamped == 0}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('captures', type=Path, nargs='+')
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    fixture = json.loads((ROOT / 'fw/dsp/_build/fixture.json').read_text())
+    report = {'fixture': fixture, 'tolerance_max_abs': TOLERANCE, 'latency_frames': v.LAG,
+              'scope': 'live 44.1 kHz block transport, deferred scheduling, deterministic test vector, '
+                       'DAC words zero (48 kHz model); numerical agreement only, not a sound/latency claim',
+              'captures': {}}
+    with tempfile.TemporaryDirectory() as directory:
+        exe = build_kernel(directory)
+        for path in args.captures:
+            report['captures'][path.name] = check_capture(v.parse_pairs(path.read_text()), exe, directory)
+            print(path.name, json.dumps(report['captures'][path.name]), flush=True)
+    report['passed'] = all(c['passed'] for c in report['captures'].values())
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, indent=2) + '\n')
+    if not report['passed']:
+        raise SystemExit(1)
+
+
+if __name__ == '__main__':
+    main()

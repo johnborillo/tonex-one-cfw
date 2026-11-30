@@ -1,0 +1,11 @@
+{
+  "reference_revision": "d3189ed482ded880c128bf312941266c4fa5ceec",
+  "source": "example_models/lstm.nam",
+  "model_sha256": "df9f78c49f49c2bb32411df47e3f53746075adb206b92d017e06379d1e56234a",
+  "architecture": "LSTM",
+  "hidden": 3,
+  "layers": 1,
+  "weights": 70,
+  "sample_rate": 48000,
+  "scope": "compatibility/performance fixture; live audio not connected"
+}

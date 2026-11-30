@@ -1,0 +1,48 @@
+{
+  "elf_sha256": "f308c945b66de74283deb2efa2a15416afb5776be22be10d6346da012f6157b3",
+  "restore_elf_sha256": "fcd5c4af247d23eb4e2eeb8b6404ed118028b970fe4369c9db95a16bd4d96ce7",
+  "checks": [
+    {
+      "check": "baseline 44.1 kHz, dry, muted",
+      "measured_rate_hz": 44099.89743589744,
+      "input_slot1_peak_max": 195,
+      "input_slot1_peak_median": 175
+    },
+    {
+      "check": "48 kHz clean startup, dry, muted",
+      "codec_gpio_verified": true,
+      "deadline_cycles": 400000,
+      "measured_rate_hz": 48000.0,
+      "input_slot1_peak_max": 229,
+      "input_slot1_peak_median": 178
+    },
+    {
+      "check": "48 kHz deferred bypass exact, test vector",
+      "samples_checked": 4032,
+      "latency_frames": 64
+    },
+    {
+      "check": "48 kHz deferred bypass exact, idle ADC (muted, computed words)",
+      "samples_checked": 4032,
+      "latency_frames": 64
+    },
+    {
+      "check": "48 kHz deferred NAM fixture, test vector, DAC zero",
+      "blocks": 57853,
+      "processed": 57853,
+      "proc_max_cycles": 86671,
+      "isr_max_cycles": 2490,
+      "deadline_cycles": 400000,
+      "proc_max_fraction": 0.2166775,
+      "stack_used_bytes": 2448,
+      "measured_rate_hz": 48000.0
+    },
+    {
+      "check": "!A returns to 44.1 kHz, dry, muted",
+      "measured_rate_hz": 44099.89743589744,
+      "input_slot1_peak_max": 198,
+      "input_slot1_peak_median": 175
+    }
+  ],
+  "restored": true
+}

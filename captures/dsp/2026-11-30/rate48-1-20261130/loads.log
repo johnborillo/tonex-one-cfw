@@ -1,0 +1,74 @@
+ELF SHA256 f308c945b66de74283deb2efa2a15416afb5776be22be10d6346da012f6157b3
+switching pedal to loader mode via COM3
+loading firmware into RAM ...
+   Response status = 2290649224 (0x88888888) Write File Success.
+   Response status = 2290649224 (0x88888888) Write File Success.
+   Status (HAB mode) = 1450735702 (0x56787856) Hab Is Disabled (Unlocked).
+CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a
+
+MEM 401b8000=00000001
+
+MEM 401b8004=00000209
+
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=119128 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=000124/00 s2=00011d/00 s3=00013e/00 s4=000125/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=2245 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+
+DSP rate=44100 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=1664
+
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=141176 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000e0/00 s2=0000e8/00 s3=00011b/00 s4=00012f/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=2745 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+
+DSP rate=44100 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=1664
+
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=163228 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000d7/00 s2=0000bb/00 s3=0000f4/00 s4=0000ff/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=3245 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+
+DSP rate=44100 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=1712
+Clean audio verified; output remains muted.
+To return to stock: unplug and replug the pedal.
+
+ELF SHA256 fcd5c4af247d23eb4e2eeb8b6404ed118028b970fe4369c9db95a16bd4d96ce7
+switching pedal to loader mode via COM3
+loading firmware into RAM ...
+   Response status = 2290649224 (0x88888888) Write File Success.
+   Response status = 2290649224 (0x88888888) Write File Success.
+   Status (HAB mode) = 1450735702 (0x56787856) Hab Is Disabled (Unlocked).
+CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a
+
+MEM 401b8000=00000001
+
+MEM 401b8004=00000209
+
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=118376 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=00012d/00 s2=000111/00 s3=000141/00 s4=000137/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=2228 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=140428 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000d2/00 s2=0000dc/00 s3=00010c/00 s4=00011b/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=2728 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=162476 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0000d4/00 s2=0000c3/00 s3=000118/00 s4=0000e5/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=3228 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a
+
+MEM 401b8000=00000001
+
+MEM 401b8004=00000209
+
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=184528 err rx=0 tx=0 out=ON route=1 gain=-12dB | peak s1=0000d2/00 s2=0000dc/00 s3=0000fa/00 s4=000106/00 | OUT 000034 000034 000034 000034 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=3728 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=206576 err rx=0 tx=0 out=ON route=1 gain=-12dB | peak s1=0000b1/00 s2=0000a1/00 s3=0000e8/00 s4=0000f2/00 | OUT 00002c 00002c 00002c 00002c | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=4228 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=228628 err rx=0 tx=0 out=ON route=1 gain=-12dB | peak s1=0000b2/00 s2=0000a3/00 s3=0000f3/00 s4=0000dd/00 | OUT 00002c 00002c 00002c 00002c | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z1 6:z1 7:z0 8:z0
+
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=4728 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+Clean audio verified; stereo passthrough enabled.
+To return to stock: unplug and replug the pedal.

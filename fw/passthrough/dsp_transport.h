@@ -1,0 +1,240 @@
+/* Experimental mono DSP transport (opt-in: build_audio.py --dsp, -DTONEX_DSP).
+ * Included by main.c after the dry-path state. The default build never includes it.
+ *
+ * Modes (!m): 0 = established dry FIFO path (default, unchanged ISR),
+ *             1 = DSP, processing deferred to PendSV (lowest-priority exception),
+ *             2 = DSP, processing inline in the SAI FIFO interrupt (comparison).
+ * Both DSP modes have exactly DSP_LATENCY_FRAMES of added latency (see dsp_block.h).
+ * Processor (!s+dd/-dd): 0 dB = bypass copy, otherwise exact 6 dB-step gain.
+ * Source (!r0/!r1): input slot 1, or a deterministic test vector whose output is
+ * captured/measured but never sent to the DAC (DAC words are zero).
+ * Synthetic load (!iNNN): NNN thousand busy cycles added to each processed block,
+ * for scheduling-headroom measurement.
+ * NAM fixture (!sNAM, only with -DTONEX_DSP_NAM): the verified 48 kHz LSTM test
+ * fixture as the processor. The transport runs at 44.1 kHz, so its output is
+ * measured/captured only and DAC words are always zero. Model state, ring and
+ * test-vector generator all reset together on every !m/!r, so the host can
+ * replay the identical input stream through the same kernel.
+ * Sample rate (!~44 / !~48): reprograms the audio PLL for MCLK = 256fs and runs the
+ * full clean-profile startup (PDN cycle, codec map, muted). AK4619 FS[2:0]=000
+ * covers 8-48 kHz at 256fs and de-emphasis is off (0x13=05), so the verified codec
+ * register map is unchanged. !A/!R always return to the established 44.1 kHz.
+ * Guard: a late block or FIFO error while experimental work is active (synthetic
+ * load or NAM) clears the load and falls back to bypass, so neither can starve
+ * USB or keep missing deadlines.
+ */
+#ifndef TONEX_DSP_TRANSPORT_H
+#define TONEX_DSP_TRANSPORT_H
+#include "dsp_block.h"
+#ifdef TONEX_DSP_NAM
+#include "nam_fixture.h"
+static nam_lstm_state g_nam_state;
+static bool g_nam_valid;
+#endif
+
+#define DSP_LOAD_MAX_KCYCLES 600u
+static dsp_ring g_ring;
+static dsp_processor g_proc = {DSP_PROC_BYPASS, 1.0f};
+static volatile int g_dsp_mode = 0, g_dsp_src = 0, g_proc_db = 0, g_proc_nam = 0;
+static volatile uint32_t g_dsp_load;            /* synthetic busy cycles per block */
+static volatile uint32_t g_dsp_processed, g_dsp_skipped, g_dsp_unpublished, g_dsp_guard;
+static volatile uint32_t g_proc_last, g_proc_max, g_proc_win, g_isr_max, g_isr_win;
+static uint32_t g_dsp_last_block = DSP_NO_BLOCK, g_test_lcg = 1;
+static float g_dsp_y;                           /* current frame's mono output (pre output gain) */
+static int32_t g_dsp_word;                      /* current frame's output word */
+
+static void audio_apply_clean(void);
+static volatile uint32_t g_rate = 44100, g_rate_req = 44100;
+static void dsp_apply_rate(void) {          /* called by audio_apply_clean with SAI stopped */
+  if (g_rate_req == g_rate) return;
+  const clock_audio_pll_config_t pll44 = {.loopDivider = 30, .postDivider = 1, .numerator = 1056, .denominator = 10000}; /* 722.5344 MHz */
+  const clock_audio_pll_config_t pll48 = {.loopDivider = 32, .postDivider = 1, .numerator = 768, .denominator = 1000};   /* 786.432 MHz */
+  CLOCK_InitAudioPll(g_rate_req == 48000 ? &pll48 : &pll44);   /* /4 /16 -> 256fs MCLK */
+  g_rate = g_rate_req;
+}
+
+static void dsp_guard_trip(void) {
+  if (g_dsp_load || g_proc_nam) { g_dsp_load = 0; g_proc_nam = 0; g_dsp_guard++; }
+}
+
+extern uint32_t __StackLimit, __StackTop;
+static bool g_dsp_stack_marked;
+static void dsp_stack_mark(void) {        /* call first in main(): paints unused stack */
+  uintptr_t lower = (uintptr_t)&__StackLimit, upper = (uintptr_t)__get_MSP() - 128u;
+  if (upper <= lower || upper >= (uintptr_t)&__StackTop) return;
+  for (uintptr_t q = lower; q < upper; q += sizeof(uint32_t)) *(volatile uint32_t *)q = 0xa5a55a5au;
+  g_dsp_stack_marked = true;
+}
+static uint32_t dsp_stack_used(void) {    /* conservative observed high-water, bytes */
+  if (!g_dsp_stack_marked) return 0;
+  uintptr_t q = (uintptr_t)&__StackLimit, top = (uintptr_t)&__StackTop;
+  while (q < top && *(volatile uint32_t *)q == 0xa5a55a5au) q += sizeof(uint32_t);
+  return (uint32_t)(top - q);
+}
+
+static void dsp_run_block(uint32_t b) {
+  if (g_dsp_last_block != DSP_NO_BLOCK && b > g_dsp_last_block + 1u) g_dsp_skipped += b - g_dsp_last_block - 1u;
+  g_dsp_last_block = b;
+  uint32_t start = DWT->CYCCNT;
+  dsp_processor p = g_proc;
+  uint32_t load = g_dsp_load;
+  if (load) while ((uint32_t)(DWT->CYCCNT - start) < load) {}
+  bool published;
+#ifdef TONEX_DSP_NAM
+  if (g_proc_nam && g_nam_valid) {
+    unsigned idx = dsp_ring_begin(&g_ring, b);
+    nam_lstm_block(&nam_fixture_model, &g_nam_state, g_ring.in[idx], g_ring.out[idx], DSP_BLOCK_FRAMES);
+    published = dsp_ring_publish(&g_ring, b);
+  } else
+#endif
+  published = dsp_ring_process(&g_ring, &p, b);
+  uint32_t used = DWT->CYCCNT - start;
+  g_proc_last = used;
+  if (used > g_proc_max) g_proc_max = used;
+  if (used > g_proc_win) g_proc_win = used;
+  g_dsp_processed++;
+  if (!published) { g_dsp_unpublished++; dsp_guard_trip(); }
+}
+
+void PendSV_Handler(void) {
+  uint32_t b = g_ring.completed;
+  if (g_dsp_mode != 1 || b == DSP_NO_BLOCK || b == g_dsp_last_block) return;
+  dsp_run_block(b);
+}
+
+static inline int32_t dsp_test_word(void) {
+  g_test_lcg = 1664525u * g_test_lcg + 1013904223u;
+  return ((int32_t)g_test_lcg >> 10) * 256;     /* 22-bit value: about -12 dBFS peak */
+}
+
+static void dsp_sai_isr(void) {
+  uint32_t isr_start = DWT->CYCCNT;
+  I2S_Type *S = SAI1;
+  uint32_t ns = g_fmt->slots;
+  int pat = g_pat, out = g_out, src = g_dsp_src;
+  int dac = out && !src && !g_proc_nam;          /* NAM fixture is 48 kHz: never to the DAC here */
+  float out_gain = dsp_shift_gain(g_shift);
+  while (S->RCSR & I2S_RCSR_FRF_MASK) {
+    int32_t in[16];
+    for (int i = 0; i < 16; i++) in[i] = (int32_t)S->RDR[0];
+    for (int i = 0; i < 16; i++) {
+      uint32_t sl = g_slot;
+      int32_t v = in[i] >> 8;
+      uint32_t a = (uint32_t)(v < 0 ? -v : v);
+      if (a > g_peak[sl]) g_peak[sl] = a;
+      g_lowor[sl] |= (uint32_t)in[i] & 0xFFu;
+      if (sl == 0) {                                   /* input slot 1 = start of each frame */
+        int32_t x = src ? dsp_test_word() : in[i];
+        bool done;
+        g_dsp_y = dsp_ring_frame(&g_ring, dsp_word_to_float(x), &done);
+        g_dsp_word = dsp_float_to_word(g_dsp_y * out_gain, &g_ring);
+        if (g_capstate == 1 && a > 200000u) { g_capstate = 2; g_capn = 0; }
+        if (g_capstate == 2) { g_cap[g_capn][0] = x; g_cap[g_capn][1] = g_dsp_word; if (++g_capn >= CAPN) g_capstate = 3; }
+        if (done) {
+          if (g_dsp_mode == 2) dsp_run_block(g_ring.completed);
+          else SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
+        }
+      }
+      int64_t o = (dac && sl < 4) ? (int64_t)g_dsp_word * opat[pat][sl] : 0;
+      if (o > 0x7FFFFF00LL) o = 0x7FFFFF00LL; else if (o < -0x7FFFFF00LL) o = -0x7FFFFF00LL;
+      { uint32_t oa = (uint32_t)((o < 0 ? -o : o) >> 8); if (oa > g_opeak[sl]) g_opeak[sl] = oa; }
+      S->TDR[0] = (uint32_t)o;
+      if (++g_slot >= ns) { g_slot = 0; g_frames++; }
+    }
+  }
+  bool fifo_error = false;
+  if (S->RCSR & I2S_RCSR_FEF_MASK) { S->RCSR |= I2S_RCSR_FEF_MASK; g_rxerr++; fifo_error = true; }
+  if (S->TCSR & I2S_TCSR_FEF_MASK) { S->TCSR |= I2S_TCSR_FEF_MASK; g_txerr++; fifo_error = true; }
+  if (fifo_error) dsp_guard_trip();
+  uint32_t used = DWT->CYCCNT - isr_start;
+  if (used > g_isr_max) g_isr_max = used;
+  if (used > g_isr_win) g_isr_win = used;
+  __DSB();
+}
+
+static void dsp_stats_reset(void) {
+  g_dsp_processed = 0; g_dsp_skipped = 0; g_dsp_unpublished = 0;
+  g_proc_last = 0; g_proc_max = 0; g_proc_win = 0; g_isr_max = 0; g_isr_win = 0;
+}
+
+/* Thread mode only. Atomic with respect to the SAI interrupt and PendSV. */
+static void dsp_set_mode(int mode, int src) {
+  NVIC_DisableIRQ(SAI1_IRQn);
+  SCB->ICSR = SCB_ICSR_PENDSVCLR_Msk;
+  dsp_ring_reset(&g_ring);
+  g_dsp_last_block = DSP_NO_BLOCK; g_test_lcg = 1; g_dsp_y = 0.0f; g_dsp_word = 0;
+#ifdef TONEX_DSP_NAM
+  g_nam_valid = nam_lstm_reset(&nam_fixture_model, &g_nam_state); /* no prewarm, like the host reference */
+#endif
+  dsp_stats_reset();
+  g_dsp_mode = mode; g_dsp_src = src;
+  __DSB();
+  if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+}
+
+static void dsp_init(void) {
+  MSDK_EnableCpuCycleCounter();
+  NVIC_SetPriority(PendSV_IRQn, 14);             /* below USB (0), SAI (1); above SysTick (15) */
+  g_dsp_load = 0; g_proc_db = 0; g_proc_nam = 0; g_proc.kind = DSP_PROC_BYPASS; g_proc.gain = 1.0f;
+  dsp_set_mode(0, 0);
+}
+
+/* Returns true if the character belonged to a DSP command. */
+static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
+  if (!*pend) {
+    if (c == 'm' || c == 's' || c == 'i' || c == 'r' || c == '~') { *pend = c; *wn = 0; return true; }
+    if (c == 'A' || c == 'R') g_rate_req = 44100;   /* safe profile is 44.1 kHz; main.c applies it */
+    return false;
+  }
+  if (*pend != 'm' && *pend != 's' && *pend != 'i' && *pend != 'r' && *pend != '~') return false;
+  wbuf[(*wn)++] = c;
+  int need = (*pend == 'm' || *pend == 'r') ? 1 : *pend == '~' ? 2 : 3;
+  if (*wn < need) return true;
+  if (*pend == '~' && wbuf[0] == '4' && (wbuf[1] == '4' || wbuf[1] == '8')) {
+    *pend = 0; *armed = 0; *wn = 0;
+    g_rate_req = wbuf[1] == '8' ? 48000u : 44100u;
+    audio_apply_clean();                        /* muted; !O1 needed afterwards */
+    return true;
+  }
+  if (*pend == 'm' && c >= '0' && c <= '2') dsp_set_mode(c - '0', g_dsp_src);
+  if (*pend == 'r' && (c == '0' || c == '1')) dsp_set_mode(g_dsp_mode, c - '0');
+#ifdef TONEX_DSP_NAM
+  if (*pend == 's' && wbuf[0] == 'N' && wbuf[1] == 'A' && wbuf[2] == 'M') {
+    NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 1;
+    if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+  }
+#endif
+  if (*pend == 's' && (wbuf[0] == '+' || wbuf[0] == '-') && wbuf[1] >= '0' && wbuf[1] <= '9' && wbuf[2] >= '0' && wbuf[2] <= '9') {
+    int db = (wbuf[1] - '0') * 10 + wbuf[2] - '0';
+    if (wbuf[0] == '-') db = -db;
+    if (db >= -48 && db <= 12 && db % 6 == 0) {
+      dsp_processor p = {db ? DSP_PROC_GAIN : DSP_PROC_BYPASS, dsp_shift_gain(-db / 6)};
+      NVIC_DisableIRQ(SAI1_IRQn); g_proc = p; g_proc_db = db; g_proc_nam = 0;
+      if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+    }
+  }
+  if (*pend == 'i') {
+    unsigned k = 0; bool valid = true;
+    for (int q = 0; q < 3; q++) { if (wbuf[q] < '0' || wbuf[q] > '9') valid = false; else k = k * 10 + (unsigned)(wbuf[q] - '0'); }
+    if (valid && k <= DSP_LOAD_MAX_KCYCLES) { g_dsp_load = k * 1000u; dsp_stats_reset(); }
+  }
+  *pend = 0; *armed = 0; *wn = 0;
+  return true;
+}
+
+static int dsp_status(char *line, int size) {
+  static const char *const names[] = {"dry", "deferred", "inline"};
+  uint32_t deadline = (uint32_t)((uint64_t)SystemCoreClock * DSP_BLOCK_FRAMES / g_rate);
+  int n = snprintf(line, (size_t)size,
+    "DSP rate=%lu mode=%s src=%s proc=%s%+ddB block=%u latency_frames=%u blocks=%lu processed=%lu skipped=%lu late=%lu unpublished=%lu "
+    "proc_last=%lu proc_win=%lu proc_max=%lu isr_win=%lu isr_max=%lu deadline_cycles=%lu load=%lu guard=%lu clips=%lu nonfinite=%lu stack_used=%lu\r\n",
+    (unsigned long)g_rate, names[g_dsp_mode], g_dsp_src ? "test" : "adc", g_proc_nam ? "nam" : g_proc.kind == DSP_PROC_GAIN ? "gain" : "bypass", g_proc_nam ? 0 : g_proc_db,
+    DSP_BLOCK_FRAMES, DSP_LATENCY_FRAMES, (unsigned long)g_ring.block, (unsigned long)g_dsp_processed,
+    (unsigned long)g_dsp_skipped, (unsigned long)g_ring.late, (unsigned long)g_dsp_unpublished,
+    (unsigned long)g_proc_last, (unsigned long)g_proc_win, (unsigned long)g_proc_max,
+    (unsigned long)g_isr_win, (unsigned long)g_isr_max, (unsigned long)deadline,
+    (unsigned long)g_dsp_load, (unsigned long)g_dsp_guard, (unsigned long)g_ring.clips, (unsigned long)g_ring.nonfinite, (unsigned long)dsp_stack_used());
+  g_proc_win = 0; g_isr_win = 0;
+  return n;
+}
+#endif

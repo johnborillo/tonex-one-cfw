@@ -1,0 +1,42 @@
+{
+  "elf_sha256": "f308c945b66de74283deb2efa2a15416afb5776be22be10d6346da012f6157b3",
+  "restore_elf_sha256": "fcd5c4af247d23eb4e2eeb8b6404ed118028b970fe4369c9db95a16bd4d96ce7",
+  "runs": [
+    {
+      "run": "deferred NAM, test vector, DAC zero",
+      "seconds": 60,
+      "blocks": 93728,
+      "processed": 93728,
+      "proc_max_cycles": 86754,
+      "isr_max_cycles": 2526,
+      "deadline_cycles_44k1": 435374,
+      "stack_used_bytes": 2472,
+      "late": 0,
+      "skipped": 0,
+      "guard": 0
+    },
+    {
+      "run": "deferred NAM, ADC input, output ON but DAC words zero",
+      "seconds": 30,
+      "blocks": 42623,
+      "processed": 42623,
+      "proc_max_cycles": 85791,
+      "isr_max_cycles": 2424,
+      "stack_used_bytes": 2472,
+      "dac_words_zero": true
+    },
+    {
+      "run": "inline NAM, test vector, DAC zero (expected guard fallback)",
+      "guard": 1,
+      "proc_after": "bypass+0dB",
+      "proc_max_cycles": 83183,
+      "isr_max_cycles": 86452,
+      "rxerr": 0,
+      "txerr": 1,
+      "late": 0,
+      "stack_used_bytes": 2472
+    }
+  ],
+  "restored": true,
+  "final_stack_used_bytes": 2472
+}

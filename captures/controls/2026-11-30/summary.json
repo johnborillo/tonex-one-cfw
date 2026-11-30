@@ -1,0 +1,98 @@
+{
+  "input": "unattended idle ADC; no playing/listening claim",
+  "tests": [
+    {
+      "test": "gain -48",
+      "passed": true
+    },
+    {
+      "test": "gain 0",
+      "passed": true
+    },
+    {
+      "test": "gain 12",
+      "passed": true
+    },
+    {
+      "test": "gain -12",
+      "passed": true
+    },
+    {
+      "test": "reject invalid gain",
+      "passed": true
+    },
+    {
+      "test": "paired DAC volume",
+      "passed": true
+    },
+    {
+      "test": "reject DAC boost",
+      "passed": true
+    },
+    {
+      "test": "restore DAC volume",
+      "passed": true
+    },
+    {
+      "test": "diagnostic timeout",
+      "passed": true
+    },
+    {
+      "test": "reject disabled timeout",
+      "passed": true
+    },
+    {
+      "test": "capture setup muted=True gain=-12",
+      "passed": true
+    },
+    {
+      "test": "exact digital capture",
+      "muted": true,
+      "gain_db": -12,
+      "samples": 4096,
+      "passed": true
+    },
+    {
+      "test": "capture setup muted=False gain=-12",
+      "passed": true
+    },
+    {
+      "test": "exact digital capture",
+      "muted": false,
+      "gain_db": -12,
+      "samples": 4096,
+      "passed": true,
+      "baseline_sha256": "31b6462744d0cf45b7efd6958483e2acb1768c3cc82a724bf8e0960001606b38"
+    },
+    {
+      "test": "capture setup muted=False gain=6",
+      "passed": true
+    },
+    {
+      "test": "exact digital capture",
+      "muted": false,
+      "gain_db": 6,
+      "samples": 4096,
+      "passed": true
+    },
+    {
+      "test": "capture setup muted=False gain=-48",
+      "passed": true
+    },
+    {
+      "test": "exact digital capture",
+      "muted": false,
+      "gain_db": -48,
+      "samples": 4096,
+      "passed": true
+    },
+    {
+      "test": "reapply profile",
+      "passed": true
+    },
+    {
+      "test": "explicit output enable",
+      "passed": true
+    }
+  ]
+}

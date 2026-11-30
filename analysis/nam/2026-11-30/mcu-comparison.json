@@ -1,0 +1,34 @@
+{
+  "fixture": {
+    "reference_revision": "d3189ed482ded880c128bf312941266c4fa5ceec",
+    "source": "example_models/lstm.nam",
+    "model_sha256": "df9f78c49f49c2bb32411df47e3f53746075adb206b92d017e06379d1e56234a",
+    "architecture": "LSTM",
+    "hidden": 3,
+    "layers": 1,
+    "weights": 70,
+    "sample_rate": 48000,
+    "scope": "compatibility/performance fixture; live audio not connected"
+  },
+  "mcu": {
+    "hidden": 3,
+    "weights": 70,
+    "rate": 48000,
+    "frames": 32,
+    "blocks": 1024,
+    "cpu_hz": 600000000,
+    "avg_cycles": 87383,
+    "max_cycles": 89224,
+    "deadline_cycles": 400000
+  },
+  "samples_checked": 256,
+  "max_abs_error": 8.940696716308594e-08,
+  "stack_used_bytes_observed": 2484,
+  "stack_reserved_bytes": 4096,
+  "rms_error": 2.0276327670623772e-08,
+  "tolerance_max_abs": 1e-05,
+  "numerical_passed": true,
+  "maximum_block_deadline_fraction": 0.22306,
+  "average_block_deadline_fraction": 0.2184575,
+  "scope": "isolated inference with audio ISR running, output muted; no live NAM/audio-latency claim"
+}

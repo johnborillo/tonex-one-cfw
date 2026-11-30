@@ -3,7 +3,9 @@
    DTCM-only; the OCRAM region is NOLOAD (runtime-initialized by the USB stack). */
 ENTRY(Reset_Handler)
 HEAP_SIZE  = DEFINED(__heap_size__)  ? __heap_size__  : 0x1000;
-STACK_SIZE = DEFINED(__stack_size__) ? __stack_size__ : 0x1000;
+/* The EVK make rules request 2 KiB. The optional NAM diagnostic's main frame
+   alone uses ~1.9 KiB before nested USB/audio/math calls: enforce >=4 KiB. */
+STACK_SIZE = MAX(DEFINED(__stack_size__) ? __stack_size__ : 0x1000, 0x1000);
 
 MEMORY
 {
