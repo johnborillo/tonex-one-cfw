@@ -1,0 +1,22 @@
+  baseline         L  -58.2 dBFS (THD+N  -4.7 dB)   R  -57.8 dBFS (THD+N  -5.0 dB)
+  PMIC_STBY_REQ H  L  -58.2 dBFS (THD+N  -4.6 dB)   R  -57.8 dBFS (THD+N  -4.9 dB)
+  PMIC_STBY_REQ L  L  -58.1 dBFS (THD+N  -4.9 dB)   R  -57.7 dBFS (THD+N  -5.1 dB)
+  WAKEUP H         L  -58.1 dBFS (THD+N  -4.5 dB)   R  -57.7 dBFS (THD+N  -4.7 dB)
+  WAKEUP L         L  -58.1 dBFS (THD+N  -4.7 dB)   R  -57.7 dBFS (THD+N  -5.0 dB)
+  PMIC_ON_REQ H    L  -58.1 dBFS (THD+N  -4.8 dB)   R  -57.6 dBFS (THD+N  -5.1 dB)
+  PMIC_ON_REQ L    L -101.6 dBFS (THD+N +30.0 dB)   R -101.3 dBFS (THD+N +29.8 dB)
+Traceback (most recent call last):
+  File "/data-storage/projects/tonex-one-cfw/.venv/lib/python3.13/site-packages/serial/serialposix.py", line 621, in write
+    n = os.write(self.fd, d)
+OSError: [Errno 5] Input/output error
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<stdin>", line 14, in <module>
+  File "/data-storage/projects/tonex-one-cfw/tools/loopback.py", line 32, in cmd
+    self.s.write(b"!" + c.encode()); time.sleep(0.15); self.drain()
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/data-storage/projects/tonex-one-cfw/.venv/lib/python3.13/site-packages/serial/serialposix.py", line 655, in write
+    raise SerialException('write failed: {}'.format(e))
+serial.serialutil.SerialException: write failed: [Errno 5] Input/output error

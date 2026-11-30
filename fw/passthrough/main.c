@@ -201,6 +201,27 @@ static void rails_softstart(uint32_t ramp_ms) {
   }
   GPIO3->DR &= ~m;                                                    // fully on
 }
+// Bit-banged square wave on a pad (GPIO), blocking, for `ms` milliseconds at roughly `khz` kHz.
+static void bitbang_clock(int idx, uint32_t khz, uint32_t ms) {
+  GPIO_Type *G; int bit;
+  if (idx < 32) { G = GPIO4; bit = idx; } else if (idx < 42) { G = GPIO3; bit = 18 + idx - 32; }
+  else if (idx < 74) { G = GPIO1; bit = idx - 42; } else if (idx < 106) { G = GPIO2; bit = idx - 74; }
+  else if (idx < 112) { G = GPIO3; bit = 12 + idx - 106; } else { G = GPIO3; bit = idx - 112; }
+  uint32_t m = 1u << bit;
+  *(volatile uint32_t *)(0x401F8204u + 4u * (unsigned)idx) = 0x10B0u;   // normal drive (charge pumps need current)
+  *(volatile uint32_t *)(0x401F8014u + 4u * (unsigned)idx) = 5u; G->GDIR |= m;
+  uint32_t half = SystemCoreClock / (2000u * khz);                       // core cycles per half period
+  uint32_t n = khz * ms;                                                  // full periods
+  SysTick->CTRL = 0; SysTick->LOAD = 0xFFFFFFu; SysTick->VAL = 0; SysTick->CTRL = 5u;
+  uint32_t last = SysTick->VAL, acc = 0;
+  for (uint32_t i = 0; i < 2 * n; i++) {
+    G->DR ^= m;
+    uint32_t target = acc + half;
+    while (1) { uint32_t v = SysTick->VAL; acc += (last - v) & 0xFFFFFFu; last = v; if ((int32_t)(acc - target) >= 0) break; }
+  }
+  G->GDIR &= ~m;
+  SysTick_Config(SystemCoreClock / 1000);                                 // restore the 1 ms tick
+}
 static void cp_set(unsigned k, char st) {
   GPIO_Type *G = CP[k].g; uint32_t m = 1u << CP[k].bit;
   *(volatile uint32_t *)(0x401F8204u + 4u * CP[k].idx) = 0x1088u;   // weakest drive: safe if contended
@@ -359,6 +380,32 @@ int main(void) {
       char c = (char)tud_cdc_read_char(); int re = 0;
       if (c == '!') { armed = 1; pend = 0; continue; }
       if (!armed) continue;
+      if (pend == 'B') {                                   // "!Bnnnf": bit-bang pad nnn, f: 1=50k 2=100k 3=200k 4=400k, 1.5 s
+        wbuf[wn++] = c;
+        if (wn == 4) {
+          static const uint32_t kh[5] = {0, 50, 100, 200, 400};
+          int idx = (wbuf[0]-'0')*100 + (wbuf[1]-'0')*10 + (wbuf[2]-'0'); unsigned f = (unsigned)(wbuf[3]-'0');
+          if (f >= 1 && f <= 4) bitbang_clock(idx, kh[f], 1500);
+          pend = 0; armed = 0; wn = 0;
+        }
+        continue;
+      }
+      if (pend == 'N') {                                   // "!N" + pad 0..2 + H/L/Z : drive SNVS pad as GPIO5
+        wbuf[wn++] = c;
+        if (wn == 2) {
+          unsigned k = (unsigned)(wbuf[0] - '0'); char st = wbuf[1];
+          if (k < 3) {
+            CCM->CCGR1 |= (3u << 30);
+            volatile uint32_t *mx = (volatile uint32_t *)(0x400A8000u + 4u * k), *pd = (volatile uint32_t *)(0x400A8018u + 4u * k);
+            uint32_t m = 1u << k;
+            if (st == 'H') { GPIO5->DR |= m; *pd = 0x1088u; *mx = 5u; GPIO5->GDIR |= m; }
+            else if (st == 'L') { GPIO5->DR &= ~m; *pd = 0x1088u; *mx = 5u; GPIO5->GDIR |= m; }
+            else { GPIO5->GDIR &= ~m; }
+          }
+          pend = 0; armed = 0; wn = 0;
+        }
+        continue;
+      }
       if (pend == 'S') {                                   // "!Snnn": SION readback self-test on pad idx nnn
         wbuf[wn++] = c;
         if (wn == 3) {
@@ -420,6 +467,16 @@ int main(void) {
       if (c == 'T') { pend = 'T'; wn = 0; continue; }
       if (c == 'V') { pend = 'V'; wn = 0; continue; }
       if (c == 'S') { pend = 'S'; wn = 0; continue; }
+      if (c == 'N') { pend = 'N'; wn = 0; continue; }
+      if (c == 'B') { pend = 'B'; wn = 0; continue; }
+      if (c == 'n') {   // SNVS pads: mux/pad + GPIO5 regs
+        CCM->CCGR1 |= (3u << 30);
+        volatile uint32_t *sv = (volatile uint32_t *)0x400A8000u;
+        static char nl[200]; int n5 = snprintf(nl, sizeof nl, "SNVS mux %08lx %08lx %08lx pad %08lx %08lx %08lx GPIO5 DR=%08lx GDIR=%08lx PSR=%08lx\r\n",
+          (unsigned long)sv[0], (unsigned long)sv[1], (unsigned long)sv[2], (unsigned long)sv[6], (unsigned long)sv[7], (unsigned long)sv[8],
+          (unsigned long)GPIO5->DR, (unsigned long)GPIO5->GDIR, (unsigned long)GPIO5->PSR);
+        tud_cdc_write(nl, (uint32_t)n5); tud_cdc_write_flush();
+      }
       if (c == 'Y') { static char yl[64]; int n4 = snprintf(yl, sizeof yl, "SRSR=%08lx\r\n", (unsigned long)g_srsr); tud_cdc_write(yl, (uint32_t)n4); tud_cdc_write_flush(); }
       if (c == 'U') rails_softstart(400);                  // soft-start the analog rails (~0.4 s ramp)
       if (c == 'u') rails_softstart(1500);                 // slower ramp (~1.5 s)

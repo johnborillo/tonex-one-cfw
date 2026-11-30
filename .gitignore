@@ -28,3 +28,5 @@ __pycache__/
 *.o
 *.pcapng
 captures/*.sr
+deskkit/*.elf
+tonex-deskkit.zip
