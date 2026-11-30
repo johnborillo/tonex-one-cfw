@@ -381,6 +381,9 @@ AD_B0_03 driven high, but likely awake regardless).
 - TX: needs FSE=1 (codec SDIN wants MSB one bit after sync); without it samples >-6 dBFS wrap.
 - TX FIFO must be pre-filled (24 words) + FCONT, else a startup underrun rotates slots per load.
 - Output slots: slot1 → jack L, slot3 → jack R, slots 2/4 not on the jack.
+  **Re-confirmed by ear 2026-11-30 with the powered analog stage** (A2-Lite playing,
+  clean TXFSE=0 profile, DAC1R/DAC2R muted): pattern P1 (slot 1 only) → "left only",
+  P3 (slot 3 only) → "right only". The TRS output is true stereo; we send mono to both.
 - Input path verified clean (captured strum: smooth waveform, idle noise -102 dBFS RMS).
 
 **Not working yet: the analog output stage is unpowered/starved.** Measured objectively with
