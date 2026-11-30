@@ -61,3 +61,22 @@ Start with headphones **off your ears** and the headphone volume low.
 
 Status for diagnosis: `bash tools/pc.sh con --seconds 2` prints `DSP ...` lines
 (`late`, `guard`, `proc_max`, `dac`, `a2_trim`).
+
+## Using your own A2 capture (worked on 2026-11-30)
+
+Any NAM file whose WaveNet matches the A2 shape works (TONE3000 "A2" files are a
+container with A2-Lite + A2-Full; the Lite submodel runs). The exporter rejects
+anything else.
+
+```bash
+python3 tools/prepare_a2_model.py <model.nam> --channels 3 --output-dir fw/dsp/_build/a2-<name>
+python3 tools/build_audio.py --dsp-a2 fw/dsp/_build/a2-<name>/nam_a2_model.h --output backups/<dir>/passthrough-a2<name>.elf
+bash tools/pc.sh put backups/<dir>/passthrough-a2<name>.elf
+bash tools/pc.sh load --elf passthrough-a2<name>.elf --muted
+bash tools/pc.sh con '~48' l-18 z060 sA2L r0 m1 O1
+```
+
+Before loading, check it against upstream on the server (needs the upstream
+reference build, see the progress log):
+`tools/check_a2_reference.py --prewarm`. Output level: one fixed −18 dB for every
+capture, no per-model loudness compensation.

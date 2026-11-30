@@ -57,7 +57,9 @@ def main():
             for ref in args.reference:
                 theirs = run_flags([str(ref), str(args.model)], xs, d, ['prewarm'] if args.prewarm else [])
                 err = [abs(a - b) for a, b in zip(mine, theirs)]
-                peak = max(max(abs(v) for v in theirs), 1e-12)
+                # Relative to the output peak, floored at 0.01 (-40 dBFS): near-silent outputs
+                # (a prewarmed model idling) would otherwise turn 1e-8 differences into "large" ratios.
+                peak = max(max(abs(v) for v in theirs), 0.01)
                 case[ref.name] = {'max_abs_error': max(err), 'max_error_rel_peak': max(err) / peak,
                                   'rms_error': math.sqrt(sum(e * e for e in err) / len(err)), 'reference_peak': peak}
             report['cases'][name] = case

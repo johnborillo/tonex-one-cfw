@@ -1,0 +1,22 @@
+{
+  "fixture": {
+    "model": "same, prewarm + DC blocker"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "scope": "live 44.1 kHz block transport, deferred scheduling, deterministic test vector, DAC words zero (48 kHz model); numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "a2-listen-test.txt": {
+      "capture_start_frame": 95312,
+      "samples": 4096,
+      "exact_words": 72,
+      "max_abs_error": 1.3969838619232178e-07,
+      "rms_error": 4.6298887649804605e-08,
+      "clamped": 0,
+      "output_peak": 0.1236904039978981,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true
+}

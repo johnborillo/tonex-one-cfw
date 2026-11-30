@@ -1,0 +1,51 @@
+CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a
+MEM 401b8000=00000001
+MEM 401b8004=00000209
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=230168 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=00854c/00 s2=00859b/00 s3=062fce/00 s4=062ee1/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z0 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=4762 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 bl[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=252176 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=006c43/00 s2=006c54/00 s3=050276/00 s4=0501f9/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z0 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=5262 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=1712 nam_model=a2ready nam_hidden=3 dac=0 a2_trim=+0dB a2_prewarm_cycles=0
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=274224 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=006726/00 s2=00672e/00 s3=04ce1b/00 s4=04cd9a/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z0 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=5762 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=1712 nam_model=a2ready nam_hidden=3 dac=0 a2_trim=+0dB a2_prewarm_cycles=0
+CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a
+MEM 401b8000=00000001
+MEM 401b8004=00000209
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=94036 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=023f74/00 s2=023f76/00 s3=1ad635/00 s4=1ad267/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z0 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=9278 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=48000 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blo[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=117996 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=01adfe/00 s2=01adbd/00 s3=1402ae/00 s4=140000/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z0 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=9778 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=48000 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=400000 load=0 guard=0 clips=0 nonfinite=0 stack_used=1824 nam_model=a2ready nam_hidden=3 dac=0 a2_trim=+0dB a2_prewarm_cycles=0
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=141996 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0174ae/00 s2=0174e7/00 s3=1164e3/00 s4=11625c/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z0 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=10278 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=48000 mode=dry src=adc proc=bypass+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=400000 load=0 guard=0 clips=0 nonfinite=0 stack_used=1824 nam_model=a2ready nam_hidden=3 dac=0 a2_trim=+0dB a2_prewarm_cycles=0
+{"check": "48 kHz a2model, test vector, DAC zero", "prewarm_cycles": 43801900, "prewarm_ms": 73.00316666666667, "proc_max_cycles": 220841, "fraction": 0.5521025, "stack_used_bytes": 2136, "capture": "a2-measure-test.txt", "dac": 0, "out_peaks_zero": true}
+{"check": "48 kHz a2listen, test vector, DAC zero", "prewarm_cycles": 43678395, "prewarm_ms": 72.797325, "proc_max_cycles": 221194, "fraction": 0.552985, "stack_used_bytes": 2136, "capture": "a2-listen-test.txt", "dac": 0, "out_peaks_zero": true}
+{"check": "48 kHz A2N, ADC, output ON: dac=0, OUT peaks zero", "passed": true}
+CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a
+MEM 401b8000=00000001
+MEM 401b8004=00000209
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=78744 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=027c78/00 s2=027c69/00 s3=1dc561/00 s4=1dc10e/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z0 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=34024 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=nam+0dB block=32 latency_frames=64 block[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=100780 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=01e1a2/00 s2=01e16f/00 s3=1662cb/00 s4=165f6d/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z0 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=34524 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=nam+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=2136 nam_model=a2model nam_hidden=3 dac=0 a2_trim=+0dB a2_prewarm_cycles=43682034
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=122828 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0100cd/00 s2=0100e5/00 s3=0be403/00 s4=0be243/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z0 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=35024 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=nam+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=2136 nam_model=a2model nam_hidden=3 dac=0 a2_trim=+0dB a2_prewarm_cycles=43682034
+{"check": "44.1 kHz A2L, ADC, output ON: dac=0 (rate gate), OUT peaks zero", "passed": true}
+CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a
+MEM 401b8000=00000001
+MEM 401b8004=00000209
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=78776 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=0218f1/00 s2=0218d2/00 s3=18fb4f/00 s4=18f7c5/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z0 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=41039 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=nam+0dB block=32 latency_frames=64 block[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=100824 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=01512b/00 s2=01515f/00 s3=0f959b/00 s4=0f9301/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z0 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=41539 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=nam+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=2136 nam_model=a2model nam_hidden=3 dac=0 a2_trim=+0dB a2_prewarm_cycles=43547749
+[a 4x32 sync=1slot FSE=0 bcp=1 txfse=0] frames=122872 err rx=0 tx=0 out=muted route=1 gain=-12dB | peak s1=025b9f/00 s2=025b74/00 s3=1bef18/00 s4=1bead6/00 | OUT 000000 000000 000000 000000 | pat=1111 tone=0 1378Hz -12dBFS mix=0 gpio 1:L0 2:z0 3:z0 4:z0 5:z0 6:z1 7:z0 8:z0
+AUDIO fw=clean-start-1 ready=1 i2cerr=0 uptime_ms=42039 cpu_hz=600000000 volume_reg=18 timeout_ms=1200000 clips=0
+DSP rate=44100 mode=dry src=adc proc=nam+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=435374 load=0 guard=0 clips=0 nonfinite=0 stack_used=2136 nam_model=a2model nam_hidden=3 dac=0 a2_trim=+0dB a2_prewarm_cycles=43547749
+{"check": "!A clears listening, dry 44.1 kHz, muted", "passed": true}
+{"restored": true, "checks": 5}
+EXIT=0

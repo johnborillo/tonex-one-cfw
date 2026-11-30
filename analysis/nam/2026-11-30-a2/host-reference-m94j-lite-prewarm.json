@@ -1,0 +1,105 @@
+{
+  "model": "a2_submodel.nam",
+  "prewarm": true,
+  "cases": {
+    "silence": {
+      "samples": 8192,
+      "kernel_peak": 0.0004589545133057982,
+      "nam_ref_generic": {
+        "max_abs_error": 2.450542524456978e-08,
+        "max_error_rel_peak": 2.450542524456978e-06,
+        "rms_error": 2.450542524456978e-08,
+        "reference_peak": 0.01
+      },
+      "nam_ref_fast": {
+        "max_abs_error": 0.0,
+        "max_error_rel_peak": 0.0,
+        "rms_error": 0.0,
+        "reference_peak": 0.01
+      }
+    },
+    "impulse": {
+      "samples": 8192,
+      "kernel_peak": 0.12644003331661224,
+      "nam_ref_generic": {
+        "max_abs_error": 2.1606683731079102e-07,
+        "max_error_rel_peak": 1.7088469007527647e-06,
+        "rms_error": 4.082735527221664e-08,
+        "reference_peak": 0.1264401376247406
+      },
+      "nam_ref_fast": {
+        "max_abs_error": 1.2293457984924316e-07,
+        "max_error_rel_peak": 9.72275762862295e-07,
+        "rms_error": 1.8742884159878184e-08,
+        "reference_peak": 0.12644003331661224
+      }
+    },
+    "sine_1k_-12dB": {
+      "samples": 48000,
+      "kernel_peak": 0.17610691487789154,
+      "nam_ref_generic": {
+        "max_abs_error": 2.2351741790771484e-07,
+        "max_error_rel_peak": 1.2692138886860497e-06,
+        "rms_error": 3.029716289404581e-08,
+        "reference_peak": 0.17610697448253632
+      },
+      "nam_ref_fast": {
+        "max_abs_error": 1.437729224562645e-07,
+        "max_error_rel_peak": 8.163958064136456e-07,
+        "rms_error": 3.6158173612855235e-08,
+        "reference_peak": 0.17610688507556915
+      }
+    },
+    "sine_110_-6dB": {
+      "samples": 48000,
+      "kernel_peak": 0.3931088149547577,
+      "nam_ref_generic": {
+        "max_abs_error": 4.172325134277344e-07,
+        "max_error_rel_peak": 1.061366465353246e-06,
+        "rms_error": 6.58790384281337e-08,
+        "reference_peak": 0.3931088149547577
+      },
+      "nam_ref_fast": {
+        "max_abs_error": 4.470348358154297e-07,
+        "max_error_rel_peak": 1.1371783557356206e-06,
+        "rms_error": 5.806796722233655e-08,
+        "reference_peak": 0.3931088149547577
+      }
+    },
+    "firmware_test_vector": {
+      "samples": 48000,
+      "kernel_peak": 0.24355728924274445,
+      "nam_ref_generic": {
+        "max_abs_error": 3.0419323593378067e-07,
+        "max_error_rel_peak": 1.2489600698642166e-06,
+        "rms_error": 4.3480268689559155e-08,
+        "reference_peak": 0.24355721473693848
+      },
+      "nam_ref_fast": {
+        "max_abs_error": 2.8312206268310547e-07,
+        "max_error_rel_peak": 1.1624453788329954e-06,
+        "rms_error": 4.014118207429979e-08,
+        "reference_peak": 0.24355730414390564
+      }
+    },
+    "ramp": {
+      "samples": 10000,
+      "kernel_peak": 0.11966770142316818,
+      "nam_ref_generic": {
+        "max_abs_error": 1.2540258467197418e-06,
+        "max_error_rel_peak": 1.0479244449666037e-05,
+        "rms_error": 2.2051656855403193e-07,
+        "reference_peak": 0.11966758221387863
+      },
+      "nam_ref_fast": {
+        "max_abs_error": 9.676441550254822e-07,
+        "max_error_rel_peak": 8.086090417775838e-06,
+        "rms_error": 1.7045003982870808e-07,
+        "reference_peak": 0.11966773867607117
+      }
+    }
+  },
+  "worst_error_rel_peak": 1.0479244449666037e-05,
+  "tolerance_rel_peak": 0.0001,
+  "passed": true
+}

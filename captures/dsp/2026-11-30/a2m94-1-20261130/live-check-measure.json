@@ -1,0 +1,22 @@
+{
+  "fixture": {
+    "model": "A2-Lite of user model 94_Match_C30 (sha256 ea2ae5b3...), prewarm"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "scope": "live 44.1 kHz block transport, deferred scheduling, deterministic test vector, DAC words zero (48 kHz model); numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "a2-measure-test.txt": {
+      "capture_start_frame": 95312,
+      "samples": 4096,
+      "exact_words": 212,
+      "max_abs_error": 8.89413058757782e-08,
+      "rms_error": 2.5426293624884915e-08,
+      "clamped": 0,
+      "output_peak": 0.12301571667194366,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true
+}

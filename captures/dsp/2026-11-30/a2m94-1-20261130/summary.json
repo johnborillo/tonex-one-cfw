@@ -1,0 +1,41 @@
+{
+  "elf_sha256": "32697b3ed18a47602ab26ae2ef80a1b2653b328ff75a54d27e75f1d9e8acf0c0",
+  "restore_elf_sha256": "fcd5c4af247d23eb4e2eeb8b6404ed118028b970fe4369c9db95a16bd4d96ce7",
+  "checks": [
+    {
+      "check": "48 kHz a2model, test vector, DAC zero",
+      "prewarm_cycles": 43801900,
+      "prewarm_ms": 73.00316666666667,
+      "proc_max_cycles": 220841,
+      "fraction": 0.5521025,
+      "stack_used_bytes": 2136,
+      "capture": "a2-measure-test.txt",
+      "dac": 0,
+      "out_peaks_zero": true
+    },
+    {
+      "check": "48 kHz a2listen, test vector, DAC zero",
+      "prewarm_cycles": 43678395,
+      "prewarm_ms": 72.797325,
+      "proc_max_cycles": 221194,
+      "fraction": 0.552985,
+      "stack_used_bytes": 2136,
+      "capture": "a2-listen-test.txt",
+      "dac": 0,
+      "out_peaks_zero": true
+    },
+    {
+      "check": "48 kHz A2N, ADC, output ON: dac=0, OUT peaks zero",
+      "passed": true
+    },
+    {
+      "check": "44.1 kHz A2L, ADC, output ON: dac=0 (rate gate), OUT peaks zero",
+      "passed": true
+    },
+    {
+      "check": "!A clears listening, dry 44.1 kHz, muted",
+      "passed": true
+    }
+  ],
+  "restored": true
+}
