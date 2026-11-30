@@ -231,6 +231,8 @@ supported model architecture/rate rather than claiming general NAM compatibility
 - [ ] Evaluate additional model architectures/sizes through the same reference
   and performance checks. Maintain a tested compatibility list.
 - [ ] Consider persistent boot/model storage only after RAM builds are dependable.
+  *Plan written 2026-11-30: [FLASH_INSTALL_PLAN.md](docs/FLASH_INSTALL_PLAN.md) (boot-switch
+  sector + tiny selector, ToneX kept intact, gated steps G0–G6; nothing written yet).*
   Flash deployment is a separate task with a reviewed memory layout, verified
   stock backups and recovery procedure. The 0x53 identity/config record is not
   scratch space or a model store.

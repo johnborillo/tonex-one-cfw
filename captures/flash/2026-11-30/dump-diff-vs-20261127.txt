@@ -1,0 +1,7 @@
+2026-11-27 backup sha256 8b134122e08c73784ef0297f02d6b853f804bcbf4367b7a89abcf16078d8321b
+2026-11-30 dump   sha256 46159a48fffbb40bb67c9f06aabc4264109ac665eda3e7e6602e417dc854a176
+differing 4 KB sectors: 0x140000, 0x2bf000, 0x364000, 0x365000, 0x366000, 0x367000, 0x368000, 0x3b2000
+FCFB+keyblob+boot header     0x000000-0x001fff identical=True all-FF=False
+IK bootloader+app            0x002000-0x06ffff identical=True all-FF=False
+free A                       0x160000-0x1fffff identical=True all-FF=True
+free B                       0xfc0000-0xffffff identical=True all-FF=True

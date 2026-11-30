@@ -1,0 +1,17 @@
+{
+  "registers": {
+    "SRC_SBMR1": "0x00000702",
+    "SRC_SRSR": "0x00000003",
+    "SRC_SBMR2": "0x00000019",
+    "SRC_GPR9": "0x00000000",
+    "SRC_GPR10": "0x00000000",
+    "OCOTP_LOCK": "0x40b28003",
+    "OCOTP_CFG4_BOOT_CFG0": "0x00000702",
+    "OCOTP_CFG5_BOOT_CFG1_SEC": "0x00103018",
+    "OCOTP_CFG6_BOOT_CFG2": "0x00000000",
+    "OCOTP_0x6D0": "0x00000040",
+    "OCOTP_0x6E0": "0x00000000"
+  },
+  "sha256": "46159a48fffbb40bb67c9f06aabc4264109ac665eda3e7e6602e417dc854a176",
+  "fcfb_matches": true
+}
