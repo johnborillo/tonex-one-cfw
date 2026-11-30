@@ -1,0 +1,22 @@
+{"step": "flashloader ready", "t": 15.3}
+{"step": "dump before", "t": 85.5, "sha256": "46159a48fffbb40bb67c9f06aabc4264109ac665eda3e7e6602e417dc854a176", "fcfb_matches": true, "test_range_blank": true}
+python.exe : Traceback (most recent call last):
+At line:1 char:28
++ ... FILE\tonex; & "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], Remot 
+   eException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  File "C:\Users\<user>\tonex\flash_g2_test.py", line 142, in <module>
+    main()
+  File "C:\Users\<user>\tonex\flash_g2_test.py", line 117, in main
+    blhost(['flash-erase-region', hex(TEST_START), hex(TEST_LEN), '9'])
+  File "C:\Users\<user>\tonex\flash_g2_test.py", line 56, in blhost
+    raise RuntimeError(f'blhost {args[0]} failed: {out[-400:]}')
+RuntimeError: blhost flash-erase-region failed: Response status = 10004 (0x2714) No response 
+packet from target device.
+WARNING:spsdk.mboot.mcuboot:Note: memoryId is not required when accessing mapped external memory 
+(1031ms since start, mcuboot.py:2197)
+SPSDKAppError: 10004 (0x2714) No response packet from target device.
+exit=1

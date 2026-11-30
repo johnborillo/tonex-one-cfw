@@ -117,6 +117,32 @@ USB, reset the USB controller, mask/clear all IRQs, VTOR = ROM `0x00200000`, the
   `SD_B1_04` (read by IK's bootloader) did not change for any control.
 - Raw logs: `captures/flash/2026-11-30/g1-buttons-*.log` (GPIO2 bit 1 = MCLK pad noise).
 
+**G2 — passed 2026-11-30 (third attempt; writes only in 0xFC0000–0xFCFFFF).**
+`deskkit/flash_g2_test.py` (whitelist guard: erase/write only inside the test range,
+sector-aligned; fuses/erase-all refused — verified against 9 forbidden cases):
+before-dump `46159a48…` (identical to the morning dump), test range blank → erase → blank →
+64 KB pattern → read back identical → erase → blank → after-dump **byte-identical to before**
+(0 differing sectors) → reset → stock ToneX. Report: `captures/flash/2026-11-30/g2-passed.json`.
+
+What the two failed attempts found (each hung the flashloader; pedal recovered by power
+cycle; boot sectors re-verified identical to the backup each time):
+1. IK's on-flash FCFB defines **only LUT sequence 0 (quad read)**. Configuring the
+   flashloader from it makes **erase hang** — so the old `tools/restore_flash.sh` could never
+   have worked (now defused and marked superseded).
+2. Adding standard W25Q128 status/WREN/erase/program sequences made erase work but
+   **page program still stalled** (approach withdrawn).
+3. The USB capture of IK's real update (`incoming/captures/tonex-one-fwupdate.pcapng`)
+   shows IK configures the flashloader with **option words `0xC1000207`, `0x40010000`** at RAM
+   `0x20202000` + `configure-memory 9`. With that, erase/program/verify all work.
+
+IK's update sequence (from the capture) also tells us:
+- It erases/writes only `0x000000–0x13FFFF` and the 4-byte tag sector `0x150000`
+  (`0x600DC0DE` = IK's "app valid" tag; never touch). **Our NAM ranges `0x160000+` and
+  `0xFC0000+` are outside what an IK update writes.**
+- It writes **sector 0 last**, so an interrupted update leaves an invalid boot header and
+  the ROM falls back to the USB loader — IK's own anti-brick design relies on that ROM
+  fallback (still not observed by us).
+
 **Gestures for the selector (footswitch only; pressed = AD_B0_04 high AND B1_08 low):**
 hold at power-on → ToneX this session; still held after ~5 s → ROM USB loader (recovery).
 The selector sets the two pads' mux/config itself (ALT5, IK's values) and enables the GPIO
@@ -128,7 +154,7 @@ clock gates before reading.
 |---|---|---|---|
 | Power loss during the ~50 ms boot-sector erase/program (G3/G5/G6/switch) | very low (PC-powered, user told not to unplug) | invalid boot header | ROM falls back to USB loader (NXP-documented) → rewrite the sector. **The fallback itself has not been observed on this unit.** Testing it would mean deliberately invalidating the header — not recommended; the documented ROM behaviour plus short exposure is the accepted risk. |
 | Selector bug that hangs **before** the recovery check | low after G4 | stuck boot, no ROM fallback | none without hardware → mitigated by: recovery check first, tiny selector, full RAM testing (G4), ToneX-default first (G5) |
-| IK writes into our NAM range in future (e.g. a ToneX firmware update) | low (unused in 2 dumps) | NAM image CRC fails | selector boots ToneX; re-install NAM. Advise: don't run IK firmware updates while NAM is installed (or reinstall after). |
+| IK writes into our NAM range in future | low: unused in 2 dumps, and IK's updater only writes ≤0x13FFFF + 0x150000 | NAM image CRC fails | selector boots ToneX; re-install NAM. **An IK firmware update rewrites the boot header** → it would replace our NAM boot sector with stock (= ToneX-only, not a brick); re-install NAM after. |
 | BEE decryption covers our NAM range | unknown (region table is encrypted) | NAM image reads as garbage via XIP | CRC fails → ToneX; then read via FlexSPI IP commands or move range |
 | ToneX doesn't start via the selector | low | ToneX unavailable | permanent switch-back (stock boot sector) — G3 proves that write |
 
@@ -140,5 +166,7 @@ clock gates before reading.
 
 ## 7. Next action proposed
 
-G2 (first flash write, free range only): write/verify/erase a test pattern at `0xFC0000`,
-full-dump hash must match the pre-test dump, ToneX boots normally. Needs the user's go-ahead.
+G3: rewrite the **identical** original boot-header sector (`0x1000–0x1FFF`, byte-exact from
+the backup) with IK's flashloader configuration, verify byte-for-byte, full-dump diff (no
+change), power-cycle → ToneX. Proves the exact boot-path write/restore operation with zero
+behaviour change; builds the verified Windows restore tool. Needs the user's go-ahead.

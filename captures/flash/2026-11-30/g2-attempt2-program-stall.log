@@ -1,0 +1,24 @@
+{"step": "flashloader ready", "t": 15.2}
+{"step": "dump before", "t": 86.2, "sha256": "46159a48fffbb40bb67c9f06aabc4264109ac665eda3e7e6602e417dc854a176", "fcfb_matches": true, "test_range_blank": true}
+{"step": "erase 1", "t": 88.7, "blank": true}
+python.exe : Traceback (most recent call last):
+At line:1 char:28
++ ... FILE\tonex; & "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], Remot 
+   eException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  File "C:\Users\<user>\tonex\flash_g2_test.py", line 146, in <module>
+    main()
+  File "C:\Users\<user>\tonex\flash_g2_test.py", line 126, in main
+    blhost(['write-memory', hex(TEST_START), out / 'pattern.bin', '9'], 120)
+  File "C:\Users\<user>\tonex\flash_g2_test.py", line 56, in blhost
+    raise RuntimeError(f'blhost {args[0]} failed: {out[-400:]}')
+RuntimeError: blhost write-memory failed: t.py:2197)
+ERROR:spsdk.mboot.mcuboot:TX: Data phase interrupted after 1012 of 65536 bytes: SPSDK: Invalid 
+size of written bytes has been detected: -1 != 1016 (1140ms since start, mcuboot.py:314)
+ERROR:spsdk.mboot.mcuboot:RX: No Response, Timeout Error ! (1168ms since start, mcuboot.py:324)
+McuBootConnectionError: MBoot: Connection issue -> No Response from Device after sending 1012 of 
+65536 bytes
+exit=1

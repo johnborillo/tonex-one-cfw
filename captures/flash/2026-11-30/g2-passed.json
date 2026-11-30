@@ -1,0 +1,48 @@
+{
+  "test_range": [
+    "0x60fc0000",
+    "0x60fcffff"
+  ],
+  "steps": [
+    {
+      "step": "flashloader ready",
+      "t": 15.2
+    },
+    {
+      "step": "dump before",
+      "t": 86.0,
+      "sha256": "46159a48fffbb40bb67c9f06aabc4264109ac665eda3e7e6602e417dc854a176",
+      "fcfb_matches": true,
+      "test_range_blank": true
+    },
+    {
+      "step": "erase 1",
+      "t": 89.1,
+      "blank": true
+    },
+    {
+      "step": "write pattern",
+      "t": 92.1,
+      "readback_identical": true,
+      "pattern_sha256": "ba21ce98e2e23ea2d9ca4916a5ae3f249b8c1eac31793df242868187832ef357"
+    },
+    {
+      "step": "erase 2",
+      "t": 95.4,
+      "blank": true
+    },
+    {
+      "step": "dump after",
+      "t": 165.8,
+      "sha256": "46159a48fffbb40bb67c9f06aabc4264109ac665eda3e7e6602e417dc854a176",
+      "identical_to_before": true,
+      "differing_sectors": []
+    },
+    {
+      "step": "reset -> stock ToneX enumerated",
+      "t": 168.2,
+      "ok": true
+    }
+  ],
+  "passed": true
+}
