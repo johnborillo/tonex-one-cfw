@@ -1,0 +1,172 @@
+{
+  "elf_sha256": "1b85b8e019702864037b7f2e29521af6724f4bfbe71d38bb96f5fa18ca9ab8a2",
+  "scope": "runtime-slot machine checks, output muted; no listening claim",
+  "models": [
+    {
+      "source_sha256": "bbdf241a59fac008a7c3b7a94e5fe8ed882a88e7aab5c3ff59e3b81c82ff4fee",
+      "submodel": "top-level WaveNet",
+      "name": "runtime-demo",
+      "sample_rate": 48000,
+      "weights": 1871
+    },
+    {
+      "source_sha256": "bb53df7f9c28c2207f84ae4efb25d2a45cde59cc4d8acef02513fc91c91d31fb",
+      "submodel": "top-level WaveNet",
+      "name": "runtime-match-a",
+      "sample_rate": 48000,
+      "weights": 1871
+    },
+    {
+      "source_sha256": "5ca59076e9068b6b288021fdcf82e7dadfe8c4ba754a591e590c5484cdc183a4",
+      "submodel": "top-level WaveNet",
+      "name": "runtime-match-j",
+      "sample_rate": 48000,
+      "weights": 1871
+    }
+  ],
+  "checks": [
+    {
+      "test": "reject empty",
+      "passed": true
+    },
+    {
+      "test": "empty boot and unselectable empty slot",
+      "passed": true
+    },
+    {
+      "test": "capture model-0",
+      "passed": true,
+      "proc_max": 144358,
+      "stack": 2360
+    },
+    {
+      "test": "reject not_staged",
+      "passed": true
+    },
+    {
+      "test": "bad CRC with embedded console commands rejected",
+      "passed": true
+    },
+    {
+      "test": "reject nonfinite",
+      "passed": true
+    },
+    {
+      "test": "reject not_staged",
+      "passed": true
+    },
+    {
+      "test": "short upload timed out",
+      "passed": true
+    },
+    {
+      "test": "reject header length",
+      "passed": true
+    },
+    {
+      "test": "reject header slot",
+      "passed": true
+    },
+    {
+      "test": "capture model-0-after-rejections",
+      "passed": true,
+      "proc_max": 145073,
+      "stack": 2360
+    },
+    {
+      "test": "verified model identity 0",
+      "passed": true
+    },
+    {
+      "test": "capture model-1",
+      "passed": true,
+      "proc_max": 144380,
+      "stack": 2608
+    },
+    {
+      "test": "verified model identity 1",
+      "passed": true
+    },
+    {
+      "test": "capture model-2",
+      "passed": true,
+      "proc_max": 144962,
+      "stack": 2700
+    },
+    {
+      "test": "verified model identity 2",
+      "passed": true
+    },
+    {
+      "test": "four active stereo replacements, no reset of counters",
+      "passed": true,
+      "rate": 48000,
+      "mode": "deferred",
+      "src": "test",
+      "proc": "nam+0dB",
+      "block": 32,
+      "latency_frames": 64,
+      "blocks": 3939,
+      "processed": 3939,
+      "skipped": 0,
+      "late": 0,
+      "unpublished": 0,
+      "proc_last": 300045,
+      "proc_win": 305969,
+      "proc_max": 305969,
+      "isr_win": 2667,
+      "isr_max": 2711,
+      "deadline_cycles": 400000,
+      "load": 0,
+      "guard": 0,
+      "clips": 0,
+      "nonfinite": 0,
+      "stack_used": 2700,
+      "nam_model": "a2dual",
+      "nam_hidden": 3,
+      "dac": 0
+    },
+    {
+      "test": "capture pair-left",
+      "passed": true,
+      "proc_max": 306487,
+      "stack": 2700
+    },
+    {
+      "test": "capture pair-right",
+      "passed": true,
+      "proc_max": 306487,
+      "stack": 2700
+    },
+    {
+      "test": "stereo dwell",
+      "passed": true,
+      "seconds": 20,
+      "max_cycles": 307050
+    },
+    {
+      "test": "capture pair-right-balanced",
+      "passed": true,
+      "proc_max": 305176,
+      "stack": 2728
+    },
+    {
+      "test": "optional metadata edit and native defaults",
+      "passed": true
+    },
+    {
+      "test": "reject empty",
+      "passed": true
+    },
+    {
+      "test": "remove inactive/active and reject empty selection",
+      "passed": true
+    },
+    {
+      "test": "RAM captures cleared by reload",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "restored": true
+}

@@ -474,8 +474,19 @@ int main(void) {
   while (1) {
     tud_task();
     static int armed = 0; static char pend = 0; static char wbuf[8]; static int wn = 0;
-    while (tud_cdc_available()) {
+#ifdef TONEX_A2_RUNTIME
+    dsp_upload_poll();
+    unsigned rx_budget = 256;   // bounded thread work, then service USB again
+#endif
+    while (tud_cdc_available()
+#ifdef TONEX_A2_RUNTIME
+           && rx_budget--
+#endif
+    ) {
       char c = (char)tud_cdc_read_char(); int re = 0;
+#ifdef TONEX_A2_RUNTIME
+      if (dsp_upload_byte((uint8_t)c, &armed, &pend, &wn)) continue;
+#endif
       if (c == '!') { armed = 1; pend = 0; continue; }
       if (!armed) continue;
 #ifdef TONEX_DSP
@@ -735,6 +746,9 @@ int main(void) {
 #ifdef TONEX_DSP
       n = dsp_status(ln, sizeof ln);
       tud_cdc_write(ln, (uint32_t)n); tud_cdc_write_flush();
+#ifdef TONEX_A2_RUNTIME
+      dsp_slots_status();
+#endif
 #endif
     }
     if (now - t0 > g_timeout_ms) { __DSB(); SCB->AIRCR = (0x5FAUL << 16) | (1UL << 2); for (;;) {} }

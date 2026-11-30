@@ -1,0 +1,23 @@
+{
+  "fixture": {
+    "model": "seed-opt: runtime A2 match-j; MCU ELF 38cb200de2b15c2d8a5ba1fb84b95a459ce43d4f50d3c9c31abeed70902b715b"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "sample_rate": 48000,
+  "scope": "live block transport, deferred scheduling, deterministic test vector, DAC words zero; numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "pair-right-balanced.txt": {
+      "capture_start_frame": 0,
+      "samples": 4096,
+      "exact_words": 381,
+      "max_abs_error": 3.38652672999748e-07,
+      "rms_error": 4.084908711920028e-08,
+      "clamped": 0,
+      "output_peak": 0.20527729392051697,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true
+}

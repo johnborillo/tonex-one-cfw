@@ -18,9 +18,15 @@ with the user confirming clean sound in both ears after each. See
 [AFK implementation progress](docs/2026-11-30-afk-progress.md).
 See the [current handoff](docs/2026-11-30-rail-audio-handoff.md) before using the
 older chronological notes, several of which contain superseded conclusions.
-A small NAM LSTM fixture now matches the reference on the host and pedal; its
-isolated benchmark fits the model deadline. Live DSP transport/NAM integration
-and sample-rate validation remain future work.
+Live 48 kHz A2-Lite mono and stereo models were subsequently verified and heard
+by the user (see the later sections of the progress log). Runtime USB capture
+slots now add/replace/edit/select/remove compatible models without rebuilding;
+machine upload/replay checks pass, with attended runtime-workflow listening still
+open. See [runtime capture loading](docs/A2_RUNTIME_UPLOAD.md) and the
+[current Codex handoff](docs/2026-11-30-codex-handoff.md). Subsequent
+[AFK stress/headroom work](docs/2026-11-30-afk-stress-headroom.md) passed a ten-minute
+upload stress test and reduced measured stereo block cost from ~78.1% to ~76.3%;
+attended runtime listening and the 70% headroom target remain open.
 The staged [implementation plan](PLAN.md) starts with automatic audio startup,
 then gain/stability, a measured DSP path, and one verified real-time NAM model.
 

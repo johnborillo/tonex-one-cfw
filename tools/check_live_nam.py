@@ -123,6 +123,7 @@ def main():
     parser.add_argument('--model-note', default=None, help='provenance text for the report (with --kernel)')
     parser.add_argument('--output-db', type=int, default=-12, help='firmware !l output gain during the capture (6 dB steps)')
     parser.add_argument('--balance-db', type=int, default=0, help='firmware balance attenuation (0..15 dB) on the captured side')
+    parser.add_argument('--sample-rate', type=int, choices=(44100, 48000), help='actual transport rate for the report')
     parser.add_argument('--relative-tolerance', type=float, help='pass if max error <= this x output peak (instead of 1e-5 absolute)')
     args = parser.parse_args()
     global OUTPUT_SHIFT
@@ -138,8 +139,9 @@ def main():
     else:
         fixture = json.loads((ROOT / 'fw/dsp/_build/fixture.json').read_text())
     report = {'fixture': fixture, 'tolerance_max_abs': TOLERANCE, 'latency_frames': v.LAG,
-              'scope': 'live 44.1 kHz block transport, deferred scheduling, deterministic test vector, '
-                       'DAC words zero (48 kHz model); numerical agreement only, not a sound/latency claim',
+              'sample_rate': args.sample_rate,
+              'scope': 'live block transport, deferred scheduling, deterministic test vector, '
+                       'DAC words zero; numerical agreement only, not a sound/latency claim',
               'captures': {}}
     with tempfile.TemporaryDirectory() as directory:
         exe = [str(args.kernel.resolve())] if args.kernel else build_kernel(directory, args.synthetic_hidden)

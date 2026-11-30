@@ -45,7 +45,7 @@ def main():
     parser.add_argument('--nam-bench',action='store_true')
     parser.add_argument('--dsp',action='store_true',help='include the opt-in mono DSP block transport')
     parser.add_argument('--dsp-nam',action='store_true',help='--dsp plus the LSTM fixture processor (measured only, never to the DAC)')
-    parser.add_argument('--dsp-a2',type=Path,metavar='MODEL_H',help='--dsp plus an A2 WaveNet from tools/prepare_a2_model.py (nam_a2_model.h)')
+    parser.add_argument('--dsp-a2',type=Path,nargs='?',const=Path('runtime'),metavar='MODEL_H',help='A2-Lite with empty USB-loadable slots; optionally use a compiled nam_a2_model.h')
     parser.add_argument('--dsp-a2-full-synth',action='store_true',help='--dsp plus synthetic-weight A2-Full (8 ch) cost benchmark')
     args=parser.parse_args()
     if args.output.suffix!='.elf':parser.error('output must have an .elf extension')
@@ -71,7 +71,10 @@ def main():
         sources += [ROOT/'fw/dsp/dsp_block.h',ROOT/'fw/passthrough/dsp_transport.h']
     if args.dsp_nam:
         sources += [ROOT/'fw/dsp/nam_lstm.h',ROOT/'fw/dsp/nam_synth.h',ROOT/'fw/dsp/_build/nam_fixture.h']
-    if args.dsp_a2:
+    runtime_a2 = args.dsp_a2 == Path('runtime')
+    if runtime_a2:
+        sources += [ROOT/'fw/dsp/nam_a2.h',ROOT/'fw/dsp/a2_upload.h',ROOT/'fw/passthrough/a2_runtime.h']
+    elif args.dsp_a2:
         if args.dsp_a2.name!='nam_a2_model.h':parser.error('--dsp-a2 expects a nam_a2_model.h')
         sources += [ROOT/'fw/dsp/nam_a2.h',args.dsp_a2.resolve()]
     if args.dsp_a2_full_synth:
@@ -83,6 +86,7 @@ def main():
     # This TinyUSB make setup did not rebuild main on a header-only change.
     flags='-DPROBE_SKIP_MPU'+(' -DTONEX_NAM_BENCH' if args.nam_bench else '')+(' -DTONEX_DSP' if args.dsp else '')+(' -DTONEX_DSP_NAM' if args.dsp_nam else '')\
          +(' -DTONEX_DSP_A2' if args.dsp_a2 or args.dsp_a2_full_synth else '')\
+         +(' -DTONEX_A2_RUNTIME' if runtime_a2 else '')\
          +(' -DTONEX_A2_SYNTH -DNAM_A2_C=8' if args.dsp_a2_full_synth else '')
     command=['make','-j4','BOARD=mimxrt1060_evk','LD_FILE=../tonex_dtcm.ld','CFLAGS_CLI='+flags]
     result=subprocess.run(command,cwd=example,capture_output=True,text=True)

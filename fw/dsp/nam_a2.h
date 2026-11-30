@@ -166,10 +166,11 @@ static inline void nam_a2_pair_m7(float *z, const float *w, const float *pa, con
 }
 
 /* Per frame: a = max(v, 0.01 v); head += a; layer_in += lb + L a  (L row-major), n >= 1.
- * k = {L[0..8], lb[0..2], 0.01f}. */
+ * k points directly at the contiguous {L[0..8], lb[0..2]} weight stream. */
 static inline void nam_a2_post_m7(const float *z, float *head, float *li, const float *k, unsigned n) {
   __asm volatile(
-    "vldmia %[k], {s0-s12}\n"
+    "vldmia %[k], {s0-s11}\n"
+    "vmov.f32 s12, %[slope]\n"
     "1:\n"
     "vldmia %[z]!, {s13-s15}\n"
     "vmul.f32 s16, s13, s12\n"
@@ -203,7 +204,7 @@ static inline void nam_a2_post_m7(const float *z, float *head, float *li, const 
     "subs %[n], %[n], #1\n"
     "bne 1b\n"
     : [z] "+r"(z), [h] "+r"(head), [li] "+r"(li), [n] "+r"(n)
-    : [k] "r"(k)
+    : [k] "r"(k), [slope] "t"(NAM_A2_SLOPE)
     : "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "s12", "s13", "s14", "s15", "s16", "s17", "s18", "s19", "s20", "s21", "s22", "s23", "s24", "s25", "s26", "s27", "cc", "memory");
 }
 #endif
@@ -264,10 +265,8 @@ static inline void nam_a2_post(float (*restrict z)[NAM_A2_C], float (*restrict h
                                const float *restrict l1_b, unsigned n) {
 #if NAM_A2_C == 3 && defined(NAM_A2_ASM_M7)
   {
-    float kk[13];
-    for (unsigned q = 0; q < 9; q++) kk[q] = l1[q];
-    kk[9] = l1_b[0]; kk[10] = l1_b[1]; kk[11] = l1_b[2]; kk[12] = NAM_A2_SLOPE;
-    if (n) nam_a2_post_m7(&z[0][0], &head_sum[0][0], &layer_in[0][0], kk, n);
+    /* l1_b follows the nine l1 weights; avoid rebuilding that array on the stack. */
+    if (n) nam_a2_post_m7(&z[0][0], &head_sum[0][0], &layer_in[0][0], l1, n);
     return;
   }
 #endif

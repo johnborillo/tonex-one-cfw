@@ -7,6 +7,24 @@ Normal audio development (no internal probes required):
   passthrough at the conservative -12 dB sample gain. --muted leaves it silent.
   --elf PATH selects a named test image. The default diagnostic timeout is 20 min.
 
+Runtime A2-Lite captures (named passthrough-a2runtime.elf; no rebuild per capture):
+    python desk_load.py --elf passthrough-a2runtime.elf --muted
+    python capture_upload.py add left.nam --slot 0
+    python capture_upload.py add right.nam --slot 1
+    python capture_upload.py list
+    python capture_upload.py switch --slot 0
+    python capture_upload.py pair
+    python capture_upload.py edit --slot 1 --name "Right capture" --balance-db 3
+    python capture_upload.py remove --slot 1
+  switch/pair are muted measure mode unless --listen is explicitly supplied.
+  Attended listening: switch --slot 0 --listen, or pair --listen (fixed -18 dB).
+  Slots are RAM-only and clear on reset/reload. Optional balance absent = native;
+  no loudness compensation. Only exact 48 kHz A2-Lite shapes are supported.
+  Needs capture_upload.py, capture_protocol.py and a2_model.py beside desk_load.py.
+  The uploader verifies runtime capability before binary transfer. Runtime mono
+  uses ITCM code and stereo uses DTCM automatically; output levels are unchanged.
+  Details and remaining listening acceptance: docs/A2_RUNTIME_UPLOAD.md in repo.
+
 Explicit controls through the portable console (not a CON-named Windows file):
     python desk_console.py --gain-db -6 --unmute
     python desk_console.py --volume-db -12

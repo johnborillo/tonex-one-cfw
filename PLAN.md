@@ -25,9 +25,15 @@ Five automatic stock-to-RAM loads and bounded-control/digital-capture checks
 passed. Two subsequent physical power cycles/fresh loads also passed, and the
 user confirmed "clean in both ears" after each; detailed playing/level checks
 remain open. See the [Claude handoff](docs/2026-11-30-claude-handoff.md).
-Live NAM has not been connected; a small numerical/isolated benchmark fixture is
-numerically verified and benchmarked separately (see the progress log). Case opening/internal probing is not part of the
-planned stages; development uses USB and normal audio connections.
+Subsequent work delivered live 48 kHz A2-Lite mono and stereo models, heard by
+the user; runtime USB slots now add/edit/select/remove captures without rebuilding.
+AFK upload stress and numerical replay pass. Stereo processing was reduced from
+about 78.1% to 76.3% of its deadline, still above the 70% target. Runtime workflow
+listening and broader playing/latency checks remain open. See the
+[latest handoff](docs/2026-11-30-codex-handoff.md) and
+[stress/headroom report](docs/2026-11-30-afk-stress-headroom.md).
+Development uses USB and normal audio connections; no new internal probing is
+required by these software stages.
 
 ## 1. Make the working audio configuration repeatable
 
@@ -208,8 +214,11 @@ supported model architecture/rate rather than claiming general NAM compatibility
 
 ## 6. Expand usability after the first stable NAM build
 
-- [ ] Add model transfer/selection over USB, with explicit compatibility and
-  size validation. Keep all parsing/loading outside audio processing.
+- [x] Implement A2-Lite runtime transfer/selection over USB with shape/rate/size,
+  CRC and finite-float validation, two RAM slots and staged pointer swaps.
+  Add/edit/select/remove machine tests and host replay pass; attended runtime
+  workflow listening remains open. Parsing/loading stays outside audio processing.
+  See [runtime capture loading](docs/A2_RUNTIME_UPLOAD.md).
   *Design note (user, 2026-11-30): adding/editing/removing captures should be
   user-friendly; per-capture/pair settings such as stereo balance are **optional**
   fields (absent = native capture level). Balance already exists as an optional
@@ -247,17 +256,11 @@ is not required to finish stages 1–5.
 **Stereo dual A2-Lite works (2026-11-30):** two models, one per ear, ≈77% of the
 48 kHz block, user-confirmed stereo. Single A2-Lite now ≈36%.
 
-**Next work (updated by Claude, A2):** prewarm and a gated listen mode are done and
-verified silently; run the user-attended [A2 listening check](docs/A2_LISTENING.md)
-(also the first 48 kHz listen), then choose a real A2 capture. Earlier note follows.
-
-**Next work (updated by Claude):** user listening: dry vs `!m1` DSP bypass at
-44.1 kHz, then dry at 48 kHz (`!~48!O1`). Then select a real (licensed/user-owned)
-small mono model and run it through the same replay/cost checks before any NAM
-output reaches the DAC. See the progress log's last two sections.
-
-**Earlier next-work note:** automatic startup and controls have machine verification; two
-physical power cycles/fresh loads and clean stereo listening are now confirmed.
-Implement the measured live DSP transport using the saved dry baseline, and
-collect remaining playing/level observations when the user returns. The isolated
-NAM feasibility result does not establish a working live DSP path.
+**Latest attended result:** user runtime stereo upload/listening passed without
+clicks/gaps/crackle/lost audio. Input headroom comparison preferred ADC1-left
++6 dB: strongest tested peak −10.6 dBFS, dry clean both ears, stereo restored.
+See [input measurements and desktop gain command](docs/2026-11-30-input-calibration.md).
+The default remains 0 dB; switch/pair reinitialization resets the trial gain.
+Absolute dBu calibration is not established. Next: physical controls mapping,
+extended NAM playing/noise/latency checks, and explicit active-removal/reconnect
+listening. Flash deployment remains a separate, explicitly approved task.

@@ -1,0 +1,110 @@
+{
+  "scope": "stereo listen processor including DC blockers; synthetic input, DAC muted; no listening claim",
+  "phase_seconds": 30,
+  "images": [
+    {
+      "name": "passthrough-a2runtime.elf",
+      "elf_sha256": "1d8493c594499c80f8b2d7b3dec1889d18940244403ec3ca04562fe0ddc8b152",
+      "phases": [
+        {
+          "code": "IT",
+          "elapsed_seconds": 31.016,
+          "sampled_blocks": 60,
+          "sampled_median_cycles": 304512.0,
+          "sampled_mean_cycles": 304745.2833333333,
+          "max_cycles": 312456,
+          "deadline_cycles": 400000,
+          "max_fraction": 0.78114,
+          "stack_used": 2464,
+          "late": 0,
+          "guard": 0,
+          "dac": 0
+        },
+        {
+          "code": "DT",
+          "elapsed_seconds": 31.047,
+          "sampled_blocks": 60,
+          "sampled_median_cycles": 297546.0,
+          "sampled_mean_cycles": 298704.2166666667,
+          "max_cycles": 307079,
+          "deadline_cycles": 400000,
+          "max_fraction": 0.7676975,
+          "stack_used": 3024,
+          "late": 0,
+          "guard": 0,
+          "dac": 0
+        }
+      ]
+    },
+    {
+      "name": "passthrough-a2-post-opt.elf",
+      "elf_sha256": "1b85b8e019702864037b7f2e29521af6724f4bfbe71d38bb96f5fa18ca9ab8a2",
+      "phases": [
+        {
+          "code": "IT",
+          "elapsed_seconds": 31.0,
+          "sampled_blocks": 59,
+          "sampled_median_cycles": 301176,
+          "sampled_mean_cycles": 301112.10169491527,
+          "max_cycles": 309432,
+          "deadline_cycles": 400000,
+          "max_fraction": 0.77358,
+          "stack_used": 2728,
+          "late": 0,
+          "guard": 0,
+          "dac": 0
+        },
+        {
+          "code": "DT",
+          "elapsed_seconds": 31.047,
+          "sampled_blocks": 60,
+          "sampled_median_cycles": 295695.5,
+          "sampled_mean_cycles": 295978.95,
+          "max_cycles": 305302,
+          "deadline_cycles": 400000,
+          "max_fraction": 0.763255,
+          "stack_used": 2728,
+          "late": 0,
+          "guard": 0,
+          "dac": 0
+        }
+      ]
+    },
+    {
+      "name": "passthrough-a2runtime.elf",
+      "elf_sha256": "1d8493c594499c80f8b2d7b3dec1889d18940244403ec3ca04562fe0ddc8b152",
+      "phases": [
+        {
+          "code": "IT",
+          "elapsed_seconds": 31.016,
+          "sampled_blocks": 59,
+          "sampled_median_cycles": 304520,
+          "sampled_mean_cycles": 304752.28813559323,
+          "max_cycles": 312456,
+          "deadline_cycles": 400000,
+          "max_fraction": 0.78114,
+          "stack_used": 2676,
+          "late": 0,
+          "guard": 0,
+          "dac": 0
+        },
+        {
+          "code": "DT",
+          "elapsed_seconds": 31.0,
+          "sampled_blocks": 60,
+          "sampled_median_cycles": 297818.5,
+          "sampled_mean_cycles": 298748.13333333336,
+          "max_cycles": 307079,
+          "deadline_cycles": 400000,
+          "max_fraction": 0.7676975,
+          "stack_used": 2992,
+          "late": 0,
+          "guard": 0,
+          "dac": 0
+        }
+      ]
+    }
+  ],
+  "passed": true,
+  "restored_muted": true
+}

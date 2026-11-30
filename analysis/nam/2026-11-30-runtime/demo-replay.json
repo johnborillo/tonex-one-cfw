@@ -1,0 +1,34 @@
+{
+  "fixture": {
+    "model": "runtime A2 demo, selected submodel SHA bbdf241a59fac008a7c3b7a94e5fe8ed882a88e7aab5c3ff59e3b81c82ff4fee"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "scope": "48 kHz runtime-slot block transport, output muted, deterministic test vector; numerical agreement only, not a listening/latency claim",
+  "captures": {
+    "model-0.txt": {
+      "capture_start_frame": 37812,
+      "samples": 4096,
+      "exact_words": 422,
+      "max_abs_error": 5.587935447692871e-08,
+      "rms_error": 1.6104936750015958e-08,
+      "clamped": 0,
+      "output_peak": 0.08398251235485077,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    },
+    "model-0-after-rejections.txt": {
+      "capture_start_frame": 254424,
+      "samples": 4096,
+      "exact_words": 381,
+      "max_abs_error": 5.960464477539063e-08,
+      "rms_error": 1.6103528071657788e-08,
+      "clamped": 0,
+      "output_peak": 0.0823240652680397,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true,
+  "sample_rate": 48000
+}

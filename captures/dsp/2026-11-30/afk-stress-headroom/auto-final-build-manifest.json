@@ -1,0 +1,27 @@
+{
+  "elf_sha256": "f24b4cf46fa779b9957ece0cac36336dad114216e8d14df25877edeb66531d69",
+  "dtcm_image_sha256": "32c7196d393c213e255786fdd50df1c595e2e890672a86f2774fd3c4d24a5b14",
+  "entry": "0x20000401",
+  "dtcm_file_bytes": 60620,
+  "dtcm_memory_bytes": 74064,
+  "compile_flags": "-DPROBE_SKIP_MPU -DTONEX_DSP -DTONEX_DSP_A2 -DTONEX_A2_RUNTIME",
+  "ram_only": true,
+  "tinyusb_revision": "40b179720fc349e534452040b242c9c575a9a038",
+  "source_sha256": {
+    "fw/passthrough/main.c": "60a0b9c85948eabc636646bf2afdaeec414fd937a095cf34e2a579f166171962",
+    "fw/passthrough/board_audio.h": "6fc1c9c3ed1794db427c85d0c2b04b8fb1393543b8353009711b7f2b42ba392c",
+    "fw/passthrough/eeprom_readonly.h": "1217322eca0cda4c4b122a65b98241df2d4b8f75cfc52b921b37755fb3d0481a",
+    "fw/dsp/dsp_block.h": "e9870df690ea88039ee3dd993ba265e727ea18b1c983954e821677f8c86ab6cf",
+    "fw/passthrough/dsp_transport.h": "b11c86db3942dfc665348206e37537d441f6a9d00ce2ffaceec8435d63af4618",
+    "fw/dsp/nam_a2.h": "edd97321fd075cde33d0fb1f21f6caecca64188b09f59999b5f7dbce97ad50f2",
+    "fw/dsp/a2_upload.h": "7abe256a51acf675fa4934e1bb42d50bf0c8aa9b3fa2667853217ba808851990",
+    "fw/passthrough/a2_runtime.h": "3dc4669bb305cd1c8757bb8ea7c176f6bff6dba7fc5b34229000b42d2cb60ad4",
+    "fw/tonex_dtcm.ld": "ce5cf80651d95ee04f16458eab27679011a89251b5271120aa2ce2df722ef042",
+    "fw/tinyusb/hw/bsp/imxrt/family.c": "7c0bcf1915a33e2998aeebf3068b8a0fd0a346893bbc592f6d87119ec77f5548",
+    "fw/tinyusb/examples/device/passthrough/Makefile": "22863310a51d72d6c5e6cbdaaca89faa141cb2e48f9c286f33079b869cac8e30",
+    "fw/tinyusb/examples/device/passthrough/CMakeLists.txt": "11f5b0edc55cd60e566558f1715c2f0a526f6624c34e601388a625d1a05bcfdb",
+    "fw/tinyusb/examples/device/passthrough/src/msc_disk.c": "735b5c5538ef48e58afc904dfc5bf6aa5eeb92a318dcc2b68bedb5f182b1846e",
+    "fw/tinyusb/examples/device/passthrough/src/tusb_config.h": "fdf9aa90c1855aadbfbfe1367abf37f314d643b6e3f7d1897e3155b37f3f9b9f",
+    "fw/tinyusb/examples/device/passthrough/src/usb_descriptors.c": "f3760ee518392734ee3a4849a81a2cffac67f70c286965418dff1cba450cc33b"
+  }
+}

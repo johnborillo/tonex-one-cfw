@@ -53,6 +53,17 @@ static const nam_lstm_model *g_nam_model = &nam_fixture_model;
 __attribute__((section(".dtcm_hi"))) static float g_a2_weights[NAM_A2_WEIGHTS];
 static nam_a2_model g_a2_model = {g_a2_weights, 48000u};
 #define DSP_A2_NAME "a2synth"
+#elif defined(TONEX_A2_RUNTIME)
+#include "nam_a2.h"
+#include "a2_upload.h"
+_Static_assert(NAM_A2_WEIGHTS == A2_UPLOAD_FLOATS && NAM_A2_C == 3, "runtime slots require A2-Lite");
+#define NAM_A2_MODELS 2
+__attribute__((section(".itcm_bss"))) static float g_a2_slot_buffers[3][NAM_A2_WEIGHTS];
+static a2_upload_store g_a2_slots;
+static nam_a2_model nam_a2_models[NAM_A2_MODELS];
+static unsigned g_a2_selected;
+#define g_a2_model (nam_a2_models[g_a2_stereo ? 0u : g_a2_selected])
+#define DSP_A2_NAME "a2slot"
 #else
 #include "nam_a2_model.h"
 #define g_a2_model nam_a2_model_data
@@ -100,7 +111,7 @@ static void dsp_a2_itcm_init(void) {
   for (uintptr_t k = 0; k < end - start; k++) if (dst[k] != ((const uint8_t *)start)[k]) return;
   __DSB(); __ISB();
   g_a2_itcm_fn = (dsp_a2_fn)((uintptr_t)g_a2_itcm_code + off + (fn - start) + 1u);   /* Thumb */
-  g_a2_code_itcm = 1;      /* default: measured faster (95k vs 109k conv cycles); !sXDT reverts */
+  g_a2_code_itcm = 1;      /* mono/compiled defaults; runtime stereo selection uses DTCM below */
 }
 static bool dsp_flexram_ok(void) {
   uint32_t gpr16 = IOMUXC_GPR->GPR16, gpr17 = IOMUXC_GPR->GPR17;
@@ -112,12 +123,33 @@ static bool dsp_flexram_ok(void) {
 #endif
 
 #ifdef TONEX_DSP_A2
+static bool dsp_a2_available(bool stereo) {
+#ifdef TONEX_A2_RUNTIME
+  return g_a2_ok && g_a2_slots.slots[stereo ? 0u : g_a2_selected].valid &&
+         (!stereo || g_a2_slots.slots[1].valid);
+#else
+  (void)stereo; return g_a2_ok;
+#endif
+}
+#ifdef TONEX_A2_RUNTIME
+static void dsp_a2_prewarm(const nam_a2_model *m, nam_a2_state *state) {
+  float zero[NAM_A2_BLOCK]={0}, out[NAM_A2_BLOCK];
+  dsp_a2_fn fn=g_a2_code_itcm && g_a2_itcm_fn ? g_a2_itcm_fn : nam_a2_block_hot;
+  for (unsigned left=NAM_A2_PREWARM;left;) {
+    unsigned n=left<NAM_A2_BLOCK?left:NAM_A2_BLOCK;
+    fn(m,state,zero,out,n); left-=n;
+    tud_task();                         /* thread-mode prewarm never starves USB */
+  }
+}
+#else
+#define dsp_a2_prewarm nam_a2_prewarm
+#endif
 static void dsp_a2_restart(void) {          /* thread mode, with g_proc_nam != 2 */
   uint32_t t0 = DWT->CYCCNT;
   nam_a2_reset(&g_a2_state);
-  nam_a2_prewarm(&g_a2_model, &g_a2_state); /* ~200 blocks of silence, ~75 ms */
+  dsp_a2_prewarm(&g_a2_model, &g_a2_state); /* ~200 blocks of silence, ~75 ms */
 #if NAM_A2_MODELS > 1
-  if (g_a2_stereo) { nam_a2_reset(&g_a2_state_r); nam_a2_prewarm(&nam_a2_models[1], &g_a2_state_r); }
+  if (g_a2_stereo) { nam_a2_reset(&g_a2_state_r); dsp_a2_prewarm(&nam_a2_models[1], &g_a2_state_r); }
 #endif
   g_a2_dc.primed = false; g_a2_dc_r.primed = false;
   g_a2_prewarm_cycles = DWT->CYCCNT - t0;
@@ -307,6 +339,7 @@ static void dsp_stats_reset(void) {
 static void dsp_set_mode(int mode, int src) {
 #ifdef TONEX_DSP_A2
   int model = g_proc_nam;
+  if (model == 2 && !dsp_a2_available(g_a2_stereo)) model = 0;
   g_proc_nam = 0;                       /* PendSV runs bypass while the large state is cleared */
   __DSB();
   if (g_a2_ok && model == 2) dsp_a2_restart();   /* zero histories + upstream prewarm */
@@ -333,6 +366,13 @@ static void dsp_init(void) {
 #ifdef TONEX_DSP_A2
   g_a2_ok = dsp_flexram_ok();
   if (g_a2_ok) dsp_a2_itcm_init();
+#ifdef TONEX_A2_RUNTIME
+  if (g_a2_ok) {
+    a2_upload_init(&g_a2_slots, g_a2_slot_buffers);
+    for (unsigned i=0;i<NAM_A2_SLOTS;i++)
+      nam_a2_models[i]=(nam_a2_model){g_a2_slots.slots[i].weights,48000u};
+  }
+#endif
 #ifdef TONEX_A2_SYNTH
   if (g_a2_ok) nam_a2_synth(g_a2_weights);
 #endif
@@ -343,6 +383,10 @@ static void dsp_init(void) {
   g_dsp_load = 0; g_proc_db = 0; g_proc_nam = 0; g_proc.kind = DSP_PROC_BYPASS; g_proc.gain = 1.0f;
   dsp_set_mode(0, 0);
 }
+
+#ifdef TONEX_A2_RUNTIME
+#include "a2_runtime.h"
+#endif
 
 /* Returns true if the character belonged to a DSP command. */
 static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
@@ -392,14 +436,21 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   }
 #endif
 #ifdef TONEX_DSP_A2
-  if (*pend == 's' && wbuf[0] == 'A' && wbuf[1] == '2' && g_a2_ok &&
+  if (*pend == 's' && wbuf[0] == 'A' && wbuf[1] == '2' &&
+      dsp_a2_available(wbuf[2] == 'M' || wbuf[2] == 'S') &&
       (wbuf[2] == 'N' || wbuf[2] == 'L' || (NAM_A2_MODELS > 1 && (wbuf[2] == 'M' || wbuf[2] == 'S')))) {
     g_proc_nam = 0; g_a2_listen = 0; __DSB();
     g_a2_stereo = wbuf[2] == 'M' || wbuf[2] == 'S';
+#ifdef TONEX_A2_RUNTIME
+    dsp_slot_code_default(); dsp_slot_balance();
+#endif
     dsp_a2_restart();                   /* zero history + upstream prewarm (host replay does the same) */
     NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 2; g_a2_listen = wbuf[2] == 'L' || wbuf[2] == 'S';
     if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
   }
+#ifdef TONEX_A2_RUNTIME
+  if (*pend == 's' && wbuf[0] == 'U') dsp_slot_command(wbuf[1], wbuf[2]);
+#endif
   if (*pend == 's' && wbuf[0] == 'B' && (wbuf[1] == 'L' || wbuf[1] == 'R')) {
     char h = wbuf[2];
     int db = h >= '0' && h <= '9' ? h - '0' : h >= 'A' && h <= 'F' ? h - 'A' + 10 : h >= 'a' && h <= 'f' ? h - 'a' + 10 : -1;

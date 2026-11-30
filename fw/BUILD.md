@@ -14,6 +14,16 @@ headers, forces recompilation and records source/ELF hashes and RAM bounds:
 python3 tools/build_audio.py --output /tmp/passthrough-controls.elf
 ```
 
+For A2-Lite with two empty USB-loadable RAM slots (no model header needed):
+
+```bash
+python3 tools/build_audio.py --dsp-a2 --output /tmp/passthrough-a2runtime.elf
+```
+
+`--dsp-a2 path/to/nam_a2_model.h` retains compiled-in models. Runtime slot loading,
+CLI examples, memory/protocol details and measured acceptance are documented in
+[A2_RUNTIME_UPLOAD.md](../docs/A2_RUNTIME_UPLOAD.md).
+
 Equivalent manual source synchronization:
 
 ```bash

@@ -1,0 +1,23 @@
+{
+  "fixture": {
+    "model": "headroom image 2 DT R; ELF 1d8493c594499c80f8b2d7b3dec1889d18940244403ec3ca04562fe0ddc8b152"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "sample_rate": 48000,
+  "scope": "live block transport, deferred scheduling, deterministic test vector, DAC words zero; numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "image-2-DT-R.txt": {
+      "capture_start_frame": 1471900,
+      "samples": 4096,
+      "exact_words": 156,
+      "max_abs_error": 2.1606683731079102e-07,
+      "rms_error": 5.980281774944452e-08,
+      "clamped": 0,
+      "output_peak": 0.20872919261455536,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true
+}

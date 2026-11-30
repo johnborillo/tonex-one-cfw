@@ -1,0 +1,34 @@
+{
+  "fixture": {
+    "model": "copy-opt: runtime A2 demo; MCU ELF 46f78a6ff586300d52985df3e9d7492fbfb8f40b6324a115eeadab0c7cd30c35"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "sample_rate": 48000,
+  "scope": "live block transport, deferred scheduling, deterministic test vector, DAC words zero; numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "model-0.txt": {
+      "capture_start_frame": 37928,
+      "samples": 4096,
+      "exact_words": 423,
+      "max_abs_error": 5.587935447692871e-08,
+      "rms_error": 1.6044035479808813e-08,
+      "clamped": 0,
+      "output_peak": 0.08398251235485077,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    },
+    "model-0-after-rejections.txt": {
+      "capture_start_frame": 254536,
+      "samples": 4096,
+      "exact_words": 381,
+      "max_abs_error": 5.960464477539063e-08,
+      "rms_error": 1.6078240740662292e-08,
+      "clamped": 0,
+      "output_peak": 0.0823240652680397,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true
+}

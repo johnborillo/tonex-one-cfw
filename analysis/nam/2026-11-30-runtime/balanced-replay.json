@@ -1,0 +1,23 @@
+{
+  "fixture": {
+    "model": "runtime Matchless J, optional right -3 dB balance"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "scope": "48 kHz runtime-slot block transport, output muted, deterministic test vector; numerical agreement only, not a listening/latency claim",
+  "captures": {
+    "pair-right-balanced.txt": {
+      "capture_start_frame": 0,
+      "samples": 4096,
+      "exact_words": 381,
+      "max_abs_error": 3.38652672999748e-07,
+      "rms_error": 4.084908711920028e-08,
+      "clamped": 0,
+      "output_peak": 0.20527729392051697,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true,
+  "sample_rate": 48000
+}

@@ -1,0 +1,108 @@
+{
+  "checks": [
+    {
+      "command": [
+        "desk_load.py",
+        "--elf",
+        "passthrough-a2runtime.elf",
+        "--muted"
+      ],
+      "returncode": 0,
+      "passed": true
+    },
+    {
+      "command": [
+        "capture_upload.py",
+        "add",
+        "runtime-match-a.nam",
+        "--slot",
+        "0"
+      ],
+      "returncode": 0,
+      "passed": true
+    },
+    {
+      "command": [
+        "capture_upload.py",
+        "add",
+        "runtime-match-j.nam",
+        "--slot",
+        "1"
+      ],
+      "returncode": 0,
+      "passed": true
+    },
+    {
+      "command": [
+        "capture_upload.py",
+        "edit",
+        "--slot",
+        "1",
+        "--name",
+        "Right capture",
+        "--balance-db",
+        "3"
+      ],
+      "returncode": 0,
+      "passed": true
+    },
+    {
+      "command": [
+        "capture_upload.py",
+        "pair"
+      ],
+      "returncode": 0,
+      "passed": true
+    },
+    {
+      "command": [
+        "capture_upload.py",
+        "switch",
+        "--slot",
+        "0"
+      ],
+      "returncode": 0,
+      "passed": true
+    },
+    {
+      "command": [
+        "capture_upload.py",
+        "remove",
+        "--slot",
+        "0"
+      ],
+      "returncode": 0,
+      "passed": true
+    },
+    {
+      "command": [
+        "capture_upload.py",
+        "remove",
+        "--slot",
+        "1"
+      ],
+      "returncode": 0,
+      "passed": true
+    },
+    {
+      "command": [
+        "capture_upload.py",
+        "switch",
+        "--slot",
+        "0"
+      ],
+      "returncode": 1,
+      "passed": true
+    },
+    {
+      "command": [
+        "capture_upload.py",
+        "list"
+      ],
+      "returncode": 0,
+      "passed": true
+    }
+  ],
+  "restored_muted": true,
+  "passed": true
+}

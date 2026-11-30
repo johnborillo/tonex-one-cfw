@@ -1,0 +1,68 @@
+{
+  "baseline-idle": {
+    "windows": 18,
+    "peak_24bit": 2082,
+    "peak_dbfs": -72.10418350194101,
+    "median_window_peak_dbfs": -76.22840263708594,
+    "last_dsp": [
+      "DSP rate=48000 mode=deferred src=adc proc=nam+0dB block=32 latency_frames=64 blocks=842278 processed=842278 skipped=0 late=0 unpublished=0 proc_last=295849 proc_win=303648 proc_max=308352 isr_win=2499 isr_max=3202 deadline_cycles=400000 load=0 guard=0 clips=0 nonfinite=0 stack_used=2728 nam_model=a2duallisten nam_hidden=3 dac=1"
+    ],
+    "codec": [
+      "CODEC 37 fd 1c 00 22 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a"
+    ]
+  },
+  "baseline-strum": {
+    "windows": 50,
+    "peak_24bit": 901531,
+    "peak_dbfs": -19.37418470655988,
+    "median_window_peak_dbfs": -32.351862607069805,
+    "last_dsp": [
+      "DSP rate=48000 mode=deferred src=adc proc=nam+0dB block=32 latency_frames=64 blocks=893198 processed=893198 skipped=0 late=0 unpublished=0 proc_last=293613 proc_win=305179 proc_max=308352 isr_win=2475 isr_max=3202 deadline_cycles=400000 load=0 guard=0 clips=0 nonfinite=0 stack_used=2936 nam_model=a2duallisten nam_hidden=3 dac=1"
+    ],
+    "codec": []
+  },
+  "plus6-strum": {
+    "windows": 50,
+    "peak_24bit": 2476521,
+    "peak_dbfs": -10.596957705555274,
+    "median_window_peak_dbfs": -15.872528871198263,
+    "last_dsp": [
+      "DSP rate=48000 mode=deferred src=adc proc=nam+0dB block=32 latency_frames=64 blocks=1061795 processed=1061795 skipped=0 late=0 unpublished=0 proc_last=294827 proc_win=305861 proc_max=308352 isr_win=2471 isr_max=3235 deadline_cycles=400000 load=0 guard=0 clips=0 nonfinite=0 stack_used=2936 nam_model=a2duallisten nam_hidden=3 dac=1"
+    ],
+    "codec": []
+  },
+  "plus6-idle": {
+    "windows": 22,
+    "peak_24bit": 3096,
+    "peak_dbfs": -68.65777896521425,
+    "median_window_peak_dbfs": -82.22890406942396,
+    "last_dsp": [
+      "DSP rate=48000 mode=deferred src=adc proc=nam+0dB block=32 latency_frames=64 blocks=1114241 processed=1114241 skipped=0 late=0 unpublished=0 proc_last=296248 proc_win=303688 proc_max=308352 isr_win=2434 isr_max=3235 deadline_cycles=400000 load=0 guard=0 clips=0 nonfinite=0 stack_used=2936 nam_model=a2duallisten nam_hidden=3 dac=1"
+    ],
+    "codec": [
+      "CODEC 37 fd 1c 00 42 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a"
+    ]
+  },
+  "plus6-dry": {
+    "windows": 30,
+    "peak_24bit": 2060161,
+    "peak_dbfs": -12.195774775918544,
+    "median_window_peak_dbfs": -19.710511226820294,
+    "last_dsp": [
+      "DSP rate=48000 mode=dry src=adc proc=nam+0dB block=32 latency_frames=64 blocks=0 processed=0 skipped=0 late=0 unpublished=0 proc_last=0 proc_win=0 proc_max=0 isr_win=0 isr_max=0 deadline_cycles=400000 load=0 guard=0 clips=0 nonfinite=0 stack_used=2936 nam_model=a2duallisten nam_hidden=3 dac=1"
+    ],
+    "codec": []
+  },
+  "plus6-final": {
+    "windows": 2,
+    "peak_24bit": 818386,
+    "peak_dbfs": -20.214634178220052,
+    "median_window_peak_dbfs": -20.214634178220052,
+    "last_dsp": [
+      "DSP rate=48000 mode=deferred src=adc proc=nam+0dB block=32 latency_frames=64 blocks=2833 processed=2833 skipped=0 late=0 unpublished=0 proc_last=295061 proc_win=305237 proc_max=305237 isr_win=2450 isr_max=2450 deadline_cycles=400000 load=0 guard=0 clips=0 nonfinite=0 stack_used=2936 nam_model=a2duallisten nam_hidden=3 dac=1"
+    ],
+    "codec": [
+      "CODEC 37 fd 1c 00 42 22 30 30 30 30 22 00 00 00 18 ff 18 ff 04 05 0a"
+    ]
+  }
+}
