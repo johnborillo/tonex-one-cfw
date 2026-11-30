@@ -118,7 +118,7 @@
         <button id="mute" class="muted">Muted</button>
         <button id="bypass">Bypass off</button>
       </div>
-      <div class="row"><label for="trim">Input</label><input id="trim" type="range" min="-2" max="3" step="1" value="0"><span class="val" id="trim-v">0 dB</span></div>
+      <div class="row"><label for="trim">Input</label><input id="trim" type="range" min="-24" max="24" step="0.5" value="0"><span class="val" id="trim-v">0.0 dB</span></div>
       <div class="row"><label for="out">Output</label><input id="out" type="range" min="-40" max="6" step="0.5" value="0"><span class="val" id="out-v">0.0 dB</span></div>
       <div class="row" style="justify-content: space-between">
         <span class="note" id="gain-note">Input gain: 0 dB (default)</span>
@@ -211,9 +211,9 @@ function render() {
   $('bypass').className = ui.bypass ? 'on' : '';
   for (const id of ['mute', 'bypass', 'trim', 'out', 'calibrate']) $(id).disabled = !live || busy;
   $('bypass').disabled = $('bypass').disabled || !ui.mode;
-  if (document.activeElement !== $('trim')) $('trim').value = ui.trim_steps || 0;
+  if (document.activeElement !== $('trim')) $('trim').value = ui.trim_db || 0;
   if (document.activeElement !== $('out')) $('out').value = ui.output_db || 0;
-  $('trim-v').textContent = fmtDb(6 * Number($('trim').value), 0);
+  $('trim-v').textContent = fmtDb(Number($('trim').value), 1);
   $('out-v').textContent = fmtDb(Number($('out').value), 1);
   const g = S.audio && S.audio.input_gain_db;
   $('gain-note').textContent = 'Input gain: ' + (g === undefined ? '–' : fmtDb(g, 0)) + (g ? ' (this session)' : ' (default)');
@@ -298,8 +298,11 @@ $('tonex').onclick = () => api('/api/tonex');
 $('mute').onclick = () => api('/api/mute', { muted: !S.ui.muted });
 $('bypass').onclick = () => api('/api/bypass', { on: !S.ui.bypass });
 for (const b of document.querySelectorAll('#modes button')) b.onclick = () => api('/api/mode', { mode: b.dataset.mode });
-$('trim').oninput = () => { $('trim-v').textContent = fmtDb(6 * Number($('trim').value), 0); };
-$('trim').onchange = () => api('/api/trim', { steps: Number($('trim').value) });
+let trimTimer = null;
+$('trim').oninput = () => {
+  $('trim-v').textContent = fmtDb(Number($('trim').value), 1);
+  clearTimeout(trimTimer); trimTimer = setTimeout(() => api('/api/trim', { db: Number($('trim').value) }), 120);
+};
 let outTimer = null;
 $('out').oninput = () => {
   $('out-v').textContent = fmtDb(Number($('out').value), 1);

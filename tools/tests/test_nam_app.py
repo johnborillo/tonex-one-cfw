@@ -171,10 +171,13 @@ class PureHelpersTest(unittest.TestCase):
             app.output_tokens(7)
 
     def test_trim_and_modes(self):
-        self.assertEqual(app.trim_token(0), 'sT+0')
-        self.assertEqual(app.trim_token(-2), 'sT-2')
-        with self.assertRaises(ValueError):
-            app.trim_token(4)
+        self.assertEqual(app.trim_token(0), 'sD30')
+        self.assertEqual(app.trim_token(-24), 'sD00')
+        self.assertEqual(app.trim_token(24), 'sD60')
+        self.assertEqual(app.trim_token(3.5), 'sD37')
+        for bad in (24.5, -25, 1.25):
+            with self.assertRaises(ValueError):
+                app.trim_token(bad)
         self.assertEqual(app.mode_tokens('stereo'), ['sA2S', 'r0', 'm1'])
         self.assertEqual(app.mode_tokens('b')[0], 'sU1S')
 
@@ -244,8 +247,9 @@ class AppWithFakePedalTest(unittest.TestCase):
         self.assertFalse(self.fake.muted)
         self.pedal.job_output(-12.5)
         self.assertIn(b'!l-18!v31', self.fake.writes)
-        self.pedal.job_trim(2)
-        self.assertIn(b'!sT+2', self.fake.writes)
+        self.pedal.job_trim(2.5)
+        self.assertIn(b'!sD35', self.fake.writes)
+        self.assertEqual(self.pedal.state['ui']['trim_db'], 2.5)
         self.pedal.job_rename(b['id'], 'Amp B2')
         self.assertEqual(self.lib.get(b['id'])['name'], 'Amp B2')
         self.pedal.job_remove_slot(1)

@@ -17,7 +17,7 @@ and never truncates status lines (bounded wait for CDC FIFO room).
 | Device | Status (NAM / stock ToneX / not connected); **Start NAM** (loads firmware muted, 48 kHz, DSP bypass, meters on, re-uploads the last A/B captures and mode); **Back to ToneX** (`!q`) |
 | Library (PC) | **Add capture…** (validated A2-Lite `.nam`, de-duplicated by SHA256, saved in `%USERPROFILE%\tonex\nam_library`), **Rename**, **Delete**, **Load A / Load B** |
 | Playing | Mode **A / B / Stereo (A left, B right)**, **Bypass** (same DSP path and latency, model off), **Mute** |
-| Levels | **Input** = model drive (−12…+18 dB, 6 dB steps); **Output** −40…+6 dB (sample gain −18/−12 dB + paired DAC attenuation, 0.5 dB steps) |
+| Levels | **Input** = model drive (−24…+24 dB, **0.5 dB steps**; firmware `!sDxx`, exact float32 table); **Output** −40…+6 dB (sample gain −18/−12 dB + paired DAC attenuation, 0.5 dB steps) |
 | Meters | IN, OUT L, OUT R peak meters (~20 Hz) with peak hold and clip LEDs; footer: rate, CPU %, late blocks, FIFO errors, time until the diagnostic timeout returns to ToneX (120 min) |
 | Calibrate (optional) | "Play your loudest for 5 s" → measures the input peak, suggests the AK4619 analog gain (3 dB steps, target ≈ −6 dBFS), applies **for this session only** (muted during the change, readback-verified). Never a startup default; refuses if the loudest peak is below −45 dBFS |
 
@@ -35,3 +35,16 @@ persistence across power cycles.
   0 guard, 0 FIFO errors, CPU 36.5%. Status lines verified complete with meters on
   (13/13 DSP/[a/AUDIO lines, 124 MTR lines in 6 s).
 - Not yet: the user's own use of the UI (attended).
+
+## Update: fine input drive (2026-11-30)
+
+Firmware `!sDxx` sets the model input trim in 0.5 dB steps (−24…+24 dB; `xx` = hex of
+half-dB + 48). Legacy `!sT±n` still works but is now an exact 6.0 dB (×1.995) step
+rather than ×2. `tools/check_live_nam.py --input-trim-db` replays it on the host.
+Image: `deskkit/passthrough-nam.manifest.json`. Host tests pass; the on-pedal replay
+of a fractional trim is **pending** (the user was using the app when it was attempted).
+
+Design answer recorded for the next step: calibration = global analog input gain (one
+physical input, affects both amps). Matching amps = per-amp **output** level; per-amp
+**input** (drive) is also useful in stereo. Both should be optional per-capture
+settings (absent = 0 dB/native) with the global Input/Output as masters.

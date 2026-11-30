@@ -47,11 +47,18 @@ def frame_index(state, limit=50_000_000):
     raise ValueError('State not reached from the firmware reset seed')
 
 
+INPUT_TRIM_DB = 0.0  # set by --input-trim-db: firmware multiplies the model input by float32(10^(dB/20))
+
+
 def test_inputs(count):
     s, xs = 1, []
+    gain = struct.unpack('<f', struct.pack('<f', 10 ** (INPUT_TRIM_DB / 20)))[0] if INPUT_TRIM_DB else None
     for _ in range(count):
         s = v.lcg_next(s)
-        xs.append((v.test_word(s) >> 8) / 8388608.0)
+        x = (v.test_word(s) >> 8) / 8388608.0
+        if gain is not None:
+            x = struct.unpack('<f', struct.pack('<f', x * gain))[0]   # float32 product, as on the MCU
+        xs.append(x)
     return xs
 
 
@@ -122,6 +129,7 @@ def main():
     parser.add_argument('--kernel-flags', default='', help='extra argument for --kernel (nam_a2: p=prewarm, d=DC blocker)')
     parser.add_argument('--model-note', default=None, help='provenance text for the report (with --kernel)')
     parser.add_argument('--output-db', type=int, default=-12, help='firmware !l output gain during the capture (6 dB steps)')
+    parser.add_argument('--input-trim-db', type=float, default=0.0, help='firmware model input trim (0.5 dB steps)')
     parser.add_argument('--balance-db', type=int, default=0, help='firmware balance attenuation (0..15 dB) on the captured side')
     parser.add_argument('--sample-rate', type=int, choices=(44100, 48000), help='actual transport rate for the report')
     parser.add_argument('--relative-tolerance', type=float, help='pass if max error <= this x output peak (instead of 1e-5 absolute)')
@@ -130,8 +138,9 @@ def main():
     if args.output_db % 6:
         parser.error('--output-db must be a multiple of 6')
     OUTPUT_SHIFT = -args.output_db // 6
-    global BALANCE_DB
+    global BALANCE_DB, INPUT_TRIM_DB
     BALANCE_DB = args.balance_db
+    INPUT_TRIM_DB = args.input_trim_db
     if args.kernel:
         fixture = {'model': args.model_note or str(args.kernel)}
     elif args.synthetic_hidden:

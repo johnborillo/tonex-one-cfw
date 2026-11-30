@@ -10,7 +10,7 @@ What it does (RAM firmware; unplug/replug always returns to stock ToneX):
   captures last assigned to slots A/B from the PC library, enables UI meters.
 - Captures library on this PC: add (validated A2-Lite .nam), rename, delete; load any
   capture into pedal slot A or B. Optional per-capture settings stay optional.
-- Play: mode A / B / A+B stereo, bypass, mute, input (model drive), output level,
+- Play: mode A / B / A+B stereo, bypass, mute, input (model drive, 0.5 dB), output level,
   input/output meters, optional Calibrate (session only, never a startup default).
 Only binds to 127.0.0.1. One worker thread owns the serial port.
 """
@@ -33,7 +33,7 @@ HERE = Path(__file__).resolve().parent
 DEFAULT_ELF = 'passthrough-nam.elf'
 FULL_SCALE = 8388608.0
 OUTPUT_MIN_DB, OUTPUT_MAX_DB = -40.0, 6.0
-TRIM_MIN, TRIM_MAX = -2, 3            # model input trim in 6 dB steps (-12..+18 dB)
+TRIM_MIN_DB, TRIM_MAX_DB = -24.0, 24.0  # model input trim (drive), 0.5 dB steps
 CAL_TARGET_DBFS = -6.0                # calibrate: loudest playing should peak near this
 CAL_QUIETEST_DBFS = -45.0             # quieter "loudest" playing is not a calibration signal
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024
@@ -54,10 +54,12 @@ def output_tokens(db):
     return [f'l{sample:+03d}', f'v{0x18 + int(round(-2 * dac)):02x}']
 
 
-def trim_token(steps):
-    if type(steps) is not int or not TRIM_MIN <= steps <= TRIM_MAX:
-        raise ValueError('input must be -12..+18 dB in 6 dB steps')
-    return f'sT{"+" if steps >= 0 else "-"}{abs(steps)}'
+def trim_token(db):
+    """Model input trim: !sDxx, xx = hex(half-dB + 48), -24..+24 dB in 0.5 dB steps."""
+    half = round(float(db) * 2)
+    if not TRIM_MIN_DB <= half / 2 <= TRIM_MAX_DB or abs(half / 2 - float(db)) > 1e-9:
+        raise ValueError('input must be -24..+24 dB in 0.5 dB steps')
+    return f'sD{half + 48:02x}'
 
 
 def gain_from_register(value):
@@ -143,7 +145,7 @@ def apply_line(state, line):
 def new_state():
     return {'device': 'searching', 'message': '', 'busy': None, 'meters': {}, 'dsp': {}, 'audio': {},
             'slots': {}, 'ui': {'mode': None, 'bypass': False, 'muted': True, 'output_db': 0.0,
-                                'trim_steps': 0},
+                                'trim_db': 0.0},
             'calibration': {}, 'library': [], 'assigned': {}, 'error': None}
 
 
@@ -401,7 +403,7 @@ class Pedal:
         # DSP bypass (same path as the models) so meters/calibration work before any capture.
         self._send('l-18', 'z120', 'sMT1', 's+00', 'r0', 'm1', 'Q')
         self._wait(lambda l: l.startswith('DSP ') and 'mode=deferred' in l and 'proc=bypass' in l, 6)
-        self._ui(mode=None, bypass=False, muted=True, output_db=0.0, trim_steps=0)
+        self._ui(mode=None, bypass=False, muted=True, output_db=0.0, trim_db=0.0)
         with self.state_lock:
             self.state['calibration'] = {}
         self._set(device='nam', message='NAM firmware running (muted)')
@@ -505,9 +507,9 @@ class Pedal:
         self._send(*output_tokens(db))
         self._ui(output_db=round(db * 2) / 2)
 
-    def job_trim(self, steps):
-        self._send(trim_token(steps))
-        self._ui(trim_steps=steps)
+    def job_trim(self, db):
+        self._send(trim_token(db))
+        self._ui(trim_db=round(float(db) * 2) / 2)
 
     def job_calibrate_measure(self, seconds):
         seconds = max(2.0, min(10.0, float(seconds)))
@@ -599,7 +601,7 @@ def make_handler(pedal, page):
                     '/api/bypass': ('Bypass', pedal.job_bypass, (bool(args.get('on')),), 10),
                     '/api/mute': ('Mute', pedal.job_mute, (bool(args.get('muted', True)),), 10),
                     '/api/output': ('Output', pedal.job_output, (float(args.get('db', 0)),), 5),
-                    '/api/trim': ('Input', pedal.job_trim, (int(args.get('steps', 0)),), 5),
+                    '/api/trim': ('Input', pedal.job_trim, (float(args.get('db', 0)),), 5),
                     '/api/calibrate/measure': ('Calibrating', pedal.job_calibrate_measure, (args.get('seconds', 5),), 20),
                     '/api/calibrate/apply': ('Applying input gain', pedal.job_calibrate_apply, (int(args.get('gain_db', 0)),), 15),
                 }

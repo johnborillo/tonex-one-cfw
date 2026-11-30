@@ -87,7 +87,36 @@ static bool g_a2_ok;
 /* Listening (!sA2L) lets A2 output reach the DAC, but only with ADC input, sample
  * output on, and the model's own rate (48 kHz). !sA2N = measure only (DAC zero).
  * Input trim (!sT+n / !sT-n, 6 dB steps, -12..+18 dB) scales the model input only. */
-static volatile int g_a2_listen, g_a2_trim;      /* trim in 6 dB steps */
+static volatile int g_a2_listen;
+/* Model input trim (drive) in 0.5 dB units, -24..+24 dB: !sDxx (xx hex, trim = (xx - 0x30) / 2 dB),
+ * legacy !sT+n/-n = 6 dB steps. Exact float32(10^(dB/20)) table so host replay can match. */
+static volatile int g_a2_trim_hd;
+static const float dsp_trim_gain[97] = {  /* index = half-dB + 48 */
+  0x1.0270ac0000000p-4f, 0x1.11c0f00000000p-4f, 0x1.21f97e0000000p-4f, 0x1.33281c0000000p-4f,
+  0x1.455b5a0000000p-4f, 0x1.58a2ac0000000p-4f, 0x1.6d0e700000000p-4f, 0x1.82aff60000000p-4f,
+  0x1.99999a0000000p-4f, 0x1.b1dece0000000p-4f, 0x1.cb942a0000000p-4f, 0x1.e6cf7e0000000p-4f,
+  0x1.01d3f20000000p-3f, 0x1.111aee0000000p-3f, 0x1.2149a60000000p-3f, 0x1.326dd80000000p-3f,
+  0x1.44960c0000000p-3f, 0x1.57d1ae0000000p-3f, 0x1.6c310e0000000p-3f, 0x1.81c5760000000p-3f,
+  0x1.98a1360000000p-3f, 0x1.b0d7b20000000p-3f, 0x1.ca7d760000000p-3f, 0x1.e5a8480000000p-3f,
+  0x1.0137980000000p-2f, 0x1.1075500000000p-2f, 0x1.209a380000000p-2f, 0x1.31b4040000000p-2f,
+  0x1.43d1360000000p-2f, 0x1.57012e0000000p-2f, 0x1.6b54340000000p-2f, 0x1.80db860000000p-2f,
+  0x1.97a9680000000p-2f, 0x1.afd1360000000p-2f, 0x1.c9676c0000000p-2f, 0x1.e481c40000000p-2f,
+  0x1.009b9c0000000p-1f, 0x1.0fd0160000000p-1f, 0x1.1feb340000000p-1f, 0x1.30faa00000000p-1f,
+  0x1.430cd80000000p-1f, 0x1.56312c0000000p-1f, 0x1.6a77de0000000p-1f, 0x1.7ff2220000000p-1f,
+  0x1.96b2300000000p-1f, 0x1.aecb580000000p-1f, 0x1.c8520a0000000p-1f, 0x1.e35bf20000000p-1f,
+  0x1.0000000000000p+0f, 0x1.0f2b400000000p+0f, 0x1.1f3c9a0000000p+0f, 0x1.3041ae0000000p+0f,
+  0x1.4248f00000000p+0f, 0x1.5561aa0000000p+0f, 0x1.699c100000000p+0f, 0x1.7f094c0000000p+0f,
+  0x1.95bb900000000p+0f, 0x1.adc61a0000000p+0f, 0x1.c73d520000000p+0f, 0x1.e236d40000000p+0f,
+  0x1.fec9820000000p+0f, 0x1.0e86d00000000p+1f, 0x1.1e8e6a0000000p+1f, 0x1.2f892c0000000p+1f,
+  0x1.41857e0000000p+1f, 0x1.5492a40000000p+1f, 0x1.68c0c60000000p+1f, 0x1.7e21040000000p+1f,
+  0x1.94c5840000000p+1f, 0x1.acc17a0000000p+1f, 0x1.c629400000000p+1f, 0x1.e112660000000p+1f,
+  0x1.fd93c20000000p+1f, 0x1.0de2c20000000p+2f, 0x1.1de0a40000000p+2f, 0x1.2ed11a0000000p+2f,
+  0x1.40c2840000000p+2f, 0x1.53c41c0000000p+2f, 0x1.67e6000000000p+2f, 0x1.7d394a0000000p+2f,
+  0x1.93d00e0000000p+2f, 0x1.abbd780000000p+2f, 0x1.c515d60000000p+2f, 0x1.dfeeaa0000000p+2f,
+  0x1.fc5ebc0000000p+2f, 0x1.0d3f180000000p+3f, 0x1.1d33460000000p+3f, 0x1.2e19780000000p+3f,
+  0x1.4000000000000p+3f, 0x1.52f6100000000p+3f, 0x1.670bc00000000p+3f, 0x1.7c521a0000000p+3f,
+  0x1.92db2c0000000p+3f, 0x1.aaba140000000p+3f, 0x1.c403140000000p+3f, 0x1.decba00000000p+3f,
+  0x1.fb2a740000000p+3f};
 static dsp_dc_blocker g_a2_dc, g_a2_dc_r;
 static volatile uint32_t g_a2_prewarm_cycles;
 /* Kernel code location (!sXIT = ITCM copy, default when available; !sXDT = original in DTCM). Same machine code;
@@ -232,9 +261,9 @@ static void dsp_run_block(uint32_t b) {
 #ifdef TONEX_DSP_A2
   if (g_proc_nam == 2 && g_a2_ok) {
     unsigned idx = dsp_ring_begin(&g_ring, b);
-    int trim = g_a2_trim;
-    if (trim) {
-      float t = dsp_shift_gain(-trim);
+    int hd = g_a2_trim_hd;
+    if (hd && hd >= -48 && hd <= 48) {
+      float t = dsp_trim_gain[hd + 48];
       for (unsigned k = 0; k < DSP_BLOCK_FRAMES; k++) g_ring.in[idx][k] *= t;
     }
     dsp_a2_fn fn = g_a2_code_itcm && g_a2_itcm_fn ? g_a2_itcm_fn : nam_a2_block_hot;
@@ -474,7 +503,16 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   if (*pend == 's' && wbuf[0] == 'T' && (wbuf[1] == '+' || wbuf[1] == '-') && wbuf[2] >= '0' && wbuf[2] <= '3') {
     int steps = wbuf[2] - '0';
     if (wbuf[1] == '-') steps = -steps;
-    if (steps >= -2) g_a2_trim = steps;
+    if (steps >= -2) g_a2_trim_hd = 12 * steps;
+  }
+  if (*pend == 's' && wbuf[0] == 'D') {
+    int v = 0, ok = 1;
+    for (int q = 1; q < 3; q++) {
+      char h = wbuf[q];
+      int d = h >= '0' && h <= '9' ? h - '0' : h >= 'a' && h <= 'f' ? h - 'a' + 10 : h >= 'A' && h <= 'F' ? h - 'A' + 10 : -1;
+      if (d < 0) ok = 0; else v = v * 16 + d;
+    }
+    if (ok && v <= 96) g_a2_trim_hd = v - 48;
   }
 #endif
   if (*pend == 's' && (wbuf[0] == '+' || wbuf[0] == '-') && wbuf[1] >= '0' && wbuf[1] <= '9' && wbuf[2] >= '0' && wbuf[2] <= '9') {
@@ -548,8 +586,10 @@ static int dsp_status(char *line, int size) {
   g_proc_win = 0; g_isr_win = 0;
 #if defined(TONEX_DSP_A2)
   if (n > 0) { dsp_cdc_room((uint32_t)n); tud_cdc_write(line, (uint32_t)(n < size ? n : size - 1)); tud_cdc_write_flush(); }
-  n = snprintf(line, (size_t)size, "A2 a2_models=%d a2_stereo=%d cap=%c bal=L-%u/R-%udB a2_trim=%+ddB a2_prewarm_cycles=%lu a2_code=%s a2_prof=%lu/%lu/%lu/%lu\r\n",
-    NAM_A2_MODELS, g_a2_stereo, g_cap_right ? 'R' : 'L', (unsigned)g_bal_l, (unsigned)g_bal_r, 6 * g_a2_trim, (unsigned long)g_a2_prewarm_cycles,
+  n = snprintf(line, (size_t)size, "A2 a2_models=%d a2_stereo=%d cap=%c bal=L-%u/R-%udB a2_trim=%c%d.%ddB a2_prewarm_cycles=%lu a2_code=%s a2_prof=%lu/%lu/%lu/%lu\r\n",
+    NAM_A2_MODELS, g_a2_stereo, g_cap_right ? 'R' : 'L', (unsigned)g_bal_l, (unsigned)g_bal_r,
+    g_a2_trim_hd < 0 ? '-' : '+', (g_a2_trim_hd < 0 ? -g_a2_trim_hd : g_a2_trim_hd) / 2,
+    (g_a2_trim_hd & 1) ? 5 : 0, (unsigned long)g_a2_prewarm_cycles,
     g_a2_code_itcm ? "itcm" : g_a2_itcm_fn ? "dtcm(itcm_ready)" : "dtcm",
     (unsigned long)g_a2_state.prof[0], (unsigned long)g_a2_state.prof[1],
     (unsigned long)g_a2_state.prof[2], (unsigned long)g_a2_state.prof[3]);
