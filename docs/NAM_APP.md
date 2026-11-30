@@ -26,7 +26,7 @@ persistence across power cycles.
 
 ## Verification (2026-11-30)
 
-- 70 host tests incl. `tools/tests/test_nam_app.py` (simulated pedal: uploads with CRC,
+- 69 host tests incl. `tools/tests/test_nam_app.py` (simulated pedal: uploads with CRC,
   modes, bypass, mute, levels, calibration muting/readback/no persistence, HTTP routes,
   cross-origin POST refusal).
 - Silent hardware smoke on home-pc (separate instance/library/port, output muted):
