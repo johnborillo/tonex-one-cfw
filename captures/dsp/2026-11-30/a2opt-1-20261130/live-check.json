@@ -1,0 +1,33 @@
+{
+  "fixture": {
+    "model": "A2-Lite 94_Match_C30_J_5_ES412, optimized kernel (vmaxnm), prewarm, captured at -18 dB"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "scope": "live 44.1 kHz block transport, deferred scheduling, deterministic test vector, DAC words zero (48 kHz model); numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "a2-opt-dtcm.txt": {
+      "capture_start_frame": 177908,
+      "samples": 4096,
+      "exact_words": 270,
+      "max_abs_error": 1.564621925354004e-07,
+      "rms_error": 3.689008325151422e-08,
+      "clamped": 0,
+      "output_peak": 0.23608802258968353,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    },
+    "a2-opt-itcm.txt": {
+      "capture_start_frame": 187572,
+      "samples": 4096,
+      "exact_words": 304,
+      "max_abs_error": 1.341104507446289e-07,
+      "rms_error": 3.674315110659687e-08,
+      "clamped": 0,
+      "output_peak": 0.2046237736940384,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true
+}

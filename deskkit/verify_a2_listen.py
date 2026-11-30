@@ -56,7 +56,11 @@ def main():
         state = re.findall(r'^(\[a [^\r\n]+)\r?\n', report, re.M)
         if not dsp or not state:
             raise ValueError('Missing DSP/audio status')
-        return v.parse_dsp(dsp[-1]), state[-1]
+        d = v.parse_dsp(dsp[-1])
+        a2 = re.findall(r'^(A2 [^\r\n]+)\r?\n', report, re.M)   # A2 fields on their own line (CDC 512 B)
+        if a2:
+            d.update(v.parse_dsp(a2[-1]))
+        return d, state
 
     def command(s, text, **want):
         s.reset_input_buffer()

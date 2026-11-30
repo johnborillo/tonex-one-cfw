@@ -21,7 +21,9 @@ MEMORY
 SECTIONS
 {
   .interrupts : { . = ALIGN(4); __VECTOR_TABLE = .; __Vectors = .; KEEP(*(.isr_vector)) . = ALIGN(4); } > m_core
-  .text : { . = ALIGN(4); *(.text) *(.text*) *(.rodata) *(.rodata*) *(CodeQuickAccess) *(.glue_7) *(.glue_7t) *(.eh_frame) KEEP(*(.init)) KEEP(*(.fini)) . = ALIGN(4); } > m_core
+  .text : { . = ALIGN(4); *(.text) *(.text*) *(.rodata) *(.rodata*) *(CodeQuickAccess) *(.glue_7) *(.glue_7t) *(.eh_frame) KEEP(*(.init)) KEEP(*(.fini))
+           __a2hot_start = .; KEEP(*(.a2hot)) __a2hot_end = .;  /* empty unless an A2 image: copied to ITCM at runtime */
+           . = ALIGN(4); } > m_core
   .ARM.extab : { *(.ARM.extab* .gnu.linkonce.armextab.*) } > m_core
   .ARM : { __exidx_start = .; *(.ARM.exidx*) __exidx_end = .; } > m_core
   .ctors : { __CTOR_LIST__ = .; KEEP(*crtbegin.o(.ctors)) KEEP(*crtbegin?.o(.ctors)) KEEP(*(EXCLUDE_FILE(*crtend?.o *crtend.o) .ctors)) KEEP(*(SORT(.ctors.*))) KEEP(*(.ctors)) __CTOR_END__ = .; } > m_core

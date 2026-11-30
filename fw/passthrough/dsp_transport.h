@@ -44,6 +44,9 @@ static const nam_lstm_model *g_nam_model = &nam_fixture_model;
  * image (GPR17 = 0xFFFFAAAA: 256 KB DTCM + 256 KB ITCM). The state lives in NOLOAD
  * regions beyond the loaded image (fw/tonex_dtcm.ld), so it is only touched after
  * dsp_flexram_ok() confirms the banks exist. Output never reaches the DAC here. */
+#define NAM_A2_HOT_SECTION ".a2hot"   /* kernel entry in its own section, copied to ITCM */
+#define NAM_A2_CYCLES() (DWT->CYCCNT)  /* per-stage kernel profile in the status line */
+#define NAM_A2_HAVE_VMAXNM 1           /* -mfpu=fpv5-d16: VMAXNM exists (assembler rejects it otherwise) */
 #ifdef TONEX_A2_SYNTH
 #include "nam_a2_synth.h"
 __attribute__((section(".dtcm_hi"))) static float g_a2_weights[NAM_A2_WEIGHTS];
@@ -66,6 +69,23 @@ static bool g_a2_ok;
 static volatile int g_a2_listen, g_a2_trim;      /* trim in 6 dB steps */
 static dsp_dc_blocker g_a2_dc;
 static volatile uint32_t g_a2_prewarm_cycles;
+/* Kernel code location (!sXIT = ITCM copy, !sXDT = original in DTCM). Same machine code;
+ * the copy keeps the original 8-byte alignment so PC-relative literal loads still work. */
+typedef void (*dsp_a2_fn)(const nam_a2_model *, nam_a2_state *, const float *, float *, unsigned);
+extern char __a2hot_start[], __a2hot_end[];
+__attribute__((section(".itcm_bss"), aligned(8))) static uint8_t g_a2_itcm_code[16384];
+static dsp_a2_fn g_a2_itcm_fn;
+static volatile int g_a2_code_itcm;
+static void dsp_a2_itcm_init(void) {
+  uintptr_t start = (uintptr_t)__a2hot_start, end = (uintptr_t)__a2hot_end, off = start & 7u;
+  uintptr_t fn = (uintptr_t)nam_a2_block_hot & ~1u;
+  if (end <= start || end - start + off > sizeof g_a2_itcm_code || fn < start || fn >= end) return;
+  volatile uint8_t *dst = g_a2_itcm_code + off;
+  for (uintptr_t k = 0; k < end - start; k++) dst[k] = ((const uint8_t *)start)[k];
+  for (uintptr_t k = 0; k < end - start; k++) if (dst[k] != ((const uint8_t *)start)[k]) return;
+  __DSB(); __ISB();
+  g_a2_itcm_fn = (dsp_a2_fn)((uintptr_t)g_a2_itcm_code + off + (fn - start) + 1u);   /* Thumb */
+}
 static bool dsp_flexram_ok(void) {
   uint32_t gpr16 = IOMUXC_GPR->GPR16, gpr17 = IOMUXC_GPR->GPR17;
   uint32_t itcmcr = *(volatile uint32_t *)0xE000EF90u, dtcmcr = *(volatile uint32_t *)0xE000EF94u;
@@ -141,7 +161,8 @@ static void dsp_run_block(uint32_t b) {
       float t = dsp_shift_gain(-trim);
       for (unsigned k = 0; k < DSP_BLOCK_FRAMES; k++) g_ring.in[idx][k] *= t;
     }
-    nam_a2_block(&g_a2_model, &g_a2_state, g_ring.in[idx], g_ring.out[idx], DSP_BLOCK_FRAMES);
+    dsp_a2_fn fn = g_a2_code_itcm && g_a2_itcm_fn ? g_a2_itcm_fn : nam_a2_block_hot;
+    fn(&g_a2_model, &g_a2_state, g_ring.in[idx], g_ring.out[idx], DSP_BLOCK_FRAMES);
     if (g_a2_listen) dsp_dc_block(&g_a2_dc, g_ring.out[idx], DSP_BLOCK_FRAMES, DSP_DC_R_48K);
     published = dsp_ring_publish(&g_ring, b);
   } else
@@ -255,6 +276,7 @@ static void dsp_init(void) {
   NVIC_SetPriority(PendSV_IRQn, 14);             /* below USB (0), SAI (1); above SysTick (15) */
 #ifdef TONEX_DSP_A2
   g_a2_ok = dsp_flexram_ok();
+  if (g_a2_ok) dsp_a2_itcm_init();
 #ifdef TONEX_A2_SYNTH
   if (g_a2_ok) nam_a2_synth(g_a2_weights);
 #endif
@@ -314,6 +336,8 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 2; g_a2_listen = wbuf[2] == 'L';
     if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
   }
+  if (*pend == 's' && wbuf[0] == 'X' && (wbuf[1] == 'I' || wbuf[1] == 'D') && wbuf[2] == 'T')
+    g_a2_code_itcm = wbuf[1] == 'I' && g_a2_itcm_fn;   /* next block onwards; same code either way */
   if (*pend == 's' && wbuf[0] == 'T' && (wbuf[1] == '+' || wbuf[1] == '-') && wbuf[2] >= '0' && wbuf[2] <= '3') {
     int steps = wbuf[2] - '0';
     if (wbuf[1] == '-') steps = -steps;
@@ -341,29 +365,44 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   return true;
 }
 
+/* Status: writes the DSP line itself (each CDC write must stay < 512 B, the TinyUSB
+ * TX FIFO), then formats the model line into `line` for main.c to send. */
 static int dsp_status(char *line, int size) {
   static const char *const names[] = {"dry", "deferred", "inline"};
   uint32_t deadline = (uint32_t)((uint64_t)SystemCoreClock * DSP_BLOCK_FRAMES / g_rate);
+#if defined(TONEX_DSP_A2)
+  const char *model = g_proc_nam == 2 ? (g_a2_listen ? "a2listen" : DSP_A2_NAME) : g_a2_ok ? "a2ready" : "a2unavailable";
+  unsigned hidden = NAM_A2_C;
+  int dac = g_out && !g_dsp_src && (!g_proc_nam || (g_proc_nam == 2 && g_a2_listen && g_rate == g_a2_model.sample_rate));
+#elif defined(TONEX_DSP_NAM)
+  const char *model = g_nam_model == &nam_fixture_model ? "fixture" : "synth";
+  unsigned hidden = g_nam_model->hidden;
+  int dac = g_out && !g_dsp_src && !g_proc_nam;
+#else
+  const char *model = "none"; unsigned hidden = 0; int dac = g_out && !g_dsp_src && !g_proc_nam;
+#endif
   int n = snprintf(line, (size_t)size,
     "DSP rate=%lu mode=%s src=%s proc=%s%+ddB block=%u latency_frames=%u blocks=%lu processed=%lu skipped=%lu late=%lu unpublished=%lu "
-    "proc_last=%lu proc_win=%lu proc_max=%lu isr_win=%lu isr_max=%lu deadline_cycles=%lu load=%lu guard=%lu clips=%lu nonfinite=%lu stack_used=%lu nam_model=%s nam_hidden=%u dac=%d a2_trim=%+ddB a2_prewarm_cycles=%lu\r\n",
+    "proc_last=%lu proc_win=%lu proc_max=%lu isr_win=%lu isr_max=%lu deadline_cycles=%lu load=%lu guard=%lu clips=%lu nonfinite=%lu stack_used=%lu nam_model=%s nam_hidden=%u dac=%d\r\n",
     (unsigned long)g_rate, names[g_dsp_mode], g_dsp_src ? "test" : "adc", g_proc_nam ? "nam" : g_proc.kind == DSP_PROC_GAIN ? "gain" : "bypass", g_proc_nam ? 0 : g_proc_db,
     DSP_BLOCK_FRAMES, DSP_LATENCY_FRAMES, (unsigned long)g_ring.block, (unsigned long)g_dsp_processed,
     (unsigned long)g_dsp_skipped, (unsigned long)g_ring.late, (unsigned long)g_dsp_unpublished,
     (unsigned long)g_proc_last, (unsigned long)g_proc_win, (unsigned long)g_proc_max,
     (unsigned long)g_isr_win, (unsigned long)g_isr_max, (unsigned long)deadline,
     (unsigned long)g_dsp_load, (unsigned long)g_dsp_guard, (unsigned long)g_ring.clips, (unsigned long)g_ring.nonfinite, (unsigned long)dsp_stack_used(),
-#if defined(TONEX_DSP_A2)
-    g_proc_nam == 2 ? (g_a2_listen ? "a2listen" : DSP_A2_NAME) : g_a2_ok ? "a2ready" : "a2unavailable", (unsigned)NAM_A2_C,
-    g_out && !g_dsp_src && (!g_proc_nam || (g_proc_nam == 2 && g_a2_listen && g_rate == g_a2_model.sample_rate)),
-    6 * g_a2_trim, (unsigned long)g_a2_prewarm_cycles);
-#elif defined(TONEX_DSP_NAM)
-    g_nam_model == &nam_fixture_model ? "fixture" : "synth", g_nam_model->hidden,
-    g_out && !g_dsp_src && !g_proc_nam, 0, 0ul);
-#else
-    "none", 0u, g_out && !g_dsp_src && !g_proc_nam, 0, 0ul);
-#endif
+    model, hidden, dac);
   g_proc_win = 0; g_isr_win = 0;
+#if defined(TONEX_DSP_A2)
+  if (n > 0) { tud_cdc_write(line, (uint32_t)(n < size ? n : size - 1)); tud_cdc_write_flush(); }
+  n = snprintf(line, (size_t)size, "A2 a2_trim=%+ddB a2_prewarm_cycles=%lu a2_code=%s a2_prof=%lu/%lu/%lu/%lu\r\n",
+    6 * g_a2_trim, (unsigned long)g_a2_prewarm_cycles,
+    g_a2_code_itcm ? "itcm" : g_a2_itcm_fn ? "dtcm(itcm_ready)" : "dtcm",
+    (unsigned long)g_a2_state.prof[0], (unsigned long)g_a2_state.prof[1],
+    (unsigned long)g_a2_state.prof[2], (unsigned long)g_a2_state.prof[3]);
+  /* main.c writes this line next: give the DSP line time to leave the 512 B FIFO */
+  for (uint32_t t0 = tusb_time_millis_api(); n > 0 && tud_cdc_write_available() < (uint32_t)n
+       && (uint32_t)(tusb_time_millis_api() - t0) < 20u;) tud_task();
+#endif
   return n;
 }
 #endif
