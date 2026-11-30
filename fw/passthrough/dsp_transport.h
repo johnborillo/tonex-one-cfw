@@ -91,6 +91,27 @@ static volatile int g_a2_listen;
 /* Model input trim (drive) in 0.5 dB units, -24..+24 dB: !sDxx (xx hex, trim = (xx - 0x30) / 2 dB),
  * legacy !sT+n/-n = 6 dB steps. Exact float32(10^(dB/20)) table so host replay can match. */
 static volatile int g_a2_trim_hd;
+/* Per-amp (per-slot) controls, 0.5 dB units, -24..+24 dB, same table:
+ *   !sExx / !sFxx = slot A / B input (drive, multiplies the master trim)
+ *   !sGxx / !sHxx = slot A / B output (level; only while a model plays, so bypass stays at
+ *                   the master level). Runtime values: the desktop app re-applies them. */
+static volatile int8_t g_slot_in_hd[2], g_slot_out_hd[2];
+static float g_a2_in_l[DSP_BLOCK_FRAMES], g_a2_in_r[DSP_BLOCK_FRAMES];   /* PendSV only */
+#ifdef TONEX_A2_RUNTIME
+#define DSP_MONO_SLOT g_a2_selected
+#else
+#define DSP_MONO_SLOT 0u
+#endif
+static int dsp_hex2(const char *h) {     /* two hex digits -> 0..255, -1 if invalid */
+  int v = 0;
+  for (int q = 0; q < 2; q++) {
+    char c = h[q];
+    int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+    if (d < 0) return -1;
+    v = v * 16 + d;
+  }
+  return v;
+}
 static const float dsp_trim_gain[97] = {  /* index = half-dB + 48 */
   0x1.0270ac0000000p-4f, 0x1.11c0f00000000p-4f, 0x1.21f97e0000000p-4f, 0x1.33281c0000000p-4f,
   0x1.455b5a0000000p-4f, 0x1.58a2ac0000000p-4f, 0x1.6d0e700000000p-4f, 0x1.82aff60000000p-4f,
@@ -261,17 +282,31 @@ static void dsp_run_block(uint32_t b) {
 #ifdef TONEX_DSP_A2
   if (g_proc_nam == 2 && g_a2_ok) {
     unsigned idx = dsp_ring_begin(&g_ring, b);
+    /* model input = guitar * master trim * that amp's trim (float32, in this order) */
     int hd = g_a2_trim_hd;
-    if (hd && hd >= -48 && hd <= 48) {
-      float t = dsp_trim_gain[hd + 48];
-      for (unsigned k = 0; k < DSP_BLOCK_FRAMES; k++) g_ring.in[idx][k] *= t;
+    if (hd < -48 || hd > 48) hd = 0;
+    unsigned ls = g_a2_stereo ? 0u : DSP_MONO_SLOT;
+    int hl = g_slot_in_hd[ls & 1u], hr = g_slot_in_hd[1];
+    if (hl < -48 || hl > 48) hl = 0;
+    if (hr < -48 || hr > 48) hr = 0;
+    const float *raw = g_ring.in[idx], *in_l = raw, *in_r = raw;
+    if (hd || hl) {                       /* no trim set: the raw block, bit-identical to before */
+      float tl = dsp_trim_gain[hd + 48] * dsp_trim_gain[hl + 48];
+      for (unsigned k = 0; k < DSP_BLOCK_FRAMES; k++) g_a2_in_l[k] = raw[k] * tl;
+      in_l = g_a2_in_l;
     }
+    if (hd || hr) {
+      float tr = dsp_trim_gain[hd + 48] * dsp_trim_gain[hr + 48];
+      for (unsigned k = 0; k < DSP_BLOCK_FRAMES; k++) g_a2_in_r[k] = raw[k] * tr;
+      in_r = g_a2_in_r;
+    }
+    (void)in_r;
     dsp_a2_fn fn = g_a2_code_itcm && g_a2_itcm_fn ? g_a2_itcm_fn : nam_a2_block_hot;
-    fn(&g_a2_model, &g_a2_state, g_ring.in[idx], g_ring.out[idx], DSP_BLOCK_FRAMES);
+    fn(&g_a2_model, &g_a2_state, in_l, g_ring.out[idx], DSP_BLOCK_FRAMES);
     if (g_a2_listen) dsp_dc_block(&g_a2_dc, g_ring.out[idx], DSP_BLOCK_FRAMES, DSP_DC_R_48K);
 #if NAM_A2_MODELS > 1
     if (g_a2_stereo) {           /* same (trimmed) input block, second model, second output */
-      fn(&nam_a2_models[1], &g_a2_state_r, g_ring.in[idx], g_ring.out2[idx], DSP_BLOCK_FRAMES);
+      fn(&nam_a2_models[1], &g_a2_state_r, in_r, g_ring.out2[idx], DSP_BLOCK_FRAMES);
       if (g_a2_listen) dsp_dc_block(&g_a2_dc_r, g_ring.out2[idx], DSP_BLOCK_FRAMES, DSP_DC_R_48K);
     }
 #endif
@@ -321,9 +356,21 @@ static void dsp_sai_isr(void) {
   const int stereo = 0;
 #endif
   const unsigned bal_l = g_bal_l, bal_r = g_bal_r;
-  const float gain_l = out_gain * dsp_db_atten[bal_l < 16u ? bal_l : 0u];
-  const float gain_r = out_gain * dsp_db_atten[bal_r < 16u ? bal_r : 0u];
-  const int split = stereo || bal_l != bal_r;      /* left and right words differ */
+  float amp_l = 1.0f, amp_r = 1.0f;                /* per-amp output, only while a model plays */
+  int ol = 0, orr = 0;
+#ifdef TONEX_DSP_A2
+  if (g_proc_nam == 2) {
+    unsigned ls = stereo ? 0u : DSP_MONO_SLOT, rs = stereo ? 1u : ls;
+    ol = g_slot_out_hd[ls & 1u]; orr = g_slot_out_hd[rs & 1u];
+    if (ol < -48 || ol > 48) ol = 0;
+    if (orr < -48 || orr > 48) orr = 0;
+    amp_l = dsp_trim_gain[ol + 48];
+    amp_r = dsp_trim_gain[orr + 48];
+  }
+#endif
+  const float gain_l = out_gain * dsp_db_atten[bal_l < 16u ? bal_l : 0u] * amp_l;
+  const float gain_r = out_gain * dsp_db_atten[bal_r < 16u ? bal_r : 0u] * amp_r;
+  const int split = stereo || bal_l != bal_r || ol != orr;   /* left and right words differ */
   while (S->RCSR & I2S_RCSR_FRF_MASK) {
     int32_t in[16];
     for (int i = 0; i < 16; i++) in[i] = (int32_t)S->RDR[0];
@@ -436,6 +483,9 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     if (c == 'A' || c == 'R') {                    /* safe profile: 44.1 kHz, no model on the DAC */
       g_rate_req = 44100; g_bal_l = 0; g_bal_r = 0;
 #ifdef TONEX_DSP_A2
+      g_slot_in_hd[0] = g_slot_in_hd[1] = g_slot_out_hd[0] = g_slot_out_hd[1] = 0; g_a2_trim_hd = 0;
+#endif
+#ifdef TONEX_DSP_A2
       g_a2_listen = 0;
 #endif
     }
@@ -505,14 +555,13 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     if (wbuf[1] == '-') steps = -steps;
     if (steps >= -2) g_a2_trim_hd = 12 * steps;
   }
-  if (*pend == 's' && wbuf[0] == 'D') {
-    int v = 0, ok = 1;
-    for (int q = 1; q < 3; q++) {
-      char h = wbuf[q];
-      int d = h >= '0' && h <= '9' ? h - '0' : h >= 'a' && h <= 'f' ? h - 'a' + 10 : h >= 'A' && h <= 'F' ? h - 'A' + 10 : -1;
-      if (d < 0) ok = 0; else v = v * 16 + d;
+  if (*pend == 's' && (wbuf[0] == 'D' || (wbuf[0] >= 'E' && wbuf[0] <= 'H'))) {
+    int v = dsp_hex2(wbuf + 1);
+    if (v >= 0 && v <= 96) {
+      if (wbuf[0] == 'D') g_a2_trim_hd = v - 48;
+      else if (wbuf[0] <= 'F') g_slot_in_hd[wbuf[0] - 'E'] = (int8_t)(v - 48);
+      else g_slot_out_hd[wbuf[0] - 'G'] = (int8_t)(v - 48);
     }
-    if (ok && v <= 96) g_a2_trim_hd = v - 48;
   }
 #endif
   if (*pend == 's' && (wbuf[0] == '+' || wbuf[0] == '-') && wbuf[1] >= '0' && wbuf[1] <= '9' && wbuf[2] >= '0' && wbuf[2] <= '9') {
@@ -586,10 +635,12 @@ static int dsp_status(char *line, int size) {
   g_proc_win = 0; g_isr_win = 0;
 #if defined(TONEX_DSP_A2)
   if (n > 0) { dsp_cdc_room((uint32_t)n); tud_cdc_write(line, (uint32_t)(n < size ? n : size - 1)); tud_cdc_write_flush(); }
-  n = snprintf(line, (size_t)size, "A2 a2_models=%d a2_stereo=%d cap=%c bal=L-%u/R-%udB a2_trim=%c%d.%ddB a2_prewarm_cycles=%lu a2_code=%s a2_prof=%lu/%lu/%lu/%lu\r\n",
+  n = snprintf(line, (size_t)size, "A2 a2_models=%d a2_stereo=%d cap=%c bal=L-%u/R-%udB a2_trim=%c%d.%ddB amp_in=%d/%d amp_out=%d/%d a2_prewarm_cycles=%lu a2_code=%s a2_prof=%lu/%lu/%lu/%lu\r\n",
     NAM_A2_MODELS, g_a2_stereo, g_cap_right ? 'R' : 'L', (unsigned)g_bal_l, (unsigned)g_bal_r,
     g_a2_trim_hd < 0 ? '-' : '+', (g_a2_trim_hd < 0 ? -g_a2_trim_hd : g_a2_trim_hd) / 2,
-    (g_a2_trim_hd & 1) ? 5 : 0, (unsigned long)g_a2_prewarm_cycles,
+    (g_a2_trim_hd & 1) ? 5 : 0,
+    (int)g_slot_in_hd[0], (int)g_slot_in_hd[1], (int)g_slot_out_hd[0], (int)g_slot_out_hd[1],  /* half-dB */
+    (unsigned long)g_a2_prewarm_cycles,
     g_a2_code_itcm ? "itcm" : g_a2_itcm_fn ? "dtcm(itcm_ready)" : "dtcm",
     (unsigned long)g_a2_state.prof[0], (unsigned long)g_a2_state.prof[1],
     (unsigned long)g_a2_state.prof[2], (unsigned long)g_a2_state.prof[3]);

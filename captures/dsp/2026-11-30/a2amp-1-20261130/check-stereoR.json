@@ -1,0 +1,23 @@
+{
+  "fixture": {
+    "model": "stereo right J5: amp +2.5/-6.0"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "sample_rate": null,
+  "scope": "live block transport, deferred scheduling, deterministic test vector, DAC words zero; numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "stereoR.txt": {
+      "capture_start_frame": 717172,
+      "samples": 4096,
+      "exact_words": 279,
+      "max_abs_error": 1.4020779352807988e-07,
+      "rms_error": 3.599426542396049e-08,
+      "clamped": 0,
+      "output_peak": 0.22552427649497986,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true
+}

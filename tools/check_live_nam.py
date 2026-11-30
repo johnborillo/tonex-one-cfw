@@ -48,11 +48,14 @@ def frame_index(state, limit=50_000_000):
 
 
 INPUT_TRIM_DB = 0.0  # set by --input-trim-db: firmware multiplies the model input by float32(10^(dB/20))
+SLOT_INPUT_DB = 0.0  # --slot-input-db: per-amp drive; gain = float32(master gain * slot gain)
+SLOT_OUTPUT_DB = 0.0  # --slot-output-db: per-amp level; out gain = float32(2^-shift * balance) * slot gain
 
 
 def test_inputs(count):
     s, xs = 1, []
-    gain = struct.unpack('<f', struct.pack('<f', 10 ** (INPUT_TRIM_DB / 20)))[0] if INPUT_TRIM_DB else None
+    f = lambda x: struct.unpack('<f', struct.pack('<f', x))[0]
+    gain = f(f(10 ** (INPUT_TRIM_DB / 20)) * f(10 ** (SLOT_INPUT_DB / 20))) if (INPUT_TRIM_DB or SLOT_INPUT_DB) else None
     for _ in range(count):
         s = v.lcg_next(s)
         x = (v.test_word(s) >> 8) / 8388608.0
@@ -69,9 +72,14 @@ def f32(v):
     return struct.unpack('<f', struct.pack('<f', v))[0]
 
 
+def output_gain():
+    g = f32(f32(10 ** (-BALANCE_DB / 20)) * 2.0 ** -OUTPUT_SHIFT) if BALANCE_DB else 2.0 ** -OUTPUT_SHIFT
+    return f32(g * f32(10 ** (SLOT_OUTPUT_DB / 20))) if SLOT_OUTPUT_DB else g
+
+
 def expected_word(y):
-    if BALANCE_DB:
-        gain = f32(f32(10 ** (-BALANCE_DB / 20)) * 2.0 ** -OUTPUT_SHIFT)
+    if BALANCE_DB or SLOT_OUTPUT_DB:
+        gain = output_gain()
         f = f32(f32(y) * gain) * 2.0 ** 31
         return max(-v.LIMIT, min(v.LIMIT, math.floor(f)))
     f = f32(y) * 2.0 ** (31 - OUTPUT_SHIFT)  # OUTPUT_SHIFT set by --output-db
@@ -112,7 +120,7 @@ def check_capture(pairs, exe, directory):
             if word != want:
                 errors.append(float('inf'))
             continue
-        scale = 2.0 ** (31 - OUTPUT_SHIFT) * (f32(10 ** (-BALANCE_DB / 20)) if BALANCE_DB else 1.0)
+        scale = 2.0 ** 31 * output_gain()
         errors.append(abs(word / scale - y))
     return {'capture_start_frame': start, 'samples': len(pairs), 'exact_words': exact,
             'max_abs_error': max(errors), 'rms_error': math.sqrt(sum(e * e for e in errors) / len(errors)),
@@ -130,6 +138,8 @@ def main():
     parser.add_argument('--model-note', default=None, help='provenance text for the report (with --kernel)')
     parser.add_argument('--output-db', type=int, default=-12, help='firmware !l output gain during the capture (6 dB steps)')
     parser.add_argument('--input-trim-db', type=float, default=0.0, help='firmware model input trim (0.5 dB steps)')
+    parser.add_argument('--slot-input-db', type=float, default=0.0, help='per-amp drive of the captured slot')
+    parser.add_argument('--slot-output-db', type=float, default=0.0, help='per-amp level of the captured side')
     parser.add_argument('--balance-db', type=int, default=0, help='firmware balance attenuation (0..15 dB) on the captured side')
     parser.add_argument('--sample-rate', type=int, choices=(44100, 48000), help='actual transport rate for the report')
     parser.add_argument('--relative-tolerance', type=float, help='pass if max error <= this x output peak (instead of 1e-5 absolute)')
@@ -138,9 +148,11 @@ def main():
     if args.output_db % 6:
         parser.error('--output-db must be a multiple of 6')
     OUTPUT_SHIFT = -args.output_db // 6
-    global BALANCE_DB, INPUT_TRIM_DB
+    global BALANCE_DB, INPUT_TRIM_DB, SLOT_INPUT_DB, SLOT_OUTPUT_DB
     BALANCE_DB = args.balance_db
     INPUT_TRIM_DB = args.input_trim_db
+    SLOT_INPUT_DB = args.slot_input_db
+    SLOT_OUTPUT_DB = args.slot_output_db
     if args.kernel:
         fixture = {'model': args.model_note or str(args.kernel)}
     elif args.synthetic_hidden:

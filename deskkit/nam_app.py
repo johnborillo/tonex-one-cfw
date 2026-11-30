@@ -62,6 +62,19 @@ def trim_token(db):
     return f'sD{half + 48:02x}'
 
 
+def amp_tokens(slot, input_db=0.0, output_db=0.0):
+    """Per-amp (slot) input drive and output level: !sE/F (A/B input), !sG/H (A/B output)."""
+    if slot not in (0, 1):
+        raise ValueError('slot must be A or B')
+    tokens = []
+    for letter, db in (('EF'[slot], input_db), ('GH'[slot], output_db)):
+        half = round(float(db) * 2)
+        if not TRIM_MIN_DB <= half / 2 <= TRIM_MAX_DB or abs(half / 2 - float(db)) > 1e-9:
+            raise ValueError('per-amp input/output must be -24..+24 dB in 0.5 dB steps')
+        tokens.append(f's{letter}{half + 48:02x}')
+    return tokens
+
+
 def gain_from_register(value):
     return ((value >> 4) & 15) * 3 - 6        # AK4619 MGN1L: 0010 = 0 dB, 3 dB steps
 
@@ -117,6 +130,10 @@ def apply_line(state, line):
         state['dsp']['stereo'] = f.get('a2_stereo') == '1'
         state['dsp']['bal'] = f.get('bal')
         state['dsp']['trim'] = f.get('a2_trim')
+        for key in ('amp_in', 'amp_out'):
+            parts = f.get(key, '').split('/')
+            if len(parts) == 2 and all(p.lstrip('-').isdigit() for p in parts):
+                state['dsp'][key] = [int(p) / 2 for p in parts]       # half-dB -> dB
     elif line.startswith('A2SLOT '):
         try:
             slot = json.loads(line[7:])
@@ -240,6 +257,20 @@ class Library:
 
     def assigned(self):
         return {int(k): v for k, v in self.index['assigned'].items()}
+
+    def set_amp(self, capture_id, input_db=None, output_db=None, native=False):
+        """Optional per-capture settings; absent = 0 dB (native). native=True clears both."""
+        with self.lock:
+            entry = self.get(capture_id)
+            if native:
+                entry.pop('input_db', None)
+                entry.pop('output_db', None)
+            if input_db is not None:
+                entry['input_db'] = float(input_db)
+            if output_db is not None:
+                entry['output_db'] = float(output_db)
+            self.save()
+            return entry
 
     def set_mode(self, mode):
         with self.lock:
@@ -443,6 +474,7 @@ class Pedal:
         blob, metadata, _ = convert_model(self.library.raw(capture_id), entry['name'], entry['name'])
         self._client().add(slot, blob, metadata)
         self.library.assign(slot, capture_id)
+        self._send(*amp_tokens(slot, entry.get('input_db', 0.0), entry.get('output_db', 0.0)))
         self._client().slots()
         if select and self.state['ui']['mode'] is None:
             self.job_mode('ab'[slot])
@@ -452,6 +484,7 @@ class Pedal:
         if slot not in (0, 1):
             raise ValueError('slot must be A or B')
         self._client().action(slot, 'X')
+        self._send(*amp_tokens(slot, 0.0, 0.0))
         self.library.assign(slot, None)
         self._client().slots()
         if self.state['ui']['mode'] in ('ab'[slot], 'stereo'):
@@ -473,6 +506,16 @@ class Pedal:
                         balance_db=old['balance_db'] if old['flags'] & 8 else None), 'u')
                     client.action(slot, 'E')
         client.slots()
+
+    def job_amp(self, slot, input_db=None, output_db=None, native=False):
+        """Per-amp controls for the capture in `slot`; saved with that capture (optional)."""
+        capture_id = self.library.assigned().get(slot)
+        if capture_id is None:
+            raise ValueError('load a capture into slot ' + 'AB'[slot] + ' first')
+        amp_tokens(slot, input_db or 0.0, output_db or 0.0)        # validate before saving
+        entry = self.library.set_amp(capture_id, input_db, output_db, native)
+        self._send(*amp_tokens(slot, entry.get('input_db', 0.0), entry.get('output_db', 0.0)))
+        return {'slot': slot, 'input_db': entry.get('input_db', 0.0), 'output_db': entry.get('output_db', 0.0)}
 
     def job_mode(self, mode):
         slots = self._client().slots()
@@ -602,6 +645,11 @@ def make_handler(pedal, page):
                     '/api/mute': ('Mute', pedal.job_mute, (bool(args.get('muted', True)),), 10),
                     '/api/output': ('Output', pedal.job_output, (float(args.get('db', 0)),), 5),
                     '/api/trim': ('Input', pedal.job_trim, (float(args.get('db', 0)),), 5),
+                    '/api/amp': ('Amp level', pedal.job_amp,
+                                 (int(args.get('slot', -1)),
+                                  None if args.get('input_db') is None else float(args['input_db']),
+                                  None if args.get('output_db') is None else float(args['output_db']),
+                                  bool(args.get('native'))), 5),
                     '/api/calibrate/measure': ('Calibrating', pedal.job_calibrate_measure, (args.get('seconds', 5),), 20),
                     '/api/calibrate/apply': ('Applying input gain', pedal.job_calibrate_apply, (int(args.get('gain_db', 0)),), 15),
                 }

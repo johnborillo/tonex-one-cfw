@@ -1,0 +1,23 @@
+{
+  "fixture": {
+    "model": "stereo left A3: amp -3.5/-3.0"
+  },
+  "tolerance_max_abs": 1e-05,
+  "latency_frames": 64,
+  "sample_rate": null,
+  "scope": "live block transport, deferred scheduling, deterministic test vector, DAC words zero; numerical agreement only, not a sound/latency claim",
+  "captures": {
+    "stereoL.txt": {
+      "capture_start_frame": 236504,
+      "samples": 4096,
+      "exact_words": 273,
+      "max_abs_error": 9.141087494238254e-08,
+      "rms_error": 2.5974920184084026e-08,
+      "clamped": 0,
+      "output_peak": 0.11060745269060135,
+      "passed": true,
+      "relative_tolerance": 0.0001
+    }
+  },
+  "passed": true
+}

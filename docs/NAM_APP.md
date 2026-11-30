@@ -41,10 +41,32 @@ persistence across power cycles.
 Firmware `!sDxx` sets the model input trim in 0.5 dB steps (−24…+24 dB; `xx` = hex of
 half-dB + 48). Legacy `!sT±n` still works but is now an exact 6.0 dB (×1.995) step
 rather than ×2. `tools/check_live_nam.py --input-trim-db` replays it on the host.
-Image: `deskkit/passthrough-nam.manifest.json`. Host tests pass; the on-pedal replay
-of a fractional trim is **pending** (the user was using the app when it was attempted).
+Image: `deskkit/passthrough-nam.manifest.json`. On-pedal replay of a fractional
+master trim (+3.5 dB) passed (see per-amp section below).
 
 Design answer recorded for the next step: calibration = global analog input gain (one
 physical input, affects both amps). Matching amps = per-amp **output** level; per-amp
 **input** (drive) is also useful in stereo. Both should be optional per-capture
 settings (absent = 0 dB/native) with the global Input/Output as masters.
+
+## Per-amp drive and level (2026-11-30)
+
+Each slot card has **Drive** (that amp's input) and **Level** (that amp's output),
+−24…+24 dB in 0.5 dB steps. Values are **saved with the capture** in the PC library as
+optional fields (`input_db`, `output_db`; absent = 0 dB native) and re-applied whenever
+that capture is loaded (including Start NAM). **Native levels** clears them. The master
+Input/Output stay on top; calibration stays global (one physical input).
+
+Firmware: `!sExx`/`!sFxx` = slot A/B input, `!sGxx`/`!sHxx` = slot A/B output (hex of
+half-dB + 48, same exact table as `!sDxx`). Model input = guitar × master trim × amp
+trim (float32, in that order); in stereo each amp gets its own scaled block. Amp level
+applies to that amp's side (stereo) or both ears (mono) **only while a model plays** —
+bypass stays at the master level. `!A`/`!R` reset all to 0 dB. Status: `A2 ... amp_in=a/b
+amp_out=c/d` (half-dB units).
+
+Silent pedal verification (`captures/dsp/2026-11-30/a2amp-1-20261130/`, Matchless pair):
+mono A with master +3.5 / amp −3.5 drive / −3.0 level replay within 9.5e-8; stereo
+left (−3.5/−3.0) 9.1e-8; stereo right (+2.5/−6.0) 1.4e-7; bypass exactly dry × master
+(amp level not applied); negative control (right replayed without its settings) fails
+as expected. `tools/check_live_nam.py --slot-input-db/--slot-output-db`.
+Not yet: the user's own use (attended).

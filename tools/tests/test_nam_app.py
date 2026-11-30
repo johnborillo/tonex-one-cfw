@@ -180,6 +180,10 @@ class PureHelpersTest(unittest.TestCase):
                 app.trim_token(bad)
         self.assertEqual(app.mode_tokens('stereo'), ['sA2S', 'r0', 'm1'])
         self.assertEqual(app.mode_tokens('b')[0], 'sU1S')
+        self.assertEqual(app.amp_tokens(0, -24, 24), ['sE00', 'sG60'])
+        s = app.new_state()
+        app.apply_line(s, 'A2 a2_models=2 a2_stereo=1 cap=L bal=L-0/R-0dB a2_trim=+0.0dB amp_in=7/0 amp_out=-12/3 a2_prewarm_cycles=1')
+        self.assertEqual((s['dsp']['amp_in'], s['dsp']['amp_out']), ([3.5, 0.0], [-6.0, 1.5]))
 
     def test_recommend_gain(self):
         self.assertEqual(app.recommend_gain(-19.4, 0), 12)      # -> about -7.4 dBFS
@@ -250,6 +254,17 @@ class AppWithFakePedalTest(unittest.TestCase):
         self.pedal.job_trim(2.5)
         self.assertIn(b'!sD35', self.fake.writes)
         self.assertEqual(self.pedal.state['ui']['trim_db'], 2.5)
+        r = self.pedal.job_amp(1, input_db=3.5, output_db=-6.0)
+        self.assertEqual((r['input_db'], r['output_db']), (3.5, -6.0))
+        self.assertIn(b'!sF37!sH24', self.fake.writes)                    # B: drive +3.5, level -6
+        self.assertEqual(self.lib.get(b['id'])['output_db'], -6.0)        # saved with the capture
+        self.pedal.job_load_slot(1, b['id'])                              # re-load re-applies them
+        self.assertEqual(self.fake.writes.count(b'!sF37!sH24'), 2)
+        self.pedal.job_amp(1, native=True)
+        self.assertNotIn('output_db', self.lib.get(b['id']))
+        self.assertIn(b'!sF30!sH30', self.fake.writes)
+        with self.assertRaises(ValueError):
+            self.pedal.job_amp(1, input_db=30)
         self.pedal.job_rename(b['id'], 'Amp B2')
         self.assertEqual(self.lib.get(b['id'])['name'], 'Amp B2')
         self.pedal.job_remove_slot(1)

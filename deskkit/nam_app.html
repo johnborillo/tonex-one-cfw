@@ -72,7 +72,11 @@
   .slot .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
   .slot .n { font-weight: 600; margin: 4px 0 2px; word-break: break-word; }
   .slot .d { font-size: 12px; color: var(--muted); }
-  .slot .acts { margin-top: 8px; }
+  .slot .acts { margin-top: 8px; display: flex; gap: 6px; }
+  .amp { margin-top: 8px; }
+  .amp .row { margin: 4px 0; }
+  .amp .row label { width: 46px; font-size: 12px; }
+  .amp .row .val { width: 58px; font-size: 12px; }
   .lib-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
@@ -135,8 +139,14 @@
         <button data-mode="stereo">Stereo · A left, B right</button>
       </div>
       <div class="slots">
-        <div class="slot" id="slot0"><div class="k">Slot A</div><div class="n">Empty</div><div class="d"></div><div class="acts"></div></div>
-        <div class="slot" id="slot1"><div class="k">Slot B</div><div class="n">Empty</div><div class="d"></div><div class="acts"></div></div>
+        <div class="slot" id="slot0"><div class="k">Slot A</div><div class="n">Empty</div><div class="d"></div>
+          <div class="amp"><div class="row"><label>Drive</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="0" data-kind="input_db"><span class="val">0.0 dB</span></div>
+          <div class="row"><label>Level</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="0" data-kind="output_db"><span class="val">0.0 dB</span></div></div>
+          <div class="acts"></div></div>
+        <div class="slot" id="slot1"><div class="k">Slot B</div><div class="n">Empty</div><div class="d"></div>
+          <div class="amp"><div class="row"><label>Drive</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="1" data-kind="input_db"><span class="val">0.0 dB</span></div>
+          <div class="row"><label>Level</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="1" data-kind="output_db"><span class="val">0.0 dB</span></div></div>
+          <div class="acts"></div></div>
       </div>
     </section>
     <section>
@@ -244,8 +254,25 @@ function renderSlot(i) {
   el.querySelector('.k').textContent = 'Slot ' + 'AB'[i] + (ui.mode === 'stereo' ? (i ? ' · right' : ' · left') : '');
   el.querySelector('.n').textContent = s && s.valid ? (s.name || 'Unnamed capture') : 'Empty';
   el.querySelector('.d').textContent = s && s.valid ? (s.loudness_milli !== undefined && (s.flags & 4) ? 'loudness ' + (s.loudness_milli / 1000).toFixed(1) + ' dB' : '') : (nam() ? 'Load a capture from the library' : '');
+  // per-amp drive/level: values follow the capture (saved in the library, optional)
+  const cap = (S.library || []).find((c) => c.id === (S.assigned || {})[String(i)]);
+  const usable = !!(s && s.valid && nam() && cap);
+  el.querySelector('.amp').style.display = usable ? 'block' : 'none';
+  for (const r of el.querySelectorAll('.amp input')) {
+    const v = cap && cap[r.dataset.kind] !== undefined ? cap[r.dataset.kind] : 0;
+    if (document.activeElement !== r) r.value = v;
+    r.nextElementSibling.textContent = fmtDb(Number(r.value), 1);
+    r.disabled = !usable || !!S.busy;
+  }
   const acts = el.querySelector('.acts');
   acts.innerHTML = '';
+  if (usable) {
+    const n = document.createElement('button'); n.textContent = 'Native levels';
+    n.title = 'Clear this capture\'s drive/level (back to 0 dB)';
+    n.disabled = !!S.busy || (cap.input_db === undefined && cap.output_db === undefined);
+    n.onclick = () => api('/api/amp', { slot: i, native: true });
+    acts.appendChild(n);
+  }
   if (s && s.valid && nam()) {
     const b = document.createElement('button'); b.textContent = 'Remove'; b.className = 'danger';
     b.disabled = !!S.busy; b.onclick = () => api('/api/slot/remove', { slot: i });
@@ -308,6 +335,15 @@ $('out').oninput = () => {
   $('out-v').textContent = fmtDb(Number($('out').value), 1);
   clearTimeout(outTimer); outTimer = setTimeout(() => api('/api/output', { db: Number($('out').value) }), 120);
 };
+const ampTimers = {};
+for (const r of document.querySelectorAll('.amp input')) {
+  r.oninput = () => {
+    r.nextElementSibling.textContent = fmtDb(Number(r.value), 1);
+    const key = r.dataset.slot + r.dataset.kind;
+    clearTimeout(ampTimers[key]);
+    ampTimers[key] = setTimeout(() => api('/api/amp', { slot: Number(r.dataset.slot), [r.dataset.kind]: Number(r.value) }), 150);
+  };
+}
 $('add').onclick = () => $('file').click();
 $('file').onchange = async () => {
   for (const f of $('file').files) {
