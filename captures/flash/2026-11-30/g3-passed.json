@@ -1,0 +1,37 @@
+{
+  "sector": "0x60001000",
+  "image_sha256": "ea2f5463be695db2644bdf5ccaab0ca6bcc46b6ad4f4bc2e9e8f74d63568470d",
+  "steps": [
+    {
+      "step": "flashloader ready (IK option words)",
+      "t": 13.0
+    },
+    {
+      "step": "dump before",
+      "t": 83.2,
+      "sha256": "46159a48fffbb40bb67c9f06aabc4264109ac665eda3e7e6602e417dc854a176",
+      "fcfb_matches": true,
+      "live_sector_sha256": "ea2f5463be695db2644bdf5ccaab0ca6bcc46b6ad4f4bc2e9e8f74d63568470d",
+      "live_equals_image": true
+    },
+    {
+      "step": "erase+write attempt 1",
+      "t": 87.2,
+      "readback_identical": true
+    },
+    {
+      "step": "dump after",
+      "t": 156.9,
+      "sha256": "46159a48fffbb40bb67c9f06aabc4264109ac665eda3e7e6602e417dc854a176",
+      "equals_expected": true,
+      "identical_to_before": true,
+      "changed_outside_sector": []
+    },
+    {
+      "step": "reset -> stock ToneX enumerated",
+      "t": 159.2,
+      "ok": true
+    }
+  ],
+  "passed": true
+}

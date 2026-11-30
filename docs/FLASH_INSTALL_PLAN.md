@@ -143,6 +143,19 @@ IK's update sequence (from the capture) also tells us:
   the ROM falls back to the USB loader — IK's own anti-brick design relies on that ROM
   fallback (still not observed by us).
 
+**G3 — passed 2026-11-30 (boot path, identical bytes).** `deskkit/flash_g3_boot_sector.py`
+(guard: erase/write only `0x60001000` + `0x1000`; IVT layout check; refuses unless the live
+sector equals the image; never resets on a mismatch). The original sector (sha256
+`ea2f5463…`, identical in both backups) was erased and rewritten, read back identical on
+attempt 1, the full after-dump was **byte-identical to before**, and the reset booted stock
+ToneX. Report: `captures/flash/2026-11-30/g3-passed.json`. This tool is now the verified
+"restore the stock boot header" operation.
+- Exposure window was **~1–2 s** (erase and write ran as separate blhost processes), not the
+  ~50 ms first estimated. **For G5/G6 run erase+write in one in-process session** (spsdk API)
+  to keep the blank-header window to milliseconds.
+- Layout check initially rejected IK's genuine header (expected IVT version 0x40; RT1060 uses
+  0x41) — fixed to the documented format and re-tested against four corruptions.
+
 **Gestures for the selector (footswitch only; pressed = AD_B0_04 high AND B1_08 low):**
 hold at power-on → ToneX this session; still held after ~5 s → ROM USB loader (recovery).
 The selector sets the two pads' mux/config itself (ALT5, IK's values) and enables the GPIO
@@ -166,7 +179,6 @@ clock gates before reading.
 
 ## 7. Next action proposed
 
-G3: rewrite the **identical** original boot-header sector (`0x1000–0x1FFF`, byte-exact from
-the backup) with IK's flashloader configuration, verify byte-for-byte, full-dump diff (no
-change), power-cycle → ToneX. Proves the exact boot-path write/restore operation with zero
-behaviour change; builds the verified Windows restore tool. Needs the user's go-ahead.
+G4 (no flash writes): implement the boot selector and test every branch from RAM (gestures,
+image CRC good/bad, attempt counter, ROM-loader recovery) plus host unit tests of its logic;
+move flash erase+write into one in-process session for G5/G6.
