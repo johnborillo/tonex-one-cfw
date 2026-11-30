@@ -2,13 +2,17 @@
 """ToneX One desk kit (macOS/Linux): load the test firmware into the pedal's RAM and set the test state.
 Non-destructive: nothing is written to flash; unplug/replug the pedal to return to stock.
 Needs:  python3 -m pip install --user spsdk pyserial
-Usage:  python3 desk_load.py            (pedal on USB, running stock)"""
+Usage:  python3 desk_load.py            load the passthrough test firmware (pedal on USB, running stock)
+        python3 desk_load.py pinid      load pin-ID firmware and decode which chip pin a probed pad is
+                                        (logic analyzer CH0 on the pad, GND to ground; needs sigrok-cli:
+                                         PulseView.app from sigrok.org, or: brew install sigrok-cli)"""
 import os, shutil, struct, subprocess, sys, tempfile, time
 import serial
 from serial.tools import list_ports
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ELF = os.path.join(HERE, "passthrough.elf")
+PINID_ELF = os.path.join(HERE, "pinid.elf")
 ENTER_SDP = bytes.fromhex("7eb90301820300800b01b901015e387e")     # IK's reboot-to-bootloader frame
 
 def port_for(vid):
@@ -35,8 +39,8 @@ def sdp_present():
     r = subprocess.run(sdphost() + ["-u", "0x1fc9,0x0135", "--", "error-status"], capture_output=True, text=True)
     return r.returncode == 0
 
-def main():
-    data = open(ELF, "rb").read()
+def load(elf):
+    data = open(elf, "rb").read()
     entry = struct.unpack("<I", data[0x18:0x1c])[0]
     phoff, phes, phn = struct.unpack("<I", data[0x1c:0x20])[0], struct.unpack("<H", data[0x2a:0x2c])[0], struct.unpack("<H", data[0x2c:0x2e])[0]
     seg = None
@@ -64,6 +68,40 @@ def main():
     for cmd in (["write-file", "0x20000000", blob], ["write-file", "0x2001D000", ivtf], ["jump-address", "0x2001D000"]):
         r = subprocess.run(u + cmd, capture_output=True, text=True)
         print("  ", (r.stdout.strip().splitlines() or [r.stderr.strip()])[-1])
+
+def sigrok():
+    for c in (shutil.which("sigrok-cli"), "/Applications/PulseView.app/Contents/MacOS/sigrok-cli"):
+        if c and os.path.exists(c):
+            return c
+    sys.exit("sigrok-cli not found: install PulseView.app (sigrok.org) or 'brew install sigrok-cli'")
+
+def pinid():
+    sc = sigrok()
+    r = subprocess.run([sc, "--scan"], capture_output=True, text=True)
+    if "fx2lafw" not in r.stdout:
+        sys.exit("logic analyzer not found by sigrok-cli (plug it into this computer):\n" + r.stdout + r.stderr)
+    load(PINID_ELF)
+    print("\npin-ID firmware is running (~2 min, then the pedal returns to stock by itself).")
+    print(">>> HOLD the CH0 probe on the test point NOW and keep it there. Capture starts in 3 s, lasts 15 s.")
+    time.sleep(3)
+    sr = os.path.join(HERE, "pinid_capture.sr")
+    subprocess.run([sc, "-d", "fx2lafw", "--config", "samplerate=1m", "--channels", "D0", "--time", "15s", "-o", sr], check=True)
+    print("capture done - you can let go.")
+    r = subprocess.run([sc, "-i", sr, "-P", "uart:rx=D0:baudrate=9600", "-A", "uart=rx-data"], capture_output=True, text=True)
+    txt = "".join(chr(int(t.split()[-1], 16)) for t in r.stdout.splitlines() if t.split() and len(t.split()[-1]) == 2)
+    from collections import Counter
+    names = Counter(l.strip() for l in txt.split("\n") if l.strip())
+    if not names:
+        print("RESULT: no pad name decoded - this point is not driven by a chip pin (or no contact).")
+    else:
+        for n, c in names.most_common(5):
+            print("RESULT: %-10s seen %d times" % (n, c))
+    print("(raw capture saved to", sr + ")")
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "pinid":
+        return pinid()
+    load(ELF)
     wait(lambda: port_for(0xCAFE) is not None, 20, "test firmware (USB cafe:4007)")
     time.sleep(1.5)
     with serial.Serial(port_for(0xCAFE), 115200, timeout=0.3) as s:

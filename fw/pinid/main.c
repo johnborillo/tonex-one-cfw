@@ -22,7 +22,7 @@
 #endif
 
 typedef struct { GPIO_Type *g; uint8_t bit; uint8_t idx; char name[NCH + 1]; } pin_t;
-static pin_t pins[70];
+static pin_t pins[96];
 static int npins;
 
 static void add_bank(const char *pfx, int first_idx, GPIO_Type *g, int first_bit, int n) {
@@ -68,7 +68,7 @@ int main(void) {
   add_bank("B0_",    74, GPIO2, 0, 16);
   add_bank("B1_",    90, GPIO2, 16, 16);
   add_bank("SD_B0_", 106, GPIO3, 12, 6);
-
+  // NOTE: adding SD_B1_xx / EMC_41 made the pedal lose power (2026-11-29) - keep them out
   uint32_t m1 = 0, m2 = 0, m3 = 0;
   for (int i = 0; i < npins; i++) {
     pin_t *p = &pins[i];
