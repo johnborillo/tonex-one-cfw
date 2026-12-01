@@ -48,6 +48,9 @@ static const nam_lstm_model *g_nam_model = &nam_fixture_model;
 #define NAM_A2_CYCLES() (DWT->CYCCNT)  /* per-stage kernel profile in the status line */
 #define NAM_A2_HAVE_VMAXNM 1           /* -mfpu=fpv5-d16: VMAXNM exists (assembler rejects it otherwise) */
 #define NAM_A2_ASM_M7 1                /* hand-scheduled 3-channel inner loops (bit-identical to C) */
+/* Kernel options (fw/dsp/nam_a2.h), chosen from the pedal kernel lab 2026-12-01 (lab-2): 7f = SEED+FUSE+HEAD+
+ * ODD+CONV2F+COPY+POST2F: stereo 76.1% -> 63.0% avg, mono 36.3% -> 30.5%; bit-identical on the chip. */
+#define NAM_A2_OPTS_DEFAULT 0x7Fu
 #ifdef TONEX_A2_SYNTH
 #include "nam_a2_synth.h"
 __attribute__((section(".dtcm_hi"))) static float g_a2_weights[NAM_A2_WEIGHTS];

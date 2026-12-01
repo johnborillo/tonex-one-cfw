@@ -80,6 +80,7 @@ def main():
     try:
         send(s, 'O0', '~48', wait=2.5)
         send(s, 'l-18', 'z120', 's+00', 'r0', 'm1', wait=0.8)
+        send(s, 'sNOR', wait=1.0)                   # RAM session: set up flash reads (ROM driver, no write)
         bank = send(s, 'sCBL', wait=3.0)
         m = re.search(r'BANK src=flash result=(\w+) mode=(\d+) count=(\d+)', bank)
         if not m or m.group(1) != 'ok':

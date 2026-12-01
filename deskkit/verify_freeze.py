@@ -86,6 +86,7 @@ def main():
         # what a flash boot does (dsp_pedal_mode_start), with the output muted
         ped.send('O0', '~48'); loader.read_for(s, 2.5)
         ped.send('l-18', 'z120', 'sMT1', 's+00', 'r0', 'm1'); loader.read_for(s, 0.8)
+        ped.send('sNOR'); loader.read_for(s, 1.0)     # RAM session: set up flash reads (ROM driver, no write)
         s.reset_input_buffer(); ped.send('sCBL')
         bank = loader.read_for(s, 3.0)
         m = re.search(r'BANK src=flash result=(\w+) mode=(\d+) count=(\d+)', bank)
@@ -128,19 +129,21 @@ def main():
         record('frozen knobs change nothing', bad is None, changed=bad)
         record('nudge LEDs: short white flash per knob (you)', ask('Did the LEDs flash white briefly when you turned a knob?'))
 
-        input('3) Press Enter, then TAP ALT once (short press).')
-        ped.wait('ALT pressed', lambda f: f['alt'] == '1', 20)
-        ped.wait('ALT released', lambda f: f['alt'] == '0', 10)
-        time.sleep(0.3)
+        # Short presses can fall between status polls, so these steps watch the result, not the press.
+        input('3) Press Enter, then TAP ALT once within 5 s (it must be ignored).')
+        time.sleep(5.0)
         f = ped.ctl()
         record('ALT tap ignored while frozen', f['layer'] == '0' and f['frozen'] == '1', layer=f['layer'])
 
         mode0 = f['mode']
         input('4) Press Enter, then TAP the footswitch once.')
-        ped.wait('footswitch pressed', lambda f: f['fs'] == '1', 20)
-        ped.wait('footswitch released', lambda f: f['fs'] == '0', 10)
-        time.sleep(0.4)
-        f = ped.ctl()
+        if count >= 2:
+            try:
+                f = ped.wait('mode change', lambda f: f['mode'] != mode0, 10)
+            except TimeoutError:
+                f = ped.ctl()
+        else:
+            time.sleep(3.0); f = ped.ctl()
         if count >= 2:
             record('footswitch still works while frozen', f['mode'] != mode0, mode=(mode0, f['mode']))
         else:
@@ -161,6 +164,13 @@ def main():
         input('6) Press Enter, then sweep the LEFT (drive) knob slowly end to end once.')
         f = ped.wait('drive knob picked up', lambda f: f['live'][1] == '1' and f['drive'] != snap['drive'], 45)
         record('knob takes over again after pickup', True, drive=(snap['drive'], f['drive']))
+
+        input('7) Press Enter, then TAP ALT once (positive check: now it must change the layer).')
+        try:
+            f = ped.wait('layer change', lambda f: f['layer'] != '0', 10)
+        except TimeoutError:
+            f = ped.ctl()
+        record('ALT tap works again after unfreeze', f['layer'] != '0' and f['frozen'] == '0', layer=f['layer'])
 
         ped.send('O0')
     print('\nDone. Results:', args.output_dir / 'summary.json')

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Close the loop on the chip: the pedal's kernel-lab bench CRCs (deskkit/kernel_lab.py ->
-summary.json) must equal a host replica of the same bench (tools/lab_crc_host.c) on the same
-capture. Then pedal == host kernel bit for bit, and tools/nam_conformance.py shows the host
-kernel == official NAM Lite (about -130 dB).
+summary.json) must equal a replica of the same bench on QEMU's Cortex-M7
+(tools/qemu_a2/lab_crc_main.c) for the same capture: then the pedal computes exactly what the M7
+build computes. (An x86 replica, tools/lab_crc_host.c, is shown for information: x86 fuses a few
+multiply-adds differently, about -130 dB apart, so it is not bit-identical. 2026-12-01: chip ==
+QEMU M7, and M7 vs official NAM Lite on the user's capture -132 dB.)
 
     python3 tools/check_lab_crc.py --summary lab-1/summary.json --nam A.nam [--nam B.nam]
 The capture in slot A is found by its weights CRC (wcrc).
@@ -22,12 +24,24 @@ def main():
     sys.path.insert(0, str(ROOT / 'deskkit'))
     from capture_protocol import convert_model
     host = {}
+    sys.path.insert(0, str(ROOT / 'tools/qemu_a2'))
+    import run as qrun
     with tempfile.TemporaryDirectory() as d:
+        elf = Path(d) / 'lab.elf'
+        subprocess.run(['arm-none-eabi-gcc', *qrun.CFLAGS, '-I', str(ROOT / 'fw/dsp'), '-T', str(ROOT / 'tools/qemu_a2/link.ld'),
+                        str(ROOT / 'tools/qemu_a2/start.c'), str(ROOT / 'tools/qemu_a2/lab_crc_main.c'), '-o', str(elf)], check=True)
         for nam in a.nam:
-            w = Path(d) / 'w.f32'; w.write_bytes(convert_model(nam.read_bytes(), nam.stem)[0])
+            w = Path(d) / 'weights.bin'; w.write_bytes(convert_model(nam.read_bytes(), nam.stem)[0])
             out = subprocess.run([str(BIN), str(w)], capture_output=True, text=True, check=True).stdout
             f = dict(x.split('=') for x in out.split())
-            host[f['wcrc']] = (nam.stem, f['crc'])
+            q = subprocess.run(['qemu-system-arm', '-M', 'mps2-an500', '-cpu', 'cortex-m7', '-nographic', '-monitor', 'none',
+                                '-semihosting-config', 'enable=on,target=native', '-kernel', str(elf)],
+                               cwd=d, capture_output=True, text=True, timeout=600)
+            m7 = [t.split('=')[1] for t in (q.stdout + q.stderr).split() if t.startswith('crc=')]
+            if len(m7) != 2 or m7[0] != m7[1]:
+                raise SystemExit(f'QEMU replica failed: {q.stdout}{q.stderr}')
+            host[f['wcrc']] = (nam.stem, m7[0])
+            print(f'{nam.stem}: QEMU M7 {m7[0]}, x86 {f["crc"]} (x86 for information)')
     bench = json.loads(a.summary.read_text()).get('bench', {})
     ok = True
     for where, per in bench.items():
@@ -37,8 +51,8 @@ def main():
                 print(f'{where} {mask}: slot A capture (wcrc {rec.get("wcrc")}) not among --nam'); ok = False; continue
             good = rec['crc'] == want
             ok &= good
-            print(f'{where:8s} mask {mask}: {name}: pedal {rec["crc"]} host {want} {"MATCH" if good else "MISMATCH"}')
-    print('pedal == host kernel (bit-identical):', 'YES' if ok else 'NO')
+            print(f'{where:8s} mask {mask}: {name}: pedal {rec["crc"]} M7 {want} {"MATCH" if good else "MISMATCH"}')
+    print('pedal == M7 build of the kernel (bit-identical):', 'YES' if ok else 'NO')
     sys.exit(0 if ok else 1)
 
 if __name__ == '__main__':

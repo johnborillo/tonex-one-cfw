@@ -63,6 +63,7 @@ def main():
 
         send('O0', '~48', wait=2.5)
         send('l-18', 'z120', 'sMT1', 's+00', 'r0', 'm1', wait=0.8)
+        send('sNOR', wait=1.0)                         # RAM session: set up flash reads (ROM driver, no write)
         m = re.search(r'BANK src=flash result=(\w+) mode=(\d+) count=(\d+)', send('sCBL', wait=3.0))
         record('bank from flash', m and m.group(1) == 'ok', line=m.group(0) if m else None)
         if not m or m.group(1) != 'ok':
@@ -88,10 +89,16 @@ def main():
         record('reverb on, decay 3.5 s, mix -9 dB', prm('#3001').get(0x30) == 1 and prm('#3223').get(0x32) == 35
                and prm('#31f7').get(0x31) == -9)
         record('gate + compressor on', prm('#2001').get(0x20) == 1 and prm('#2801').get(0x28) == 1)
-        err_a = re.findall(r'err rx=(\d+) tx=(\d+)', send('Q', wait=1.0))
+        def sai_errors():                              # retry: a status reply can be missed while lines stream
+            for _ in range(4):
+                e = re.findall(r'err rx=(\d+) tx=(\d+)', send('Q', wait=1.0))
+                if e:
+                    return e[-1]
+            return None
+        err_a = sai_errors()
         time.sleep(2.0)                                # effects running on your amps (output muted)
-        err_b = re.findall(r'err rx=(\d+) tx=(\d+)', send('Q', wait=1.0))
-        record('effects running: no new SAI errors', bool(err_a and err_b) and err_a[-1] == err_b[-1])
+        err_b = sai_errors()
+        record('effects running: no new SAI errors', err_a is not None and err_a == err_b, before=err_a, after=err_b)
         record('effects off again', all(prm(t).get(k) == 0 for t, k in (('#3000', 0x30), ('#2000', 0x20), ('#2800', 0x28))))
 
         f = ps('L')
