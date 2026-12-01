@@ -1,6 +1,18 @@
 # Captures in flash: the pedal powers up with your amps
 
-Status 2026-11-30: **built and RAM-tested; not yet written to flash** (needs the user's go-ahead).
+Status 2026-11-30: **installed.** Slot A = bank-capable firmware (`nam-a-bank.bin`, sha
+`26cf5892…`), bank = the user's stereo pair (`9c769811…`), one installer run, no unexpected
+flash changes (`captures/flash/2026-11-30/bank-install-20261130/`). After the install reset
+the pedal booted straight into both amps (bank=0, stereo, 48 kHz, no late blocks).
+
+**Found on the first power cycle:** the amps played for about a second, then the pedal fell
+back to the clean signal: the DSP safety guard tripped once (one SAI transmit-FIFO error) right
+after the amps started, and nothing re-armed it. The same first-start trip reproduced from RAM
+(`guard=1` right after `!sCBR`), while a manual `!sA2S` in a running session does not trip.
+The trigger is not pinned down (USB activity at start-up is the main suspect).
+**Fix (built, RAM-tested, not yet in flash):** the firmware re-arms the bank's amps 0.5 s
+after a guard trip, and gives up (stays clean until the next boot) only after 5 trips within
+60 s. RAM test with forced overloads (`!i500`): each trip recovered; limit behaves as designed.
 
 ## What it is
 A 64 KB capture bank at flash **0x180000–0x18FFFF** (free in every dump, outside IK's update

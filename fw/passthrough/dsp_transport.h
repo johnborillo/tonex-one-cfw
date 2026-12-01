@@ -499,7 +499,7 @@ static bool dsp_a2_select(char k) {
 #define DSP_BANK_FLASH ((const uint8_t *)0x60180000u)
 #define DSP_BANK_RAM_TEST ((const uint8_t *)0x20260000u)
 static int g_bank_result = -1;
-static uint32_t g_bank_mode, g_bank_count;
+static uint32_t g_bank_mode, g_bank_count, g_bank_guard_seen, g_bank_rearms;
 static bool ak_w(uint8_t r, uint8_t v);
 static void dsp_output_hd(int32_t hd) {
   int32_t dac_hd = hd <= 0 ? hd : hd - 12;
@@ -525,8 +525,33 @@ static int dsp_bank_load(const uint8_t *addr) {
   if (info.mode == 1u || info.mode == 2u) { dsp_slot_command(info.mode == 1u ? '0' : '1', 'S'); dsp_a2_select('L'); }
   if (info.mode == 3u) dsp_a2_select('S');
   if (info.mode) dsp_set_mode(1, 0);
-  g_bank_mode = info.mode; g_bank_count = info.count;
+  g_bank_mode = info.mode; g_bank_count = info.count; g_bank_guard_seen = g_dsp_guard;
   return g_bank_result = A2_BANK_OK;
+}
+/* After the bank started your amps, a guard trip (one late block or SAI FIFO error, e.g. a
+ * glitch right after power-up) would leave the pedal on the clean signal for good. Re-arm the
+ * bank's mode 0.5 s later. Give up (stay safely clean until the next boot) only after 5 trips
+ * within 60 s, i.e. a real overload. Only acts while the bank's amps were what was running. */
+static void dsp_bank_tick(uint32_t now) {
+  static bool pending, given_up;
+  static uint32_t due, window_start, window_trips;
+  if (g_bank_result != A2_BANK_OK || !g_bank_mode || given_up) return;
+  if (!pending) {
+    if (g_dsp_guard == g_bank_guard_seen) return;
+    g_bank_guard_seen = g_dsp_guard;
+    if (g_proc_nam) return;
+    if (!window_trips || (uint32_t)(now - window_start) > 60000u) { window_start = now; window_trips = 0; }
+    if (++window_trips > 5u) { given_up = true; return; }
+    pending = true; due = now + 500u;
+    return;
+  }
+  if ((int32_t)(now - due) < 0) return;
+  pending = false;
+  g_bank_guard_seen = g_dsp_guard;
+  if (g_proc_nam) return;
+  g_bank_rearms++;
+  if (g_bank_mode == 3u) dsp_a2_select('S');
+  else { dsp_slot_command(g_bank_mode == 1u ? '0' : '1', 'S'); dsp_a2_select('L'); }
 }
 static void dsp_bank_command(char src) {
   if (src != 'L' && src != 'R') return;
@@ -616,12 +641,12 @@ static void dsp_boot_command(char op) {
   uint32_t s = dsp_boot_state();
   if (op == 'S') {
     char line[64];
-    int n = snprintf(line, sizeof line, "SEL st=%08lx ik=%08lx pedal=%d bank=%d\r\n", (unsigned long)DSP_SNVS_LPGPR3,
+    int n = snprintf(line, sizeof line, "SEL st=%08lx ik=%08lx pedal=%d bank=%d rearms=%lu\r\n", (unsigned long)DSP_SNVS_LPGPR3,
                      (unsigned long)DSP_SNVS_LPGPR1, g_pedal_mode ? 1 : 0,
 #ifdef TONEX_A2_RUNTIME
-                     g_bank_result
+                     g_bank_result, (unsigned long)g_bank_rearms
 #else
-                     -1
+                     -1, 0ul
 #endif
                      );
     dsp_cdc_room((uint32_t)n);

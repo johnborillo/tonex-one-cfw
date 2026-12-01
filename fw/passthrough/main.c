@@ -730,6 +730,9 @@ int main(void) {
 #ifdef TONEX_DSP
     dsp_meter_tick(now);   // optional 20 Hz UI meters (!sMT1), default off
     dsp_boot_tick(now);    // flash boot selector: clear the failed-start counter after 3 s
+#ifdef TONEX_A2_RUNTIME
+    dsp_bank_tick(now);    // power-up amps: re-arm after a guard trip (max 5 per boot)
+#endif
 #endif
     if (now - last >= 500 && tud_cdc_connected()) {
       last = now;

@@ -1,0 +1,8 @@
+{
+  "date": "2026-11-30",
+  "observed": "first power cycle after the bank install: amps ~1 s, then clean signal; status guard=1 tx=1 proc=bypass, slots valid but inactive. Reproduced: every boot of the installed image trips once at start-up.",
+  "ram_test_firmware": "passthrough-bank-test.elf (re-arm 0.5 s after a trip; give up after 5 trips within 60 s)",
+  "ram_test": ["natural trip right after !sCBR recovered", "forced overloads (!i500) 1-3 recovered", "after 62 s the window reset; trips 4-7 recovered (one re-arm itself tripped once more)", "6th trip inside the window: stays bypass (safe)"],
+  "manual_activation": "!sA2S / !sA2L / sA2S r0 m1 in a running session: no trip",
+  "root_cause": "not pinned down: SAI TX FIFO error right after the amps start; USB activity suspected"
+}
