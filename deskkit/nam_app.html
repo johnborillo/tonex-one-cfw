@@ -102,6 +102,7 @@
   <span id="msg" class="msg"></span>
   <button id="start" class="primary">Start NAM</button>
   <button id="tonex">Back to ToneX</button>
+  <button id="savepedal" title="Write the A/B captures, per-amp settings and mode to the pedal so it powers up with them">Save amps to pedal</button>
 </header>
 <div id="banner" class="banner"></div>
 <div id="err" class="banner err"></div>
@@ -208,6 +209,7 @@ function render() {
   $('start').disabled = busy || S.device === 'absent' || S.device === 'loading';
   $('start').textContent = nam() ? 'Restart NAM' : 'Start NAM';
   $('tonex').disabled = busy || S.device !== 'nam';
+  $('savepedal').disabled = busy || S.device === 'absent' || S.device === 'loading';
   const banner = $('banner');
   if (S.device === 'nam' && !S.runtime) { banner.textContent = 'A different test firmware is running. Press Start NAM to load the NAM firmware.'; banner.style.display = 'block'; }
   else if (S.device === 'tonex') { banner.textContent = 'The pedal is running its stock ToneX firmware. Press Start NAM to switch (nothing is written to flash).'; banner.style.display = 'block'; }
@@ -322,6 +324,9 @@ es.onerror = () => { $('msg').textContent = 'Helper not reachable — is nam_app
 
 $('start').onclick = () => api('/api/start');
 $('tonex').onclick = () => api('/api/tonex');
+$('savepedal').onclick = () => {
+  if (confirm('Write your A/B captures, their per-amp settings and the mode to the pedal so it powers up with them?\n\nTakes about 3 minutes. Do not unplug the pedal while it runs.')) api('/api/pedal/save');
+};
 $('mute').onclick = () => api('/api/mute', { muted: !S.ui.muted });
 $('bypass').onclick = () => api('/api/bypass', { on: !S.ui.bypass });
 for (const b of document.querySelectorAll('#modes button')) b.onclick = () => api('/api/mode', { mode: b.dataset.mode });

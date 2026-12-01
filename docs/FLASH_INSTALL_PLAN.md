@@ -1,5 +1,10 @@
 # Permanent install plan: NAM pedal with ToneX fallback — no brick
 
+**Captures in flash (2026-11-30, AFK work): built + RAM-tested, not yet written.** Bank at
+0x180000 (outside BEE, verified), firmware loads it in pedal mode, app "Save amps to pedal".
+See [CAPTURE_BANK.md](CAPTURE_BANK.md). Next flash write (needs approval): slot A ←
+`nam-a-bank.bin` + the bank, one installer run.
+
 **G6 — PASSED 2026-11-30: the pedal now powers up as NAM.** Boot sector = NAM-default selector
 (`aba93066…`), slot A = pedal-mode image with watchdog (`d47f7d1c…`). Verified: reset and real
 power cycles → NAM pedal mode with sound (user: clean guitar); watchdog reset proven

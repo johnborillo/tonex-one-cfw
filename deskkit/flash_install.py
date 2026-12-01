@@ -3,6 +3,7 @@
 
 Writes only:
   - NAM image slots 0xFC0000-0xFDFFFF (A) and 0xFE0000-0xFFFFFF (B)   (ToneX never uses them)
+  - the capture bank 0x180000-0x18FFFF (your power-up amps; outside IK's ranges and BEE)
   - the 4 KB boot-header sector 0x1000-0x1FFF                          (the NAM/ToneX switch)
 Never sector 0 (FCFB + BEE key blob), never IK code/data/presets, never fuses or EEPROM.
 Everything runs through spsdk's McuBoot API in this process, so the boot sector's
@@ -45,6 +46,7 @@ FLASH, FLASH_SIZE, SECTOR = 0x60000000, 0x1000000, 0x1000
 BOOT = 0x60001000
 SLOTS = {'a': 0x60FC0000, 'b': 0x60FE0000}
 SLOT_LEN = 0x20000
+BANK, BANK_LEN = 0x60180000, 0x10000
 OPTION_ADDR, OPTION_WORDS = 0x20202000, struct.pack('<2I', 0xC1000207, 0x40010000)   # IK's updater
 STOCK_SECTOR_SHA = 'ea2f5463'
 
@@ -66,6 +68,8 @@ def allowed(addr, length):
     if addr % SECTOR or length % SECTOR or length <= 0:
         return False
     if addr == BOOT and length == SECTOR:
+        return True
+    if BANK <= addr and addr + length <= BANK + BANK_LEN:
         return True
     return any(base <= addr and addr + length <= base + SLOT_LEN for base in SLOTS.values())
 
@@ -119,6 +123,7 @@ def main():
     ap.add_argument('--stock-sector', type=Path, required=True, help="this unit's original 0x1000 sector")
     ap.add_argument('--image-a', type=Path)
     ap.add_argument('--image-b', type=Path)
+    ap.add_argument('--capture-bank', type=Path, help='bank from capture_bank.py (written to 0x180000)')
     g = ap.add_mutually_exclusive_group()
     g.add_argument('--boot-sector', type=Path, help='NAM boot sector from tools/build_selector.py')
     g.add_argument('--restore-stock', action='store_true', help='write the stock boot sector back')
@@ -150,6 +155,11 @@ def main():
     for k, img in images.items():
         if len(img) > SLOT_LEN or not sel_image.image_valid(img, cfg):
             raise SystemExit(f'image {k} would be rejected by the selector')
+    bank = a.capture_bank.read_bytes() if a.capture_bank else None
+    if bank is not None:
+        import capture_bank
+        if len(bank) > BANK_LEN or capture_bank.parse(bank).get('empty'):
+            raise SystemExit('capture bank refused (too large or empty)')
 
     log = {'args': {k: str(v) for k, v in vars(a).items()}, 'steps': []}
     t0 = time.monotonic()
@@ -213,6 +223,16 @@ def main():
             if back != want:
                 raise SystemExit(f'image {k} read back wrong (boot path untouched; pedal still boots as before)')
             expected[addr - FLASH:addr - FLASH + SLOT_LEN] = want
+
+        if bank is not None:
+            s.erase(BANK, BANK_LEN)
+            s.program(BANK, bank)
+            back = s.read(BANK, BANK_LEN)
+            want = bank + b'\xff' * (BANK_LEN - len(bank))
+            step('capture bank written', bytes=len(bank), readback_ok=back == want)
+            if back != want:
+                raise SystemExit('capture bank read back wrong (boot path untouched; NAM ignores a bad bank)')
+            expected[BANK - FLASH:BANK - FLASH + BANK_LEN] = want
 
         if new_sector is not None and new_sector != live:
             good = False

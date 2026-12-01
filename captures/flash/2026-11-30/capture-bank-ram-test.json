@@ -1,0 +1,11 @@
+{
+  "date": "2026-11-30",
+  "firmware": "passthrough-nam-bank.elf sha256 0dbce9df6cbc3aedd7a1a60b2a737943101a386d67d6fa6df8d0ffa0d39b9c13 (RAM, output muted)",
+  "bank": "bank-test.bin 15200 bytes from the user's app library, written by SDP to RAM 0x20260000",
+  "good_bank": {"command": "!sCBR", "slots": {"0": "61 Pro Amp H30 CLN crc f2d10a1e valid active", "1": "94 Match C30 A 3 MV30 crc 3ecb9974 valid active"},
+                "a2_stereo": 1, "amp_out_hd": "6/0", "output": "muted, -18 dB sample gain"},
+  "corrupt_bank": {"change": "byte 64+4000 flipped", "reply": "BANK src=ram result=entry mode=0 count=0", "slots": "both invalid (untouched)"},
+  "xip_probe_after_flash_boot": {"0x60010000": "4ff0e92d (decrypted code; raw 3e932a09)", "0x60160000": "ffffffff", "0x60180000": "ffffffff",
+                                  "0x601f0000": "ffffffff", "0x60fe0000": "ffffffff", "0x60200000": "00000065 (raw)"},
+  "after": "pedal reset back to NAM pedal mode from flash (state as the user left it)"
+}

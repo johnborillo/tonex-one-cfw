@@ -25,6 +25,7 @@ import queue
 import re
 import shutil
 import threading
+import sys
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -461,6 +462,42 @@ class Pedal:
         desk_load.leave_cfw()          # 'ToneX next' + reset (works with the NAM boot sector too)
         self._set(device='tonex', message='Returned to stock ToneX firmware')
 
+    def job_save_to_pedal(self):
+        """Write the assigned A/B captures, their per-amp settings and the mode to the pedal's
+        capture bank (flash 0x180000) so it powers up with them. Uses the verified installer:
+        whitelisted range only, read back, full before/after comparison. Output level and input
+        trim are saved native (0 dB): calibration stays a per-session choice."""
+        import capture_bank
+        import subprocess
+        root = Path(__file__).resolve().parent
+        needed = ['flash_install.py', 'imxrt106x-flashloader.bin', 'fcfb.bin', 'boot-sector-original.bin']
+        missing = [n for n in needed if not (root / n).exists()]
+        if missing:
+            raise ValueError('missing next to nam_app.py: ' + ', '.join(missing))
+        bank = capture_bank.from_library(self.library)
+        summary = capture_bank.parse(bank)
+        if not summary['entries']:
+            raise ValueError('load a capture into A or B first')
+        stamp, n = time.strftime('%Y%m%d-%H%M%S'), 0
+        while (root / 'pedal-saves' / f'{stamp}-{n}').exists():
+            n += 1
+        out_dir = root / 'pedal-saves' / f'{stamp}-{n}'
+        out_dir.mkdir(parents=True)
+        (out_dir / 'bank.bin').write_bytes(bank)
+        cmd = [sys.executable, str(root / 'flash_install.py'), '--flashloader', str(root / needed[1]),
+               '--fcfb', str(root / needed[2]), '--stock-sector', str(root / needed[3]),
+               '--capture-bank', str(out_dir / 'bank.bin'), '--out-dir', str(out_dir / 'install')]
+        for known in sorted(root.glob('boot-sector-nam-*.bin')):
+            cmd += ['--known-sector', str(known)]
+        self._close()
+        self._set(device='loading', message='Saving amps to the pedal (about 3 minutes, do not unplug)...')
+        result = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=900)
+        (out_dir / 'log.txt').write_text(result.stdout + result.stderr)
+        if 'INSTALL STEP PASSED' not in result.stdout:
+            raise RuntimeError(f'saving to the pedal failed (boot path untouched); see {out_dir / "log.txt"}')
+        self._set(message='Amps saved: the pedal now powers up with them')
+        return {'saved': summary}
+
     def _client(self):
         from capture_upload import CaptureClient
         return CaptureClient(self.serial, log=self._line)
@@ -635,6 +672,7 @@ def make_handler(pedal, page):
                 routes = {
                     '/api/start': ('Starting NAM', pedal.job_start_nam, (), 90),
                     '/api/tonex': ('Back to ToneX', pedal.job_back_to_tonex, (), 30),
+                    '/api/pedal/save': ('Saving amps to the pedal', pedal.job_save_to_pedal, (), 900),
                     '/api/slot/load': ('Uploading capture', pedal.job_load_slot,
                                        (int(args.get('slot', -1)), str(args.get('id'))), 30),
                     '/api/slot/remove': ('Removing capture', pedal.job_remove_slot, (int(args.get('slot', -1)),), 10),

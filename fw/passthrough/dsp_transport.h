@@ -56,6 +56,7 @@ static nam_a2_model g_a2_model = {g_a2_weights, 48000u};
 #elif defined(TONEX_A2_RUNTIME)
 #include "nam_a2.h"
 #include "a2_upload.h"
+#include "a2_bank.h"
 _Static_assert(NAM_A2_WEIGHTS == A2_UPLOAD_FLOATS && NAM_A2_C == 3, "runtime slots require A2-Lite");
 #define NAM_A2_MODELS 2
 __attribute__((section(".itcm_bss"))) static float g_a2_slot_buffers[3][NAM_A2_WEIGHTS];
@@ -473,6 +474,71 @@ static void dsp_init(void) {
 #include "a2_runtime.h"
 #endif
 
+#ifdef TONEX_DSP_A2
+/* !sA2N/L (mono measure/listen), !sA2M/S (stereo measure/listen). */
+static bool dsp_a2_select(char k) {
+  bool stereo = k == 'M' || k == 'S';
+  if (!dsp_a2_available(stereo) || !(k == 'N' || k == 'L' || (NAM_A2_MODELS > 1 && stereo))) return false;
+  g_proc_nam = 0; g_a2_listen = 0; __DSB();
+  g_a2_stereo = stereo;
+#ifdef TONEX_A2_RUNTIME
+  dsp_slot_code_default(); dsp_slot_balance();
+#endif
+  dsp_a2_restart();                   /* zero history + upstream prewarm (host replay does the same) */
+  NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 2; g_a2_listen = k == 'L' || k == 'S';
+  if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+  return true;
+}
+#endif
+
+#ifdef TONEX_A2_RUNTIME
+/* Capture bank (fw/dsp/a2_bank.h) at flash 0x180000: the pedal's power-up amps.
+ *   !sCBL  load the flash bank       !sCBR  load a test bank from RAM 0x20260000 (G4-style test)
+ * Validated completely before any slot changes; each entry goes through the same staging and
+ * commit as a USB upload. Output level semantics match the app (sample -18/-12 dB + DAC). */
+#define DSP_BANK_FLASH ((const uint8_t *)0x60180000u)
+#define DSP_BANK_RAM_TEST ((const uint8_t *)0x20260000u)
+static int g_bank_result = -1;
+static uint32_t g_bank_mode, g_bank_count;
+static bool ak_w(uint8_t r, uint8_t v);
+static void dsp_output_hd(int32_t hd) {
+  int32_t dac_hd = hd <= 0 ? hd : hd - 12;
+  int32_t reg = 0x18 - dac_hd;
+  if (reg < 0x18 || reg > 0x90) return;
+  g_shift = hd <= 0 ? 3 : 2;
+  bool ok1 = ak_w(0x0e, (uint8_t)reg), ok2 = ak_w(0x10, (uint8_t)reg);
+  if (ok1 && ok2) g_output_volume = (uint8_t)reg;
+  else { g_audio_ready = false; g_out = 0; cp_set(AUDIO_OUTPUT_MUTE_CP, 'H'); }
+}
+static int dsp_bank_load(const uint8_t *addr) {
+  a2_bank_info info; a2_bank_entry e[NAM_A2_SLOTS];
+  int r = g_a2_ok ? a2_bank_parse(addr, &info, e) : A2_BANK_HEADER;
+  if (r != A2_BANK_OK) return g_bank_result = r;
+  for (unsigned k = 0; k < info.count; k++) {
+    if (!a2_bank_stage(&g_a2_slots, &e[k])) return g_bank_result = A2_BANK_ENTRY_BAD;
+    dsp_slot_command((char)('0' + e[k].slot), 'A');
+    if (!g_a2_slots.slots[e[k].slot].valid) return g_bank_result = A2_BANK_ENTRY_BAD;
+    g_slot_in_hd[e[k].slot] = e[k].in_hd; g_slot_out_hd[e[k].slot] = e[k].out_hd;
+  }
+  g_a2_trim_hd = info.trim_hd;
+  dsp_output_hd(info.output_hd);
+  if (info.mode == 1u || info.mode == 2u) { dsp_slot_command(info.mode == 1u ? '0' : '1', 'S'); dsp_a2_select('L'); }
+  if (info.mode == 3u) dsp_a2_select('S');
+  if (info.mode) dsp_set_mode(1, 0);
+  g_bank_mode = info.mode; g_bank_count = info.count;
+  return g_bank_result = A2_BANK_OK;
+}
+static void dsp_bank_command(char src) {
+  if (src != 'L' && src != 'R') return;
+  int r = dsp_bank_load(src == 'L' ? DSP_BANK_FLASH : DSP_BANK_RAM_TEST);
+  static const char *const names[] = {"ok", "empty", "header", "entry", "mode"};
+  char line[96];
+  int n = snprintf(line, sizeof line, "BANK src=%s result=%s mode=%lu count=%lu\r\n", src == 'L' ? "flash" : "ram",
+                   names[r], (unsigned long)g_bank_mode, (unsigned long)g_bank_count);
+  eeprom_cdc_send(line, (uint32_t)n);
+}
+#endif
+
 /* !sROM (G1 used ROM runBootloader directly) now goes through a reset with IK's loader
  * request (same as !sBTI): with the watchdog running, the ROM loader must start from a reset. */
 
@@ -533,6 +599,9 @@ static void dsp_pedal_mode_start(void) {
   g_shift = 3;                                 /* -18 dB: the fixed native capture level */
   g_timeout_ms = 0xFFFFFFFFu;                  /* a pedal never times out */
   g_out = g_audio_ready;                       /* sound only if the codec came up verified */
+#ifdef TONEX_A2_RUNTIME
+  dsp_bank_load(DSP_BANK_FLASH);               /* your amps; invalid/absent bank = clean signal */
+#endif
 }
 
 /* Once this image has run for 3 s, tell the selector the start succeeded. */
@@ -547,8 +616,14 @@ static void dsp_boot_command(char op) {
   uint32_t s = dsp_boot_state();
   if (op == 'S') {
     char line[64];
-    int n = snprintf(line, sizeof line, "SEL st=%08lx ik=%08lx pedal=%d\r\n", (unsigned long)DSP_SNVS_LPGPR3,
-                     (unsigned long)DSP_SNVS_LPGPR1, g_pedal_mode ? 1 : 0);
+    int n = snprintf(line, sizeof line, "SEL st=%08lx ik=%08lx pedal=%d bank=%d\r\n", (unsigned long)DSP_SNVS_LPGPR3,
+                     (unsigned long)DSP_SNVS_LPGPR1, g_pedal_mode ? 1 : 0,
+#ifdef TONEX_A2_RUNTIME
+                     g_bank_result
+#else
+                     -1
+#endif
+                     );
     dsp_cdc_room((uint32_t)n);
     if (n > 0) { tud_cdc_write(line, (uint32_t)n); tud_cdc_write_flush(); }
   } else if (op == 'C') {
@@ -620,18 +695,7 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   }
 #endif
 #ifdef TONEX_DSP_A2
-  if (*pend == 's' && wbuf[0] == 'A' && wbuf[1] == '2' &&
-      dsp_a2_available(wbuf[2] == 'M' || wbuf[2] == 'S') &&
-      (wbuf[2] == 'N' || wbuf[2] == 'L' || (NAM_A2_MODELS > 1 && (wbuf[2] == 'M' || wbuf[2] == 'S')))) {
-    g_proc_nam = 0; g_a2_listen = 0; __DSB();
-    g_a2_stereo = wbuf[2] == 'M' || wbuf[2] == 'S';
-#ifdef TONEX_A2_RUNTIME
-    dsp_slot_code_default(); dsp_slot_balance();
-#endif
-    dsp_a2_restart();                   /* zero history + upstream prewarm (host replay does the same) */
-    NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 2; g_a2_listen = wbuf[2] == 'L' || wbuf[2] == 'S';
-    if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
-  }
+  if (*pend == 's' && wbuf[0] == 'A' && wbuf[1] == '2') dsp_a2_select(wbuf[2]);
 #ifdef TONEX_A2_RUNTIME
   if (*pend == 's' && wbuf[0] == 'U') dsp_slot_command(wbuf[1], wbuf[2]);
 #endif
@@ -661,7 +725,10 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   }
 #endif
   if (*pend == 's' && wbuf[0] == 'R' && wbuf[1] == 'O' && wbuf[2] == 'M') dsp_boot_command('I'); /* via reset: watchdog-safe */
-  if (*pend == 's' && wbuf[0] == 'B' && wbuf[1] == 'T') dsp_boot_command(wbuf[2]);         /* all DSP builds */
+  if (*pend == 's' && wbuf[0] == 'B' && wbuf[1] == 'T') dsp_boot_command(wbuf[2]);
+#ifdef TONEX_A2_RUNTIME
+  if (*pend == 's' && wbuf[0] == 'C' && wbuf[1] == 'B') dsp_bank_command(wbuf[2]);
+#endif         /* all DSP builds */
   if (*pend == 's' && (wbuf[0] == '+' || wbuf[0] == '-') && wbuf[1] >= '0' && wbuf[1] <= '9' && wbuf[2] >= '0' && wbuf[2] <= '9') {
     int db = (wbuf[1] - '0') * 10 + wbuf[2] - '0';
     if (wbuf[0] == '-') db = -db;
