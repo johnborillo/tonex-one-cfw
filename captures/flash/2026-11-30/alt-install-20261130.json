@@ -1,0 +1,88 @@
+{
+  "args": {
+    "flashloader": "imxrt106x-flashloader.bin",
+    "fcfb": "fcfb.bin",
+    "stock_sector": "boot-sector-original.bin",
+    "image_a": "nam-a-alt.bin",
+    "image_b": "None",
+    "capture_bank": "None",
+    "boot_sector": "None",
+    "restore_stock": "False",
+    "known_sector": "[WindowsPath('boot-sector-nam-nam-default.bin'), WindowsPath('boot-sector-nam-tonex-default.bin')]",
+    "expect_tonex": "False",
+    "dry_run": "False",
+    "out_dir": "alt-install-20261130"
+  },
+  "steps": [
+    {
+      "step": "SNVS before",
+      "t": 8.12,
+      "lpgpr0": "0x0",
+      "lpgpr1": "0x0",
+      "lpgpr2": "0x0",
+      "lpgpr3": "0x5e1c0020"
+    },
+    {
+      "step": "flashloader ready (IK option words)",
+      "t": 13.7
+    },
+    {
+      "step": "dump before",
+      "t": 80.99,
+      "sha256": "98111f0f883f60df73d31eb6ff115be5d70d716a409c8512bba609f0b1a7fd62",
+      "fcfb_matches": true,
+      "live_boot_sector": "aba9306660138b33f8652e02a4b81c4ec8c78b1814cd53f770c46a66bcf2abe3",
+      "live_is_stock": false
+    },
+    {
+      "step": "image a written",
+      "t": 81.99,
+      "addr": "0x60fc0000",
+      "bytes": 73760,
+      "readback_ok": true,
+      "selector_accepts": true
+    },
+    {
+      "step": "dump after",
+      "t": 148.64,
+      "sha256": "78f807629bfea1929255b832eb57db013a83f3add1ba28e520e55379398141f6",
+      "equals_expected": false,
+      "changed_sectors": [
+        "0x60140000",
+        "0x60fc0000",
+        "0x60fc1000",
+        "0x60fc2000",
+        "0x60fc3000",
+        "0x60fc4000",
+        "0x60fc5000",
+        "0x60fc6000",
+        "0x60fc7000",
+        "0x60fc8000",
+        "0x60fc9000",
+        "0x60fca000",
+        "0x60fcb000",
+        "0x60fcc000",
+        "0x60fcd000",
+        "0x60fce000",
+        "0x60fcf000",
+        "0x60fd0000",
+        "0x60fd1000",
+        "0x60fd2000"
+      ],
+      "changed_count": 20
+    },
+    {
+      "step": "after-dump mismatch classified",
+      "t": 148.69,
+      "unstable_ik_sectors": [
+        "0x140000"
+      ],
+      "real_changes": []
+    },
+    {
+      "step": "reset",
+      "t": 148.69
+    }
+  ],
+  "passed": true
+}

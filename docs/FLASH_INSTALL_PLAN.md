@@ -1,5 +1,10 @@
 # Permanent install plan: NAM pedal with ToneX fallback — no brick
 
+**LEDs + ALT layers (2026-11-30): INSTALLED** (`nam-a-alt.bin`, sha `06b686f6…`): knob LEDs show
+the mode (A green / B red / stereo blue / dark = bypass); ALT cycles normal → amp A → amp B with
+per-amp level/drive/bass/treble and pickup; footswitch hold = ToneX after 5 s (white ALT
+warning from 1 s). LED map: `captures/controls/2026-11-30/leds-map.json`. User power-cycle: all good.
+
 **Pedal controls (2026-11-30): INSTALLED.** Slot A = controls firmware (`nam-a-ctl.bin`, sha
 `16e9d100…`). Big knob = volume, left = drive, middle = bass, right = treble; footswitch tap =
 cycle A/B/stereo, ALT+tap = bypass, hold 2 s = ToneX for the session. User power-cycle test:
