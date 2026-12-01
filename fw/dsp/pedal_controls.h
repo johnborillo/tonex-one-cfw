@@ -3,7 +3,7 @@
  * knobs are pots on ADC1: big ch4 (AD_B0_15), left ch10 (AD_B1_05), middle ch9 (AD_B1_04),
  * right ch3 (AD_B0_14); ALT = SD_B1_04 low; footswitch = AD_B0_04 high and B1_08 low.
  * Mapping (user, 2026-11-30): big = output volume, left = drive, middle = bass,
- * right = treble; tap = cycle A -> B -> stereo, ALT+tap = bypass, hold 2 s = ToneX.
+ * right = treble; tap = cycle A -> B -> stereo, ALT+tap = bypass, hold 5 s = ToneX.
  */
 #ifndef TONEX_PEDAL_CONTROLS_H
 #define TONEX_PEDAL_CONTROLS_H
@@ -15,7 +15,7 @@
 #define PC_KNOB_HYST 12u            /* ADC counts (~0.3 %) before a knob change is accepted */
 #define PC_MUTE_DB (-120.0f)
 #define PC_DEBOUNCE_MS 20u
-#define PC_HOLD_MS 2000u
+#define PC_HOLD_MS 5000u
 #define PC_BASS_HZ 120.0f
 #define PC_TREBLE_HZ 3200.0f
 #define PC_EQ_RANGE_HD 24            /* +-12 dB in half-dB */
@@ -49,7 +49,7 @@ static inline bool pc_knob_accept(uint32_t *held, uint32_t raw) {
 }
 
 /* Footswitch: debounce, tap on release, ALT held at any time during the press = ALT tap,
- * hold >= 2 s fires once (and suppresses the tap). */
+ * hold >= 5 s fires once (and suppresses the tap). */
 enum { PC_EV_NONE = 0, PC_EV_TAP, PC_EV_ALT_TAP, PC_EV_HOLD };
 typedef struct { bool stable, raw, alt_seen, hold_fired; uint32_t since, press_at; } pc_footswitch;
 static inline void pc_fs_init(pc_footswitch *f, bool pressed, uint32_t now) {
@@ -107,5 +107,71 @@ static inline float pc_bq_run(const pc_biquad *q, pc_bq_state *s, float x) {
 typedef struct { pc_biquad bass, treble; } pc_eq;
 static inline void pc_eq_block(const pc_eq *e, pc_bq_state st[2], float *x, unsigned n) {
   for (unsigned k = 0; k < n; k++) x[k] = pc_bq_run(&e->treble, &st[1], pc_bq_run(&e->bass, &st[0], x[k]));
+}
+
+/* ---- ALT layers (user, 2026-11-30): ALT press cycles normal -> amp A -> amp B (stereo) or
+ * normal <-> the active amp (mono). Normal: big = volume, small = drive/bass/treble for both
+ * amps. Amp layer: big = that amp's level, small = its drive/bass/treble. */
+enum { PC_LAYER_NORMAL = 0, PC_LAYER_A = 1, PC_LAYER_B = 2 };
+static inline unsigned pc_next_layer(unsigned layer, unsigned mode) {   /* mode 1 A, 2 B, 3 stereo */
+  if (mode == 3u) return layer >= 2u ? 0u : layer + 1u;
+  if (mode == 1u) return layer ? 0u : 1u;
+  if (mode == 2u) return layer ? 0u : 2u;
+  return 0u;
+}
+
+/* Pickup: after a layer change a knob only takes over once it reaches/crosses the stored
+ * value, so switching layers never makes a parameter jump. */
+typedef struct { bool live; int8_t side; } pc_pickup;
+static inline void pc_pickup_arm(pc_pickup *p) { p->live = false; p->side = 0; }
+static inline bool pc_pickup_step(pc_pickup *p, float knob_value, float current, float eps) {
+  if (p->live) return true;
+  int s = knob_value > current + eps ? 1 : knob_value < current - eps ? -1 : 0;
+  if (s == 0 || (p->side && s != p->side)) { p->live = true; return true; }
+  p->side = (int8_t)s;
+  return false;
+}
+
+/* ALT button: a tap = press + release without the footswitch being pressed meanwhile and
+ * shorter than 1.5 s (ALT is also the bypass modifier for the footswitch). */
+typedef struct { bool stable, raw, used; uint32_t since, press_at; } pc_altbtn;
+static inline void pc_alt_init(pc_altbtn *a, bool pressed, uint32_t now) {
+  a->stable = a->raw = pressed; a->used = pressed; a->since = a->press_at = now;
+}
+static inline bool pc_alt_step(pc_altbtn *a, bool pressed, bool footswitch, uint32_t now) {
+  if (pressed != a->raw) { a->raw = pressed; a->since = now; return false; }
+  if ((uint32_t)(now - a->since) < PC_DEBOUNCE_MS) return false;
+  if (pressed != a->stable) {
+    a->stable = pressed;
+    if (pressed) { a->press_at = now; a->used = footswitch; return false; }
+    return !a->used && (uint32_t)(now - a->press_at) < 1500u;
+  }
+  if (a->stable && footswitch) a->used = true;
+  return false;
+}
+
+/* LEDs: 0 left knob, 1 middle knob, 2 right knob, 3 ALT. */
+typedef struct { uint8_t r, g, b; } pc_rgb;
+static inline pc_rgb pc_mode_colour(unsigned mode) {
+  pc_rgb c = {0, 0, 0};
+  if (mode == 1u) c.g = 255;                         /* amp A: green */
+  else if (mode == 2u) c.r = 255;                    /* amp B: red */
+  else if (mode == 3u) c.b = 255;                    /* stereo: blue */
+  return c;
+}
+static inline void pc_led_frame(pc_rgb out[4], unsigned mode, bool bypass, unsigned layer,
+                                uint32_t hold_ms, uint32_t now) {
+  pc_rgb off = {0, 0, 0}, knobs = bypass ? off : pc_mode_colour(mode), alt = off;
+  if (layer == PC_LAYER_A || layer == PC_LAYER_B) {
+    pc_rgb amp = pc_mode_colour(layer);              /* A green, B red */
+    alt = amp;
+    knobs = ((now / 250u) & 1u) ? off : amp;         /* blink 2 Hz in the amp's colour */
+  }
+  if (hold_ms >= 1000u) {                            /* footswitch held: ToneX at 5 s */
+    pc_rgb white = {255, 255, 255};
+    alt = ((now / 62u) & 1u) ? off : white;
+  }
+  out[0] = out[1] = out[2] = knobs;
+  out[3] = alt;
 }
 #endif

@@ -60,7 +60,7 @@ static nam_a2_model g_a2_model = {g_a2_weights, 48000u};
 #include "pedal_controls.h"
 /* Pedal controls (see pedal_controls.h): EQ coefficient double buffer, per-channel EQ state,
  * master volume gain. Flat EQ and unity volume leave the audio path bit-identical. */
-static pc_eq g_eq_set[2];
+static pc_eq g_eq_set[2][2];           /* [buffer][channel: 0 = left/mono, 1 = right] */
 static volatile unsigned g_eq_cur;
 static volatile bool g_eq_on;
 static pc_bq_state g_eq_st[2][2];
@@ -322,9 +322,9 @@ static void dsp_run_block(uint32_t b) {
 #endif
 #ifdef TONEX_A2_RUNTIME
     if (g_eq_on) {                /* pedal bass/treble after the amp(s) */
-      const pc_eq *eq = &g_eq_set[g_eq_cur & 1u];
-      pc_eq_block(eq, g_eq_st[0], g_ring.out[idx], DSP_BLOCK_FRAMES);
-      if (g_a2_stereo) pc_eq_block(eq, g_eq_st[1], g_ring.out2[idx], DSP_BLOCK_FRAMES);
+      const pc_eq *eq = g_eq_set[g_eq_cur & 1u];
+      pc_eq_block(&eq[0], g_eq_st[0], g_ring.out[idx], DSP_BLOCK_FRAMES);
+      if (g_a2_stereo) pc_eq_block(&eq[1], g_eq_st[1], g_ring.out2[idx], DSP_BLOCK_FRAMES);
     }
 #endif
     published = dsp_ring_publish(&g_ring, b);
@@ -594,38 +594,76 @@ static uint32_t dsp_adc_read(unsigned ch) {
   return DSP_ADC1[0x24 / 4] & 0xFFFu;
 }
 
+/* IK's 12 timer pads (LED lines; also used by the discovery probes) */
+static const struct { uint32_t mux, pad; GPIO_Type *g; uint8_t bit; } DSP_RC_PADS[12] = {
+  {0x401F80FCu, 0x401F82ECu, GPIO1, 16}, {0x401F8100u, 0x401F82F0u, GPIO1, 17},
+  {0x401F8104u, 0x401F82F4u, GPIO1, 18}, {0x401F8108u, 0x401F82F8u, GPIO1, 19},
+  {0x401F8148u, 0x401F8338u, GPIO2, 3},  {0x401F814Cu, 0x401F833Cu, GPIO2, 4},
+  {0x401F8150u, 0x401F8340u, GPIO2, 5},  {0x401F81A0u, 0x401F8390u, GPIO2, 25},
+  {0x401F8160u, 0x401F8350u, GPIO2, 9},  {0x401F8164u, 0x401F8354u, GPIO2, 10},
+  {0x401F8168u, 0x401F8358u, GPIO2, 11}, {0x401F81A8u, 0x401F8398u, GPIO2, 27} };
+
 /* ---- pedal controls (pedal mode, or !sCT1 for tests) ---- */
 static void dsp_boot_command(char op);
 static void dsp_cdc_room(uint32_t need);
 static bool g_ctl_on;
-static uint32_t g_knob[4];                       /* held raw ADC: volume, drive, bass, treble */
+static uint32_t g_knob[4];                       /* held raw ADC: big, left, middle, right */
 static pc_footswitch g_fs;
+static pc_altbtn g_altb;
+static pc_pickup g_pick[4];
+static unsigned g_layer;                         /* PC_LAYER_NORMAL / _A / _B */
 static float g_vol_target_db, g_vol_cur_db;
-static int g_bass_hd, g_treble_hd;
+static int g_bass_hd, g_treble_hd;               /* normal layer: both amps */
+static int g_amp_bass_hd[2], g_amp_treble_hd[2]; /* amp layers */
 static const uint8_t DSP_KNOB_CH[4] = {4, 10, 9, 3};   /* big, left, middle, right */
 static bool dsp_ctl_footswitch(void) { return ((GPIO1->PSR >> 4) & 1u) && !((GPIO2->PSR >> 24) & 1u); }
 static bool dsp_ctl_alt(void) { return !((GPIO3->PSR >> 4) & 1u); }
+static int dsp_clamp_hd(int v, int lim) { return v > lim ? lim : v < -lim ? -lim : v; }
 static void dsp_ctl_eq(void) {
-  bool on = g_bass_hd || g_treble_hd;
+  unsigned left = g_a2_stereo ? 0u : (g_a2_selected & 1u);           /* amp feeding each channel */
+  int lb = dsp_clamp_hd(g_bass_hd + g_amp_bass_hd[left], 36), lt = dsp_clamp_hd(g_treble_hd + g_amp_treble_hd[left], 36);
+  int rb = dsp_clamp_hd(g_bass_hd + g_amp_bass_hd[1], 36), rt = dsp_clamp_hd(g_treble_hd + g_amp_treble_hd[1], 36);
+  bool on = lb || lt || (g_a2_stereo && (rb || rt));
   if (on) {
     unsigned next = (g_eq_cur & 1u) ^ 1u;
-    pc_shelf(&g_eq_set[next].bass, false, PC_BASS_HZ, 0.5f * (float)g_bass_hd, (float)g_rate);
-    pc_shelf(&g_eq_set[next].treble, true, PC_TREBLE_HZ, 0.5f * (float)g_treble_hd, (float)g_rate);
+    pc_shelf(&g_eq_set[next][0].bass, false, PC_BASS_HZ, 0.5f * (float)lb, (float)g_rate);
+    pc_shelf(&g_eq_set[next][0].treble, true, PC_TREBLE_HZ, 0.5f * (float)lt, (float)g_rate);
+    pc_shelf(&g_eq_set[next][1].bass, false, PC_BASS_HZ, 0.5f * (float)rb, (float)g_rate);
+    pc_shelf(&g_eq_set[next][1].treble, true, PC_TREBLE_HZ, 0.5f * (float)rt, (float)g_rate);
     if (!g_eq_on) memset(g_eq_st, 0, sizeof g_eq_st);       /* PendSV is not using it while off */
     __DSB(); g_eq_cur = next; __DSB();
   }
   g_eq_on = on;
 }
-static void dsp_ctl_apply(unsigned k) {
+/* A knob moved (or a layer was entered: arm_only). Pickup decides whether it takes over. */
+static void dsp_ctl_apply(unsigned k, bool arm_only) {
   uint32_t raw = g_knob[k];
-  if (k == 0) g_vol_target_db = pc_volume_db(raw);
-  else if (k == 1) g_a2_trim_hd = pc_center_hd(raw, PC_DRIVE_RANGE_HD);
+  float knob, cur, eps = 0.5f;
+  unsigned amp = g_layer == PC_LAYER_B ? 1u : 0u;
+  volatile int *target = NULL;
+  if (g_layer == PC_LAYER_NORMAL && k == 0) { knob = pc_volume_db(raw); cur = g_vol_target_db; eps = 0.75f; }
   else {
-    int hd = pc_center_hd(raw, PC_EQ_RANGE_HD);
-    if (k == 2) { if (hd == g_bass_hd) return; g_bass_hd = hd; }
-    else { if (hd == g_treble_hd) return; g_treble_hd = hd; }
-    dsp_ctl_eq();
+    knob = (float)pc_center_hd(raw, k == 0 ? 24 : (k == 1 ? PC_DRIVE_RANGE_HD : PC_EQ_RANGE_HD));
+    if (g_layer == PC_LAYER_NORMAL) target = k == 1 ? &g_a2_trim_hd : k == 2 ? &g_bass_hd : &g_treble_hd;
+    else target = k == 2 ? &g_amp_bass_hd[amp] : k == 3 ? &g_amp_treble_hd[amp] : NULL;
+    if (g_layer != PC_LAYER_NORMAL && k < 2) cur = (float)(k == 0 ? g_slot_out_hd[amp] : g_slot_in_hd[amp]);
+    else cur = (float)*target;
   }
+  if (arm_only) { pc_pickup_arm(&g_pick[k]); (void)pc_pickup_step(&g_pick[k], knob, cur, eps); return; }
+  if (!pc_pickup_step(&g_pick[k], knob, cur, eps)) return;
+  if (g_layer == PC_LAYER_NORMAL && k == 0) { g_vol_target_db = knob; return; }
+  int v = (int)knob;
+  if (g_layer != PC_LAYER_NORMAL && k < 2) {                       /* per-amp level / drive */
+    if (k == 0) g_slot_out_hd[amp] = (int8_t)v; else g_slot_in_hd[amp] = (int8_t)v;
+    return;
+  }
+  if (*target == v) return;
+  *target = v;
+  if (k >= 2) dsp_ctl_eq();
+}
+static void dsp_ctl_set_layer(unsigned layer) {
+  g_layer = layer;
+  for (unsigned k = 0; k < 4; k++) dsp_ctl_apply(k, true);       /* no jumps: pickup per knob */
 }
 static void dsp_ctl_select(unsigned mode) {      /* 1 A, 2 B, 3 stereo */
   g_slot_quiet = true;
@@ -633,6 +671,7 @@ static void dsp_ctl_select(unsigned mode) {      /* 1 A, 2 B, 3 stereo */
   else if (mode) { dsp_slot_command(mode == 1u ? '0' : '1', 'S'); dsp_a2_select('L'); }
   g_slot_quiet = false;
   if (mode) dsp_set_mode(1, 0);
+  dsp_ctl_eq();                                   /* the amp per channel may have changed */
 }
 static void dsp_ctl_cycle(void) {
   unsigned next = pc_next_mode(g_bank_mode, g_a2_slots.slots[0].valid, g_a2_slots.slots[1].valid);
@@ -640,6 +679,7 @@ static void dsp_ctl_cycle(void) {
   g_ctl_bypass = false;
   g_bank_mode = next;
   dsp_ctl_select(next);
+  if (g_layer != PC_LAYER_NORMAL) dsp_ctl_set_layer(PC_LAYER_NORMAL);
 }
 static void dsp_ctl_bypass(void) {
   if (!g_bank_mode) return;
@@ -647,6 +687,35 @@ static void dsp_ctl_bypass(void) {
   if (g_ctl_bypass) { g_proc_nam = 0; g_a2_listen = 0; __DSB(); }   /* clean signal at the same volume */
   else dsp_ctl_select(g_bank_mode);
 }
+
+/* LEDs: 12 timer pads, one colour each (mapped 2026-11-30), high = on; QTIMER PWM for levels. */
+static const uint8_t DSP_LED_PAD[4][3] = {   /* [left, middle, right, ALT][r, g, b] -> pad index a..l */
+  {0, 11, 7}, {6, 9, 10}, {8, 5, 4}, {1, 2, 3} };
+#define DSP_LED_LEVEL 140u                    /* brightness 0..255 */
+static uint8_t g_led_now[12] = {0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA};
+static void dsp_led_out(unsigned k, uint8_t level) {
+  if (g_led_now[k] == level) return;
+  g_led_now[k] = level;
+  uint32_t m = 1u << DSP_RC_PADS[k].bit;
+  if (level == 0u || level == 255u) {
+    qt_pwm(k, 0, 0);                                                 /* timer off, pad -> GPIO */
+    if (level) DSP_RC_PADS[k].g->DR |= m; else DSP_RC_PADS[k].g->DR &= ~m;
+    DSP_RC_PADS[k].g->GDIR |= m;
+    return;
+  }
+  uint16_t hi = (uint16_t)(15000u * level / 255u);                   /* 10 kHz PWM */
+  qt_pwm(k, hi, (uint16_t)(15000u - hi));
+}
+static void dsp_led_tick(uint32_t now) {
+  pc_rgb f[4];
+  uint32_t hold = g_fs.stable && !g_fs.hold_fired ? now - g_fs.press_at : 0u;
+  pc_led_frame(f, g_bank_mode, g_ctl_bypass, g_layer, hold, now);
+  for (unsigned i = 0; i < 4; i++) {
+    const uint8_t c[3] = {f[i].r, f[i].g, f[i].b};
+    for (unsigned j = 0; j < 3; j++) dsp_led_out(DSP_LED_PAD[i][j], (uint8_t)(c[j] * DSP_LED_LEVEL / 255u));
+  }
+}
+
 static void dsp_ctl_start(void) {
   IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B0_05_GPIO1_IO05, 0U);           /* control supply, as IK's bootloader */
   GPIO1->DR |= 1u << 5; GPIO1->GDIR |= 1u << 5;
@@ -656,41 +725,56 @@ static void dsp_ctl_start(void) {
   GPIO1->GDIR &= ~(1u << 4); GPIO2->GDIR &= ~(1u << 24); GPIO3->GDIR &= ~(1u << 4);
   for (uint32_t t0 = DWT->CYCCNT; DWT->CYCCNT - t0 < SystemCoreClock / 100u;) {}   /* 10 ms: supply up */
   dsp_adc_init();
-  for (unsigned k = 0; k < 4; k++) { g_knob[k] = dsp_adc_read(DSP_KNOB_CH[k]); dsp_ctl_apply(k); }
+  g_layer = PC_LAYER_NORMAL;
+  for (unsigned k = 0; k < 4; k++) {               /* power-up: the knobs set the normal layer */
+    g_knob[k] = dsp_adc_read(DSP_KNOB_CH[k]);
+    g_pick[k].live = true;
+    dsp_ctl_apply(k, false);
+  }
   g_vol_cur_db = -60.0f;                                           /* soft start: ramp up to the knob */
   g_vol_gain = pc_db_to_gain(g_vol_cur_db);
-  pc_fs_init(&g_fs, dsp_ctl_footswitch(), tusb_time_millis_api());
+  uint32_t now = tusb_time_millis_api();
+  pc_fs_init(&g_fs, dsp_ctl_footswitch(), now);
+  pc_alt_init(&g_altb, dsp_ctl_alt(), now);
   g_ctl_bypass = false;
   g_ctl_on = true;
+  dsp_led_tick(now);
 }
 static void dsp_ctl_stop(void) {
   g_ctl_on = false; g_vol_gain = 1.0f; g_eq_on = false; g_bass_hd = g_treble_hd = 0; g_a2_trim_hd = 0;
+  g_amp_bass_hd[0] = g_amp_bass_hd[1] = g_amp_treble_hd[0] = g_amp_treble_hd[1] = 0; g_layer = PC_LAYER_NORMAL;
 }
 static void dsp_ctl_tick(uint32_t now) {
   static uint32_t last; static unsigned rr;
   if (!g_ctl_on || (uint32_t)(now - last) < 5u) return;
   last = now;
-  int ev = pc_fs_step(&g_fs, dsp_ctl_footswitch(), dsp_ctl_alt(), now);
+  bool fs = dsp_ctl_footswitch(), alt = dsp_ctl_alt();
+  int ev = pc_fs_step(&g_fs, fs, alt, now);
   if (ev == PC_EV_HOLD) dsp_boot_command('T');                    /* ToneX for this session */
   else if (ev == PC_EV_ALT_TAP) dsp_ctl_bypass();
   else if (ev == PC_EV_TAP) dsp_ctl_cycle();
+  if (pc_alt_step(&g_altb, alt, fs, now) && !g_ctl_bypass) dsp_ctl_set_layer(pc_next_layer(g_layer, g_bank_mode));
   unsigned k = rr++ & 3u;                                           /* each knob every 20 ms */
-  if (pc_knob_accept(&g_knob[k], dsp_adc_read(DSP_KNOB_CH[k]))) dsp_ctl_apply(k);
+  if (pc_knob_accept(&g_knob[k], dsp_adc_read(DSP_KNOB_CH[k]))) dsp_ctl_apply(k, false);
   float t = g_vol_target_db < -60.0f ? -60.0f : g_vol_target_db, c = g_vol_cur_db;
   if (c < t) c = c + 0.5f > t ? t : c + 0.5f;          /* ramp <= 0.5 dB per 5 ms */
   else if (c > t) c = c - 0.5f < t ? t : c - 0.5f;
   g_vol_cur_db = c;
   g_vol_gain = (g_vol_target_db <= PC_MUTE_DB && c <= -60.0f) ? 0.0f : pc_db_to_gain(c);
+  dsp_led_tick(now);
 }
 static void dsp_ctl_command(char op) {
   if (op == '1') dsp_ctl_start();
   else if (op == '0') dsp_ctl_stop();
   else if (op == 'S') {
-    char line[200];
-    int n = snprintf(line, sizeof line, "CTL on=%d knobs=%lu/%lu/%lu/%lu vol=%ddB/10 drive=%d bass=%d treble=%d mode=%lu bypass=%d fs=%d alt=%d\r\n",
-                     g_ctl_on, (unsigned long)g_knob[0], (unsigned long)g_knob[1], (unsigned long)g_knob[2], (unsigned long)g_knob[3],
-                     (int)(g_vol_cur_db * 10.0f), g_a2_trim_hd, g_bass_hd, g_treble_hd, (unsigned long)g_bank_mode,
-                     g_ctl_bypass, dsp_ctl_footswitch(), dsp_ctl_alt());
+    char line[320];
+    int n = snprintf(line, sizeof line, "CTL on=%d layer=%u knobs=%lu/%lu/%lu/%lu vol=%ddB/10 drive=%d bass=%d treble=%d "
+                     "ampA=%d/%d/%d/%d ampB=%d/%d/%d/%d mode=%lu bypass=%d fs=%d alt=%d live=%d%d%d%d\r\n",
+                     g_ctl_on, g_layer, (unsigned long)g_knob[0], (unsigned long)g_knob[1], (unsigned long)g_knob[2], (unsigned long)g_knob[3],
+                     (int)(g_vol_cur_db * 10.0f), g_a2_trim_hd, g_bass_hd, g_treble_hd,
+                     g_slot_out_hd[0], g_slot_in_hd[0], g_amp_bass_hd[0], g_amp_treble_hd[0],
+                     g_slot_out_hd[1], g_slot_in_hd[1], g_amp_bass_hd[1], g_amp_treble_hd[1], (unsigned long)g_bank_mode,
+                     g_ctl_bypass, dsp_ctl_footswitch(), dsp_ctl_alt(), g_pick[0].live, g_pick[1].live, g_pick[2].live, g_pick[3].live);
     dsp_cdc_room((uint32_t)n); tud_cdc_write(line, (uint32_t)n); tud_cdc_write_flush();
   }
 }
@@ -817,13 +901,6 @@ static void dsp_boot_command(char op) {
  * 100 us then release and time the fall to 0; drive low 100 us, release, time the rise to 1
  * (each max 4 ms). Reveals pots read by RC timing (time changes with the knob). Leaves the
  * pads as GPIO inputs. Main-loop only; audio keeps running in its interrupts. */
-static const struct { uint32_t mux, pad; GPIO_Type *g; uint8_t bit; } DSP_RC_PADS[12] = {
-  {0x401F80FCu, 0x401F82ECu, GPIO1, 16}, {0x401F8100u, 0x401F82F0u, GPIO1, 17},
-  {0x401F8104u, 0x401F82F4u, GPIO1, 18}, {0x401F8108u, 0x401F82F8u, GPIO1, 19},
-  {0x401F8148u, 0x401F8338u, GPIO2, 3},  {0x401F814Cu, 0x401F833Cu, GPIO2, 4},
-  {0x401F8150u, 0x401F8340u, GPIO2, 5},  {0x401F81A0u, 0x401F8390u, GPIO2, 25},
-  {0x401F8160u, 0x401F8350u, GPIO2, 9},  {0x401F8164u, 0x401F8354u, GPIO2, 10},
-  {0x401F8168u, 0x401F8358u, GPIO2, 11}, {0x401F81A8u, 0x401F8398u, GPIO2, 27} };
 static uint32_t dsp_rc_time(unsigned k, unsigned level) {
   GPIO_Type *g = DSP_RC_PADS[k].g; uint32_t m = 1u << DSP_RC_PADS[k].bit, us = SystemCoreClock / 1000000u;
   if (level) g->DR |= m; else g->DR &= ~m;
@@ -864,6 +941,21 @@ static void dsp_rc_probe(void) {
   n += snprintf(line + n, sizeof line - (size_t)n, "\r\n");
   dsp_cdc_room((uint32_t)n);
   tud_cdc_write(line, (uint32_t)n); tud_cdc_write_flush();
+}
+
+/* !sLDx: LED mapping. All 12 timer pads as GPIO outputs at their resting level (low, AD_B1_03
+ * high); x = 'a'..'l' flips that one pad, 'Z' flips all, 'z' = all resting. Control supply on. */
+static void dsp_led_test(char x) {
+  CCM->CCGR1 |= (3u << 26); CCM->CCGR0 |= (3u << 30);
+  IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B0_05_GPIO1_IO05, 0U);
+  GPIO1->DR |= 1u << 5; GPIO1->GDIR |= 1u << 5;
+  for (unsigned k = 0; k < 12; k++) {
+    uint32_t m = 1u << DSP_RC_PADS[k].bit;
+    bool rest_high = false, flip = x == 'Z' || x == (char)('a' + k);
+    *(volatile uint32_t *)DSP_RC_PADS[k].mux = 5u; *(volatile uint32_t *)DSP_RC_PADS[k].pad = 0x10B0u;
+    if (rest_high != flip) DSP_RC_PADS[k].g->DR |= m; else DSP_RC_PADS[k].g->DR &= ~m;
+    DSP_RC_PADS[k].g->GDIR |= m;
+  }
 }
 
 /* !sRCQ: drive one timer pad high at a time (others low), read the analog pads. Finds
@@ -985,6 +1077,7 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   if (*pend == 's' && wbuf[0] == 'R' && wbuf[1] == 'O' && wbuf[2] == 'M') dsp_boot_command('I'); /* via reset: watchdog-safe */
   if (*pend == 's' && wbuf[0] == 'B' && wbuf[1] == 'T') dsp_boot_command(wbuf[2]);
 #ifdef TONEX_A2_RUNTIME
+  if (*pend == 's' && wbuf[0] == 'L' && wbuf[1] == 'D') dsp_led_test(wbuf[2]);
   if (*pend == 's' && wbuf[0] == 'R' && wbuf[1] == 'C' && wbuf[2] == 'P') dsp_rc_probe();
   if (*pend == 's' && wbuf[0] == 'R' && wbuf[1] == 'C' && wbuf[2] == 'Q') dsp_rc_select_probe();
 #endif

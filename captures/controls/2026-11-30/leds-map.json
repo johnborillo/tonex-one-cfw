@@ -1,0 +1,16 @@
+{
+  "date": "2026-11-30",
+  "method": "!sLDx: one timer pad driven high, all others low (control supply on); user reported LED + colour",
+  "all_low": "all dark",
+  "all_high": "three small knobs light purple, ALT orange",
+  "map": {
+    "a AD_B1_00 QTIMER3.0": "left knob red",   "b AD_B1_01 QTIMER3.1": "ALT red",
+    "c AD_B1_02 QTIMER3.2": "ALT green",       "d AD_B1_03 QTIMER3.3": "ALT blue (board pulls it high: ALT glows blue by default)",
+    "e B0_03 QTIMER2.0": "right knob blue",    "f B0_04 QTIMER2.1": "right knob green",
+    "g B0_05 QTIMER2.2": "middle knob red",    "h B1_09 QTIMER2.3": "left knob blue",
+    "i B0_09 QTIMER4.0": "right knob red",     "j B0_10 QTIMER4.1": "middle knob green",
+    "k B0_11 QTIMER4.2": "middle knob blue",   "l B1_11 QTIMER4.3": "left knob green"
+  },
+  "active": "high = on; firmware uses QTIMER PWM (10 kHz) for brightness",
+  "ram_test": "user: colours follow mode/bypass, ALT layers + per-amp knobs + pickup work, hold warning + 5 s ToneX work"
+}

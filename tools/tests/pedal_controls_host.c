@@ -19,3 +19,16 @@ float eq_gain_db(float bass_db, float treble_db, float f) {
   }
   return (float)(10.0 * log10(so / si));
 }
+
+unsigned next_layer(unsigned layer, unsigned mode) { return pc_next_layer(layer, mode); }
+static pc_pickup pk;
+void pick_arm(void) { pc_pickup_arm(&pk); }
+int pick_step(float knob, float cur) { return pc_pickup_step(&pk, knob, cur, 0.5f); }
+static pc_altbtn ab;
+void alt_init(int pressed, unsigned now) { pc_alt_init(&ab, pressed, now); }
+int alt_step(int pressed, int fs, unsigned now) { return pc_alt_step(&ab, pressed, fs, now); }
+/* returns packed rgb of LED i */
+unsigned led(unsigned i, unsigned mode, int bypass, unsigned layer, unsigned hold, unsigned now) {
+  pc_rgb o[4]; pc_led_frame(o, mode, bypass, layer, hold, now);
+  return ((unsigned)o[i].r << 16) | ((unsigned)o[i].g << 8) | o[i].b;
+}

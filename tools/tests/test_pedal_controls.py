@@ -60,7 +60,7 @@ class Controls(unittest.TestCase):
         """events: list of (t_ms, pressed, alt); returns [(t, event)] sampling every 5 ms."""
         self.c.fs_init(pressed0, start)
         out, state, i = [], (pressed0, 0), 0
-        for t in range(start, events[-1][0] + 3000, 5):
+        for t in range(start, events[-1][0] + 6000, 5):
             while i < len(events) and events[i][0] <= t:
                 state = events[i][1:]; i += 1
             ev = self.c.fs_step(state[0], state[1], t)
@@ -72,9 +72,10 @@ class Controls(unittest.TestCase):
         self.assertEqual([e for _, e in self.run_fs([(100, 1, 0), (300, 0, 0)])], [TAP])
         self.assertEqual([e for _, e in self.run_fs([(100, 1, 0), (150, 1, 1), (200, 1, 0), (300, 0, 0)])], [ALT_TAP])
         self.assertEqual([e for _, e in self.run_fs([(100, 1, 1), (300, 0, 1)])], [ALT_TAP])
-        held = self.run_fs([(100, 1, 0), (2600, 0, 0)])
+        held = self.run_fs([(100, 1, 0), (5600, 0, 0)])
         self.assertEqual([e for _, e in held], [HOLD])            # no tap after a hold
-        self.assertTrue(2100 <= held[0][0] <= 2150)
+        self.assertTrue(5100 <= held[0][0] <= 5150)
+        self.assertEqual([e for _, e in self.run_fs([(100, 1, 0), (3000, 0, 0)])], [TAP])   # 2.9 s: still a tap
 
     def test_debounce_and_boot_state(self):
         bounce = [(100, 1, 0), (103, 0, 0), (106, 1, 0), (109, 0, 0), (112, 1, 0), (400, 0, 0)]
@@ -99,6 +100,54 @@ class Controls(unittest.TestCase):
         self.assertAlmostEqual(g(0, 12, 15000), 12.0, delta=0.8)     # treble shelf boost
         self.assertAlmostEqual(g(0, 12, 100), 0.0, delta=0.3)
         self.assertAlmostEqual(g(0, -12, 15000), -12.0, delta=0.8)
+
+
+    def test_layers(self):
+        n = self.c.next_layer
+        self.assertEqual([n(0, 3), n(1, 3), n(2, 3)], [1, 2, 0])        # stereo: normal, A, B
+        self.assertEqual([n(0, 1), n(1, 1)], [1, 0])                    # mono A
+        self.assertEqual([n(0, 2), n(2, 2)], [2, 0])                    # mono B
+        self.assertEqual(n(0, 0), 0)
+
+    def test_pickup(self):
+        c = self.c
+        c.pick_step.argtypes = [ctypes.c_float, ctypes.c_float]
+        c.pick_arm()
+        self.assertFalse(c.pick_step(-10.0, 4.0))     # knob below the stored value
+        self.assertFalse(c.pick_step(-2.0, 4.0))
+        self.assertTrue(c.pick_step(6.0, 4.0))        # crossed it: takes over
+        self.assertTrue(c.pick_step(-20.0, 4.0))      # stays live
+        c.pick_arm()
+        self.assertTrue(c.pick_step(4.2, 4.0))        # already at the value
+        c.pick_arm()
+        self.assertFalse(c.pick_step(10.0, 0.0)); self.assertTrue(c.pick_step(0.0, 0.0))
+
+    def test_alt_button(self):
+        c = self.c
+        def run(events, pressed0=0):
+            c.alt_init(pressed0, 0); out, st, i = [], (pressed0, 0), 0
+            for t in range(0, events[-1][0] + 500, 5):
+                while i < len(events) and events[i][0] <= t:
+                    st = events[i][1:]; i += 1
+                if c.alt_step(st[0], st[1], t): out.append(t)
+            return out
+        self.assertEqual(len(run([(100, 1, 0), (300, 0, 0)])), 1)              # tap
+        self.assertEqual(run([(100, 1, 0), (200, 1, 1), (250, 1, 0), (400, 0, 0)]), [])   # ALT+footswitch
+        self.assertEqual(run([(100, 1, 0), (2000, 0, 0)]), [])                  # long hold: not a tap
+        self.assertEqual(run([(100, 1, 0), (108, 0, 0)]), [])                   # bounce
+        self.assertEqual(run([(300, 0, 0)], pressed0=1), [])                    # held at start
+
+    def test_leds(self):
+        L = self.c.led
+        G, R, B, W, OFF = 0x00ff00, 0xff0000, 0x0000ff, 0xffffff, 0
+        self.assertEqual([L(i, 1, 0, 0, 0, 0) for i in range(4)], [G, G, G, OFF])   # A, normal
+        self.assertEqual(L(0, 2, 0, 0, 0, 0), R)
+        self.assertEqual(L(1, 3, 0, 0, 0, 0), B)
+        self.assertEqual([L(i, 3, 1, 0, 0, 0) for i in range(4)], [OFF] * 4)         # bypass: dark
+        self.assertEqual((L(0, 3, 0, 2, 0, 0), L(0, 3, 0, 2, 0, 300), L(3, 3, 0, 2, 0, 300)), (R, OFF, R))  # layer B blinks
+        self.assertEqual(L(3, 3, 0, 1, 0, 0), G)
+        self.assertEqual(L(3, 1, 0, 0, 900, 0), OFF)                                 # short hold: no warning
+        self.assertEqual({L(3, 1, 0, 0, 1500, t) for t in range(0, 200, 10)}, {W, OFF})   # hold warning
 
 
 if __name__ == '__main__':
