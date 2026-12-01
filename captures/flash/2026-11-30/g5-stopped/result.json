@@ -1,0 +1,208 @@
+{
+  "user_authorization": "Ready, approve G5!!; subsequent normal reconnect confirmed ToneX COM3",
+  "install": {
+    "args": {
+      "flashloader": "imxrt106x-flashloader.bin",
+      "fcfb": "fcfb.bin",
+      "stock_sector": "boot-sector-original.bin",
+      "image_a": "nam-a.bin",
+      "image_b": "None",
+      "boot_sector": "boot-sector-nam-tonex-default.bin",
+      "restore_stock": "False",
+      "known_sector": "[]",
+      "expect_tonex": "True",
+      "dry_run": "False",
+      "out_dir": "g5-install-20261130-codex"
+    },
+    "steps": [
+      {
+        "step": "SNVS before",
+        "t": 9.25,
+        "lpgpr0": "0x0",
+        "lpgpr1": "0x0",
+        "lpgpr2": "0x0",
+        "lpgpr3": "0x0"
+      },
+      {
+        "step": "flashloader ready (IK option words)",
+        "t": 15.51
+      },
+      {
+        "step": "dump before",
+        "t": 80.98,
+        "sha256": "c5d054e3e3615ab68c3243342caea1488c9cfc24b19aaef7d83321571f31e42f",
+        "fcfb_matches": true,
+        "live_boot_sector": "ea2f5463be695db2644bdf5ccaab0ca6bcc46b6ad4f4bc2e9e8f74d63568470d",
+        "live_is_stock": true
+      },
+      {
+        "step": "image a written",
+        "t": 81.97,
+        "addr": "0x60fc0000",
+        "bytes": 62680,
+        "readback_ok": true,
+        "selector_accepts": true
+      },
+      {
+        "step": "boot sector attempt 1",
+        "t": 82.06,
+        "window_ms": 57.5,
+        "readback_ok": true
+      },
+      {
+        "step": "dump after",
+        "t": 147.48,
+        "sha256": "2b763b1617bf1707a75fc43bf5d2bd683d4a0df207b03e2e59d2115b1aa15fc3",
+        "equals_expected": false,
+        "changed_sectors": [
+          "0x60001000",
+          "0x60140000",
+          "0x60fc0000",
+          "0x60fc1000",
+          "0x60fc2000",
+          "0x60fc3000",
+          "0x60fc4000",
+          "0x60fc5000",
+          "0x60fc6000",
+          "0x60fc7000",
+          "0x60fc8000",
+          "0x60fc9000",
+          "0x60fca000",
+          "0x60fcb000",
+          "0x60fcc000",
+          "0x60fcd000",
+          "0x60fce000",
+          "0x60fcf000"
+        ],
+        "changed_count": 18
+      },
+      {
+        "step": "STOPPED WITHOUT RESET: flash differs from expected",
+        "t": 147.5
+      }
+    ]
+  },
+  "offline_review": {
+    "g5_status": "STOPPED: unexpected full-flash difference; no reset or follow-up device commands",
+    "before_sha256": "c5d054e3e3615ab68c3243342caea1488c9cfc24b19aaef7d83321571f31e42f",
+    "after_sha256": "2b763b1617bf1707a75fc43bf5d2bd683d4a0df207b03e2e59d2115b1aa15fc3",
+    "expected_sha256": "133a21dfd1107fe6e7d16967aa0b6c8b0b57165464f2df0bf122023730ac7c69",
+    "boot_sector_matches_proposal": true,
+    "nam_slot_a_matches_proposal": true,
+    "sector0_unchanged": true,
+    "ik_code_unchanged": true,
+    "presets_models_unchanged": true,
+    "unexpected_byte_count": 24,
+    "unexpected_runs": [
+      {
+        "offset": "0x14049b",
+        "length": 1
+      },
+      {
+        "offset": "0x14049d",
+        "length": 1
+      },
+      {
+        "offset": "0x1404a1",
+        "length": 1
+      },
+      {
+        "offset": "0x1404a5",
+        "length": 1
+      },
+      {
+        "offset": "0x1404a8",
+        "length": 2
+      },
+      {
+        "offset": "0x1404ac",
+        "length": 1
+      },
+      {
+        "offset": "0x1404b0",
+        "length": 1
+      },
+      {
+        "offset": "0x1404b6",
+        "length": 1
+      },
+      {
+        "offset": "0x1404b9",
+        "length": 1
+      },
+      {
+        "offset": "0x1404bc",
+        "length": 1
+      },
+      {
+        "offset": "0x1404c1",
+        "length": 1
+      },
+      {
+        "offset": "0x1404d2",
+        "length": 1
+      },
+      {
+        "offset": "0x1404d9",
+        "length": 2
+      },
+      {
+        "offset": "0x1404e0",
+        "length": 1
+      },
+      {
+        "offset": "0x1404e2",
+        "length": 2
+      },
+      {
+        "offset": "0x1404fb",
+        "length": 1
+      },
+      {
+        "offset": "0x140501",
+        "length": 1
+      },
+      {
+        "offset": "0x140505",
+        "length": 1
+      },
+      {
+        "offset": "0x140512",
+        "length": 1
+      },
+      {
+        "offset": "0x14051e",
+        "length": 1
+      },
+      {
+        "offset": "0x140520",
+        "length": 1
+      }
+    ],
+    "journal_sector_hashes": {
+      "morning": "57ac5b46442ec833b3e7e4ffb7ca4c582d4bb42a75bc1f82fd779d5683165ec6",
+      "dry-run": "2196b4b443f82744e147bb20345d912a3d570b1a0f6cf553f63f6acbcd484b5a",
+      "install-before": "dc4e01d9d136ee6873e3bef36f4d0b668d14fb27f045978ba65836ef4d54e8fa",
+      "install-after": "2cd512a3923a4b57f380273644a7566da55ea57c10b93e3c33bfda13866cb18c"
+    },
+    "journal_bit_difference": {
+      "xor_histogram": {
+        "0x8": 3,
+        "0x80": 1,
+        "0x10": 4,
+        "0x40": 3,
+        "0x20": 1,
+        "0x4": 2,
+        "0x11": 1,
+        "0x2": 6,
+        "0x1": 2,
+        "0x21": 1
+      },
+      "only_1_to_0": false,
+      "only_0_to_1": false,
+      "different_bits": 26
+    }
+  },
+  "further_device_actions": "None after installer stopped. Only saved PC files copied and compared offline. No reset, retry, restore or extra device read.",
+  "acceptance": "G5 not passed. Boot/recovery/audio tests not performed. G6 not authorized."
+}

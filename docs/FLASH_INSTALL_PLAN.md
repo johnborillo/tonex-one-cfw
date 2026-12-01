@@ -1,5 +1,47 @@
 # Permanent install plan: NAM pedal with ToneX fallback — no brick
 
+**G5 — PASSED 2026-11-30 (ToneX default).** Install wrote slot A + the ToneX-default selector
+sector exactly; the installer's stop was IK's crash-log sector `0x140000`, which already read
+unstably before any G5 write (half-programmed cells from an interrupted IK write; diagnosis in
+the G5 handoff). Boot tests on the real flash boot: plug-in → ToneX; IK's loader request →
+ROM loader (selector writes nothing); `!sBTN` → **NAM from flash** (state `5e1c0060`, audio
+running, slot read fine through XIP so BEE does not cover it); `!sBTT` → ToneX; hold-and-plug →
+ROM loader; plug-in → ToneX. Evidence `captures/flash/2026-11-30/g5-boot-tests/result.json`.
+`flash_install.py` now tolerates a mismatch only in IK-written sectors (0x140000–0x14FFFF,
+0x151000–0x15FFFF, presets) and only if three re-reads disagree; anything else still stops it.
+Not yet: listening test of NAM booted from flash; G6 (NAM default) needs a watchdog first.
+The older status notes below are kept as history.
+
+**Latest valid cold test:** fresh RAM flashloader with exact G4 IK option words
+passed known FCFB, installed boot-sector and full padded-slot-A checks, but all
+five journal reads differed. Cold start does not resolve the journal readback
+issue. Script stopped before full dumps; no additional flash writes/reset.
+G5 remains stopped, with hardware-recovery-latched RAM flashloader running.
+Current evidence: `captures/flash/2026-11-30/g5-cold-ikfresh/summary.json`.
+
+**Latest diagnostic caveat:** the first cold stock-FCFB reader returned constant
+0xDD data, including the known header; its matching dumps are invalid and must
+never be used for restoration. G5 remains stopped. Fresh G4-path reader with
+mandatory known-header checks is staged; user has been asked to cold-reconnect
+into hardware recovery again. Details in the current G5 handoff.
+
+**Read-only follow-up:** user-approved repeat journal reads returned seven
+different hashes without erase/program/configuration/reset commands. Current
+flash readback is unstable; the original mismatch cannot yet establish what
+changed in storage. G5 remains stopped, with no boot tests or further writes.
+See the latest [G5 handoff update](2026-11-30-codex-handoff-flash-g5.md) and
+`captures/flash/2026-11-30/g5-journal-recheck/summary.json`.
+
+**Current G5 state (Codex, later 2026-11-30): STOPPED, not passed.** User approved
+G5; slot A and the ToneX-default boot sector were written/read back correctly,
+but full-flash verification found an unexpected 24-byte difference in IK journal
+sector `0x140000`. Installer stopped without reset; no further device work or
+flash writes followed. Pedal remains in the RAM flashloader. See
+[G5 stop report](2026-11-30-codex-handoff-flash-g5.md) and
+`captures/flash/2026-11-30/g5-stopped/result.json`. Wait for user direction;
+do not proceed with boot tests/G6 or silently waive this difference. The status
+and gate descriptions below retain the original pre-install context.
+
 Status: **G0–G4 passed (2026-11-30); flash still byte-identical to stock. Next: G5 (needs the
 user's go-ahead).** Written 2026-11-30 after
 read-only investigation. Every step that writes flash is behind a gate that needs the

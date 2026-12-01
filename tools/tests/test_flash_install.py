@@ -37,6 +37,19 @@ class Guard(unittest.TestCase):
         self.assertFalse(fi.allowed(0x60FDF000, 0x2000))      # straddles A/B: refused
 
 
+class Mismatch(unittest.TestCase):
+    def test_only_unstable_ik_sectors_tolerated(self):
+        self.assertTrue(fi.ik_unstable_ok(0x140000))
+        for off in (0x0, 0x1000, 0x2000, 0x13F000, 0x150000, 0x160000, 0x180000, 0xFC0000, 0xFE0000):
+            self.assertFalse(fi.ik_unstable_ok(off), hex(off))
+        flaky = {0x140000: [b'a', b'b', b'a']}
+        self.assertEqual(fi.classify_mismatch([0x140000], flaky)['real_changes'], [])
+        stable = {0x140000: [b'a', b'a', b'a']}                     # stable difference = real change
+        self.assertEqual(fi.classify_mismatch([0x140000], stable)['real_changes'], ['0x140000'])
+        self.assertEqual(fi.classify_mismatch([0x150000], {})['real_changes'], ['0x150000'])
+        self.assertEqual(fi.classify_mismatch([0x2000, 0x140000], flaky)['real_changes'], ['0x2000'])
+
+
 class Sector(unittest.TestCase):
     def sector(self, name):
         return bytearray((BUILD / f'boot-sector-nam-{name}.bin').read_bytes())

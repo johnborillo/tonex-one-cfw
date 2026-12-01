@@ -1,0 +1,84 @@
+{
+  "status": "G5 remains stopped: valid cold read path confirmed, journal still unstable",
+  "usb_start": "hardware recovery ROM 1fc9:0135, user-confirmed cold reconnect",
+  "setup": "Fresh existing flashloader in RAM; exact IK option words C1000207/40010000; no stock-FCFB configuration before them",
+  "known_header_matches": true,
+  "boot_sector_matches_approved": true,
+  "full_padded_slot_a_matches_approved": true,
+  "journal_reads": 5,
+  "unique_journal_reads": 5,
+  "variable_byte_positions": 47,
+  "variable_flash_range": [
+    "0x140531",
+    "0x1405fb"
+  ],
+  "flash_content_writes": 0,
+  "reset_commands": 0,
+  "full_dumps_taken": false,
+  "device_state": "RAM flashloader running with original IK option-word configuration; hardware ROM boot mode latched until power-off",
+  "result": {
+    "flash_content_writes": 0,
+    "reset_sent": false,
+    "steps": [
+      {
+        "step": "fresh RAM flashloader loaded from hardware recovery; no prior controller configuration"
+      },
+      {
+        "step": "IK option words configured in RAM (G4-proven cold setup)"
+      },
+      {
+        "step": "known FCFB matches exactly; valid read-path sanity check"
+      },
+      {
+        "step": "control read",
+        "region": "boot",
+        "matches_expected": true,
+        "sha256": "122e46d98fe59798361ab3a3db92fdc9670c0701f7b8a8cbeaa35d2a84c01bc9"
+      },
+      {
+        "step": "control read",
+        "region": "slot-a",
+        "matches_expected": true,
+        "sha256": "6a9b6cb5c05424e1b38b400bc787524d94220fe819580002a70409b59d5860b4"
+      },
+      {
+        "step": "journal",
+        "attempt": 1,
+        "sha256": "e1f3640f155887793f64a5f7c25985f915742041528a25c460842d71dcb20a1f",
+        "equals_first": true
+      },
+      {
+        "step": "journal",
+        "attempt": 2,
+        "sha256": "506a778239e0e5aefe5be714ba0c17f365449baeae91a20fa6a5f5c86eaee24c",
+        "equals_first": false
+      },
+      {
+        "step": "journal",
+        "attempt": 3,
+        "sha256": "860362e2e3b4b3c5ae9a34a13393dd6a6c1b4eb1191c7d8d9474195e4f8a31cf",
+        "equals_first": false
+      },
+      {
+        "step": "journal",
+        "attempt": 4,
+        "sha256": "eb163ed4550669cfc3eb2e9016d00b2de5b5a01e35972abc7832f9fef6c0b487",
+        "equals_first": false
+      },
+      {
+        "step": "journal",
+        "attempt": 5,
+        "sha256": "0a8bc26198ea9da1614dd7ce0723ea39fc08a1e051e90ad728150d50117de64b",
+        "equals_first": false
+      },
+      {
+        "step": "STOP: cold IK-config journal reads unstable; no full dumps/reset"
+      }
+    ]
+  },
+  "zero_prefix_bytes": {
+    "warm_after": 1089,
+    "cold_first": 1341
+  },
+  "caution": "The variable-byte region moved versus warm reads; stable boot/image controls do not explain this. Zero explicit flash erase/program calls does not establish the journal underlying contents."
+}

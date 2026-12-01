@@ -1,0 +1,160 @@
+{
+  "flash_content_writes": 0,
+  "reset_sent": false,
+  "steps": [
+    {
+      "phase": "existing",
+      "region": "boot",
+      "attempt": 1,
+      "sha256": "122e46d98fe59798361ab3a3db92fdc9670c0701f7b8a8cbeaa35d2a84c01bc9",
+      "equals_first": true,
+      "bytes_differ_from_reference": 0
+    },
+    {
+      "phase": "existing",
+      "region": "boot",
+      "attempt": 2,
+      "sha256": "122e46d98fe59798361ab3a3db92fdc9670c0701f7b8a8cbeaa35d2a84c01bc9",
+      "equals_first": true,
+      "bytes_differ_from_reference": 0
+    },
+    {
+      "phase": "existing",
+      "region": "boot",
+      "attempt": 3,
+      "sha256": "122e46d98fe59798361ab3a3db92fdc9670c0701f7b8a8cbeaa35d2a84c01bc9",
+      "equals_first": true,
+      "bytes_differ_from_reference": 0
+    },
+    {
+      "phase": "existing",
+      "region": "nam-a",
+      "attempt": 1,
+      "sha256": "6a9b6cb5c05424e1b38b400bc787524d94220fe819580002a70409b59d5860b4",
+      "equals_first": true,
+      "bytes_differ_from_reference": 0
+    },
+    {
+      "phase": "existing",
+      "region": "nam-a",
+      "attempt": 2,
+      "sha256": "6a9b6cb5c05424e1b38b400bc787524d94220fe819580002a70409b59d5860b4",
+      "equals_first": true,
+      "bytes_differ_from_reference": 0
+    },
+    {
+      "phase": "existing",
+      "region": "nam-a",
+      "attempt": 3,
+      "sha256": "6a9b6cb5c05424e1b38b400bc787524d94220fe819580002a70409b59d5860b4",
+      "equals_first": true,
+      "bytes_differ_from_reference": 0
+    },
+    {
+      "phase": "existing",
+      "region": "journal",
+      "attempt": 1,
+      "sha256": "4fcfbd861fc6ed26b7a805137690a93c6b6a14a680060ce6409595eacc8bf559",
+      "equals_first": true,
+      "bytes_differ_from_reference": 27
+    },
+    {
+      "phase": "existing",
+      "region": "journal",
+      "attempt": 2,
+      "sha256": "42d0f0fec210db2d957b589532b6a159932fdb50dacd10276b378f94cadc9e95",
+      "equals_first": false,
+      "bytes_differ_from_reference": 31
+    },
+    {
+      "phase": "existing",
+      "region": "journal",
+      "attempt": 3,
+      "sha256": "6c3734fa129e378627fabb82c0ec449c665ae1a0b936b5e16d9a2ac3055da4d1",
+      "equals_first": false,
+      "bytes_differ_from_reference": 21
+    },
+    {
+      "step": "controller configured from read-only FCFB",
+      "ram_address": "0x20202000",
+      "bytes": 512,
+      "requested_mhz": 30
+    },
+    {
+      "phase": "read-config-30mhz",
+      "region": "boot",
+      "attempt": 1,
+      "sha256": "122e46d98fe59798361ab3a3db92fdc9670c0701f7b8a8cbeaa35d2a84c01bc9",
+      "equals_first": true,
+      "bytes_differ_from_reference": 0
+    },
+    {
+      "phase": "read-config-30mhz",
+      "region": "boot",
+      "attempt": 2,
+      "sha256": "122e46d98fe59798361ab3a3db92fdc9670c0701f7b8a8cbeaa35d2a84c01bc9",
+      "equals_first": true,
+      "bytes_differ_from_reference": 0
+    },
+    {
+      "phase": "read-config-30mhz",
+      "region": "boot",
+      "attempt": 3,
+      "sha256": "122e46d98fe59798361ab3a3db92fdc9670c0701f7b8a8cbeaa35d2a84c01bc9",
+      "equals_first": true,
+      "bytes_differ_from_reference": 0
+    },
+    {
+      "phase": "read-config-30mhz",
+      "region": "nam-a",
+      "attempt": 1,
+      "sha256": "6a9b6cb5c05424e1b38b400bc787524d94220fe819580002a70409b59d5860b4",
+      "equals_first": true,
+      "bytes_differ_from_reference": 0
+    },
+    {
+      "phase": "read-config-30mhz",
+      "region": "nam-a",
+      "attempt": 2,
+      "sha256": "6a9b6cb5c05424e1b38b400bc787524d94220fe819580002a70409b59d5860b4",
+      "equals_first": true,
+      "bytes_differ_from_reference": 0
+    },
+    {
+      "phase": "read-config-30mhz",
+      "region": "nam-a",
+      "attempt": 3,
+      "sha256": "6a9b6cb5c05424e1b38b400bc787524d94220fe819580002a70409b59d5860b4",
+      "equals_first": true,
+      "bytes_differ_from_reference": 0
+    },
+    {
+      "phase": "read-config-30mhz",
+      "region": "journal",
+      "attempt": 1,
+      "sha256": "7aa5084205efa47d4d80ec38dd1da2492b3555655f76358e4fdb099dba6e10dd",
+      "equals_first": true,
+      "bytes_differ_from_reference": 24
+    },
+    {
+      "phase": "read-config-30mhz",
+      "region": "journal",
+      "attempt": 2,
+      "sha256": "affb91a820878f6c17da4da98d496d6cc8e8c6eccc415840693bbdc19c2340f8",
+      "equals_first": false,
+      "bytes_differ_from_reference": 23
+    },
+    {
+      "phase": "read-config-30mhz",
+      "region": "journal",
+      "attempt": 3,
+      "sha256": "3f2f4823b822651a0c53cf404f5418c21a75aa7bf073e5731cef35b1ed8d95e0",
+      "equals_first": false,
+      "bytes_differ_from_reference": 17
+    },
+    {
+      "step": "finished; no reset; RAM flashloader left running"
+    }
+  ],
+  "config_source": "This unit stock FCFB, only serialClkFreq byte changed to 1; no device/config commands or non-read LUTs"
+}

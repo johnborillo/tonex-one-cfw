@@ -1,0 +1,62 @@
+{
+  "summary": {
+    "existing": {
+      "boot": {
+        "hashes": 1,
+        "reference_difference_counts": [
+          0,
+          0,
+          0
+        ]
+      },
+      "nam-a": {
+        "hashes": 1,
+        "reference_difference_counts": [
+          0,
+          0,
+          0
+        ]
+      },
+      "journal": {
+        "hashes": 3,
+        "reference_difference_counts": [
+          27,
+          31,
+          21
+        ]
+      }
+    },
+    "read-config-30mhz": {
+      "boot": {
+        "hashes": 1,
+        "reference_difference_counts": [
+          0,
+          0,
+          0
+        ]
+      },
+      "nam-a": {
+        "hashes": 1,
+        "reference_difference_counts": [
+          0,
+          0,
+          0
+        ]
+      },
+      "journal": {
+        "hashes": 3,
+        "reference_difference_counts": [
+          24,
+          23,
+          17
+        ]
+      }
+    }
+  },
+  "device_actions": "Compared known boot/header and padded slot A at existing config, then stock FCFB changed only at serialClkFreq byte 0x46 to 1, uploaded to RAM 0x20202000 and configured memory 9. Device-mode/configuration commands disabled, all LUT sequences except read empty. No flash-content writes or reset.",
+  "clock_definition": "RT1062 SDK drivers/romapi/fsl_romapi.h: max_freq low nibble; serial clock enum code 7=133MHz, 1=30MHz. Config requested 30 MHz; actual clock not measured.",
+  "conclusion": "Slower stock read configuration did not make journal reads repeatable; all control reads exactly match approved artifacts. Cause remains unresolved.",
+  "prewrite_comparison": "Dry-run dump vs install-before dump differ by 27 bytes/30 bits at 0x140469..0x140513, in the same narrow region. That difference precedes any G5 writes; it is evidence for a pre-existing issue, not conclusive proof of its cause.",
+  "next": "User asked to cold-start via verified footswitch recovery, bypassing flash boot; cold RAM-only reader staged, awaiting user readiness. No G5 boot tests or G6 advancement.",
+  "source": "https://mcuxpresso.nxp.com/api_doc/dev/2349/a00044.html"
+}

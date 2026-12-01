@@ -1,0 +1,120 @@
+{
+  "date": "2026-11-30",
+  "stage": "G5 preflight only; G5 install NOT authorized or executed",
+  "dry_run": {
+    "args": {
+      "flashloader": "imxrt106x-flashloader.bin",
+      "fcfb": "fcfb.bin",
+      "stock_sector": "boot-sector-original.bin",
+      "image_a": "nam-a.bin",
+      "image_b": "None",
+      "boot_sector": "boot-sector-nam-tonex-default.bin",
+      "restore_stock": "False",
+      "known_sector": "[]",
+      "expect_tonex": "True",
+      "dry_run": "True",
+      "out_dir": "g5-dryrun-20261130-codex"
+    },
+    "steps": [
+      {
+        "step": "SNVS before",
+        "t": 9.41,
+        "lpgpr0": "0x0",
+        "lpgpr1": "0x0",
+        "lpgpr2": "0x0",
+        "lpgpr3": "0x0"
+      },
+      {
+        "step": "flashloader ready (IK option words)",
+        "t": 15.47
+      },
+      {
+        "step": "dump before",
+        "t": 81.03,
+        "sha256": "217433829dce1f623adfc38d24ac15a48734cf8f9c5e9fa58b649025ceb1daa5",
+        "fcfb_matches": true,
+        "live_boot_sector": "ea2f5463be695db2644bdf5ccaab0ca6bcc46b6ad4f4bc2e9e8f74d63568470d",
+        "live_is_stock": true
+      },
+      {
+        "step": "dry run: stop before any write",
+        "t": 81.03
+      }
+    ]
+  },
+  "review": {
+    "dump_bytes": 16777216,
+    "sha256": "217433829dce1f623adfc38d24ac15a48734cf8f9c5e9fa58b649025ceb1daa5",
+    "sector0_identical_to_backup": true,
+    "boot_sector_identical_to_backup": true,
+    "ik_bootloader_app_identical_to_backup": true,
+    "nam_slot_a_blank": true,
+    "nam_slot_b_blank": true,
+    "free_capture_guard_range_blank": true,
+    "changed_sectors_vs_morning_backup": [
+      "0x140000",
+      "0x38d000",
+      "0x392000",
+      "0x3b2000"
+    ]
+  },
+  "artifacts": {
+    "flash_readonly.py": {
+      "bytes": 5742,
+      "sha256": "5b6e8848e6977d988a2dcebee45b88f2d61654acf416c1bba25089f3d3eb2176"
+    },
+    "desk_load.py": {
+      "bytes": 9355,
+      "sha256": "fd7acface4f206157af04a3627bfc4d67b4717965ba61954d0d3021274547180"
+    },
+    "flash_install.py": {
+      "bytes": 12253,
+      "sha256": "51384c3f408b9ad909e6b9d5fb42b147348bb6ffad337f4601cf87fbdd6318fd"
+    },
+    "sel_image.py": {
+      "bytes": 3869,
+      "sha256": "da8fbc125716615b72523b0f93edbf985547b24de4e6486d0b67b6662178ea91"
+    },
+    "selector.json": {
+      "bytes": 805,
+      "sha256": "c25add594def9d0e92e1d26d0ef577c208ad15ee065b3243d3954196a031491a"
+    },
+    "boot-sector-nam-tonex-default.bin": {
+      "bytes": 4096,
+      "sha256": "122e46d98fe59798361ab3a3db92fdc9670c0701f7b8a8cbeaa35d2a84c01bc9"
+    },
+    "flash_g3_boot_sector.py": {
+      "bytes": 8510,
+      "sha256": "dc9b3b47e37025ac8a2d0ddb345b4d6e78cd85c798edf214f676f3b4e20128ee"
+    },
+    "nam-g5.elf": {
+      "bytes": 824140,
+      "sha256": "ab73e466056c6d412412484aeee059a673320b209f7db19673a8f6dccd5846d6"
+    },
+    "nam-g5.manifest.json": {
+      "bytes": 2103,
+      "sha256": "b8927dbceea2868fdf7fe506af76e9d03f39a5a69c12ba40716bfd54e0709d88"
+    },
+    "fcfb.bin": {
+      "bytes": 512,
+      "sha256": "444257208d0ffb25be9d9beae625b8533f501a2a2c4685747400637543eeae0b"
+    },
+    "nam-a.bin": {
+      "bytes": 62680,
+      "sha256": "f4bc2882712f65127127d6379a4ec451cd073fc190514a5295b38ecf4b90df6f"
+    },
+    "boot-sector-original.bin": {
+      "bytes": 4096,
+      "sha256": "ea2f5463be695db2644bdf5ccaab0ca6bcc46b6ad4f4bc2e9e8f74d63568470d"
+    },
+    "nam-g5.build.log": {
+      "bytes": 6699,
+      "sha256": "ea2b7ad85ef6966ce8bc2b574125b29f9cfc4e0b36e6f3f2cc10e6852a5c8b4c"
+    }
+  },
+  "host_tests": "74 tests pass; loopback HTTP test requires normal socket permissions",
+  "selector_tests": "572 checks, 0 failures; selector.json identical to G4",
+  "g4_nam_image_match": true,
+  "device_after_dry_run": "RAM flashloader; normal unplug/replug returns to stock; no flash erase/program performed",
+  "pending": "Explicit user approval for G5; do not advance to G6"
+}

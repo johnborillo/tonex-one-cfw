@@ -1,0 +1,11 @@
+{
+  "status": "INVALID READ DATA; G5 NOT PASSED",
+  "cause_not_established": "Cold initialization with stock read-only FCFB did not yield valid flash data. All returned bytes were 0xDD; hardware flash contents are not established by this diagnostic.",
+  "full_dumps_bytes": 16777216,
+  "full_dumps_sha256": "e6fb3d997152759ea0fb9edb6d53cfe87809e2b55763d1ac37ded0b00eec20b4",
+  "known_header_matches": false,
+  "never_use_as_restore_inputs": true,
+  "flash_content_writes": 0,
+  "device_reset_commands": 0,
+  "followup": "Attempt to reconfigure existing loader with IK option words failed; user asked for fresh hardware-recovery reconnect. Fresh G4-path reader with mandatory FCFB/boot/NAM validation staged."
+}

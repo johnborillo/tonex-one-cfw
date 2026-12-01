@@ -70,6 +70,25 @@ def allowed(addr, length):
     return any(base <= addr and addr + length <= base + SLOT_LEN for base in SLOTS.values())
 
 
+# IK-owned sectors that IK's firmware itself writes (settings/crash log, presets/models).
+# Cells left half-programmed there (a power cut during an IK write) can read differently on
+# every read (G5: sector 0x140000). Our tools never write these ranges. A mismatch there is
+# tolerated ONLY if re-reads of that sector disagree with each other (proving unstable reads);
+# a stable difference is a real change and stops the tool. IK's tag sector 0x150000 is exact.
+IK_UNSTABLE_OK = [(0x140000, 0x150000), (0x151000, 0x160000), (0x200000, 0xFC0000)]   # not <0x140000: IK updates write there
+
+
+def ik_unstable_ok(offset):
+    return any(lo <= offset < hi for lo, hi in IK_UNSTABLE_OK)
+
+
+def classify_mismatch(bad_offsets, rereads):
+    """bad_offsets: sector offsets where after != expected. rereads: offset -> 3 fresh reads."""
+    unstable = [o for o in bad_offsets if o in rereads and len(set(rereads[o])) > 1]
+    real = [o for o in bad_offsets if o not in unstable]
+    return {'unstable_ik_sectors': [hex(o) for o in unstable], 'real_changes': [hex(o) for o in real]}
+
+
 class Session:
     def __init__(self, mb, log):
         self.mb, self.log = mb, log
@@ -226,8 +245,13 @@ def main():
         step('dump after', sha256=hashlib.sha256(after).hexdigest(), equals_expected=after == bytes(expected),
              changed_sectors=changed[:80], changed_count=len(changed))
         if after != bytes(expected):
-            step('STOPPED WITHOUT RESET: flash differs from expected')
-            raise SystemExit(3)
+            bad = [i for i in range(0, FLASH_SIZE, SECTOR) if after[i:i + SECTOR] != expected[i:i + SECTOR]]
+            rereads = {i: [s.read(FLASH + i, SECTOR) for _ in range(3)] for i in bad if ik_unstable_ok(i)}
+            verdict = classify_mismatch(bad, rereads)
+            step('after-dump mismatch classified', **verdict)
+            if verdict['real_changes']:
+                step('STOPPED WITHOUT RESET: flash differs from expected')
+                raise SystemExit(3)
         mb.reset(reopen=False)
     step('reset')
     if a.expect_tonex:

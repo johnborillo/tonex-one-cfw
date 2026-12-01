@@ -1,0 +1,14 @@
+{
+  "date": "2026-11-30",
+  "flash_state": "boot sector 0x1000 = boot-sector-nam-tonex-default (sha 122e46d9...), slot A 0xFC0000 = nam-a.bin (sha f4bc2882..., A2 runtime build with !sBT*), slot B blank; everything else as before G5 except IK's unstable crash-log sector 0x140000",
+  "tests": [
+    {"test": "normal plug-in after install", "result": "stock ToneX 1963:00d1 (selector default path)", "ok": true},
+    {"test": "IK reboot-to-loader request through the selector (desk_load from ToneX)", "result": "ROM loader reached, RAM NAM firmware loaded muted, clean audio verified; SEL st=00000000 (selector wrote nothing)", "ok": true},
+    {"test": "!sBTN -> NAM from flash", "result": "cafe:4007 enumerated; SEL st=5e1c0060 (last decision NAM A, counter cleared by firmware after 3 s); AUDIO ready=1 i2cerr=0 cpu_hz=600000000, input peaks present, output muted", "ok": true,
+     "note": "slot A validated through XIP after a real flash boot: BEE does not garble 0xFC0000"},
+    {"test": "!sBTT -> ToneX", "result": "1963:00d1; SNVS LPGPR3 read via ROM = 0x5e1c0020 (ToneX on request), LPGPR1 = 0 (IK cleared its request), SBMR2 = 0x19", "ok": true},
+    {"test": "hold footswitch + plug in", "result": "ROM loader 1fc9:0135, SBMR2 = 0x01000019 (boot mode latched), LPGPR3 = 0 (power-off cleared state)", "ok": true},
+    {"test": "normal plug-in again", "result": "stock ToneX 1963:00d1", "ok": true}
+  ],
+  "not_tested": "listening to NAM booted from flash (output stayed muted); no model loaded in that session"
+}
