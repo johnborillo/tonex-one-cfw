@@ -40,6 +40,27 @@ def sdp_present():
     r = subprocess.run(sdphost() + ["-u", "0x1fc9,0x0135", "--", "error-status"], capture_output=True, text=True, timeout=10)
     return r.returncode == 0
 
+def leave_cfw():
+    """Our firmware (cafe:4007) -> stock ToneX. With the NAM boot sector installed a plain
+    reset boots NAM again, so ask for 'ToneX next' (!sBTT, DSP images); '!q' is the fallback
+    for images without it (they only ever run from RAM)."""
+    import serial
+    p = port_for(0xcafe)
+    if not p:
+        return
+    with serial.Serial(p, 115200, timeout=0.2) as s:
+        s.dtr = True
+        s.write(b"!O0!sBTT")
+    t0 = time.time()
+    while time.time() - t0 < 3 and port_for(0xcafe):
+        time.sleep(0.25)
+    p = port_for(0xcafe)
+    if p:
+        with serial.Serial(p, 115200, timeout=0.2) as s:
+            s.dtr = True
+            s.write(b"!q")
+    wait(lambda: port_for(0x1963) is not None, 20, "stock ToneX after leaving the CFW")
+
 def extract_elf(data):
     if len(data) < 52 or data[:6] != b'\x7fELF\x01\x01':
         raise ValueError("Expected a little-endian 32-bit ELF")
@@ -70,12 +91,7 @@ def load(elf):
     data = open(elf, "rb").read()
     entry, image, msz = extract_elf(data)  # validate before touching the pedal
     print("ELF SHA256", hashlib.sha256(data).hexdigest(), flush=True)
-    p = port_for(0xcafe)
-    if p:
-        with serial.Serial(p, 115200, timeout=0.2) as s:
-            s.dtr = True
-            s.write(b"!O0!q")
-        wait(lambda: port_for(0x1963) is not None, 15, "stock after diagnostic reset")
+    leave_cfw()
 
     if not sdp_present():
         p = port_for(0x1963)

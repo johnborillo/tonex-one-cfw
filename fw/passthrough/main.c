@@ -469,10 +469,17 @@ int main(void) {
   dsp_init();
 #endif
   clocks_init(); pins_init(); audio_apply_clean();
+#ifdef TONEX_DSP
+  dsp_pedal_mode_start();   // only when the flash boot selector started this image
+  dsp_wdog_start();         // 8 s hardware watchdog, fed by the main loop
+#endif
 
   uint32_t last = 0, t0 = tusb_time_millis_api(); char ln[640];
   while (1) {
     tud_task();
+#ifdef TONEX_DSP
+    dsp_wdog_feed();
+#endif
     static int armed = 0; static char pend = 0; static char wbuf[8]; static int wn = 0;
 #ifdef TONEX_A2_RUNTIME
     dsp_upload_poll();

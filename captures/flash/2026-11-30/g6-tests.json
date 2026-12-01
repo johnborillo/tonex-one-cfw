@@ -1,0 +1,19 @@
+{
+  "date": "2026-11-30",
+  "flash_state": "boot sector 0x1000 = boot-sector-nam-nam-default (sha aba93066...), slot A = nam-a-g6.bin (sha d47f7d1c..., pedal mode + 8 s watchdog), slot B blank; IK sector 0x140000 unstable (pre-existing, IK-owned)",
+  "prep_with_tonex_default": [
+    {"test": "slot A rewrite (flash_install --image-a)", "ok": true, "note": "IK sector 0x140000 classified unstable by 3 re-reads, no real changes"},
+    {"test": "!sBTN -> NAM from flash in pedal mode", "ok": true, "result": "out=ON gain=-18dB rate 48000 deferred bypass timeout off pedal=1; user: clean guitar"},
+    {"test": "!sBTH deliberate hang -> watchdog", "ok": true, "result": "SRC_SRSR=0x12 (WDOG reset bit set); selector then booted ToneX (default at that time), state 5e1c0010"}
+  ],
+  "g6": [
+    {"test": "flash_install --boot-sector nam-default", "ok": true, "result": "attempt 1, window 56.2 ms; only 0x1000 changed plus unstable IK 0x140000"},
+    {"test": "reset after install", "ok": true, "result": "NAM (cafe:4007) pedal=1, out=ON"},
+    {"test": "app 'Back to ToneX' (desk_load.leave_cfw: !sBTT)", "ok": true, "result": "1963:00d1"},
+    {"test": "normal power cycle", "ok": true, "result": "NAM pedal mode, SRSR=1 (POR); user: clean guitar"},
+    {"test": "app 'Start NAM' path from flash NAM (desk_load.load)", "ok": true, "result": "ToneX (state 5e1c0020) -> ROM loader -> RAM image muted, pedal=0"},
+    {"test": "hold footswitch + plug in", "ok": true, "result": "ROM loader, SBMR2=0x01000019"},
+    {"test": "normal plug-in", "ok": true, "result": "NAM pedal mode"}
+  ],
+  "rollback": "flash_install.py --boot-sector boot-sector-nam-tonex-default.bin (ToneX default) or --restore-stock (stock boot header)"
+}

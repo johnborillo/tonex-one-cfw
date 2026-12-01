@@ -1,0 +1,67 @@
+{
+  "args": {
+    "flashloader": "imxrt106x-flashloader.bin",
+    "fcfb": "fcfb.bin",
+    "stock_sector": "boot-sector-original.bin",
+    "image_a": "None",
+    "image_b": "None",
+    "boot_sector": "boot-sector-nam-nam-default.bin",
+    "restore_stock": "False",
+    "known_sector": "[WindowsPath('boot-sector-nam-tonex-default.bin')]",
+    "expect_tonex": "False",
+    "dry_run": "False",
+    "out_dir": "g6-install-20261130"
+  },
+  "steps": [
+    {
+      "step": "SNVS before",
+      "t": 7.78,
+      "lpgpr0": "0x0",
+      "lpgpr1": "0x0",
+      "lpgpr2": "0x0",
+      "lpgpr3": "0x5e1c0010"
+    },
+    {
+      "step": "flashloader ready (IK option words)",
+      "t": 13.61
+    },
+    {
+      "step": "dump before",
+      "t": 79.14,
+      "sha256": "b7ef4b787e34763ab10f80c18fa3bf25e9c92898361a6731e272031d4f1cb77e",
+      "fcfb_matches": true,
+      "live_boot_sector": "122e46d98fe59798361ab3a3db92fdc9670c0701f7b8a8cbeaa35d2a84c01bc9",
+      "live_is_stock": false
+    },
+    {
+      "step": "boot sector attempt 1",
+      "t": 79.22,
+      "window_ms": 56.2,
+      "readback_ok": true
+    },
+    {
+      "step": "dump after",
+      "t": 144.81,
+      "sha256": "84e2de6a0cc77add58990744efa6fc021cff384fa7ba22fc79a288021609f0c8",
+      "equals_expected": false,
+      "changed_sectors": [
+        "0x60001000",
+        "0x60140000"
+      ],
+      "changed_count": 2
+    },
+    {
+      "step": "after-dump mismatch classified",
+      "t": 144.88,
+      "unstable_ik_sectors": [
+        "0x140000"
+      ],
+      "real_changes": []
+    },
+    {
+      "step": "reset",
+      "t": 144.88
+    }
+  ],
+  "passed": true
+}

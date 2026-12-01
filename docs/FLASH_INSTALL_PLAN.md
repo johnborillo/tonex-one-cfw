@@ -1,5 +1,18 @@
 # Permanent install plan: NAM pedal with ToneX fallback — no brick
 
+**G6 — PASSED 2026-11-30: the pedal now powers up as NAM.** Boot sector = NAM-default selector
+(`aba93066…`), slot A = pedal-mode image with watchdog (`d47f7d1c…`). Verified: reset and real
+power cycles → NAM pedal mode with sound (user: clean guitar); watchdog reset proven
+(`SRSR 0x12`); app "Back to ToneX" (`!sBTT`) → ToneX; app "Start NAM" from the flash NAM →
+RAM image; hold-and-plug → ROM loader. Evidence `captures/flash/2026-11-30/g6-tests.json`,
+`g6-slotA-20261130/`, `g6-install-20261130/`.
+How to switch: ToneX for one session = app "Back to ToneX" (next power-up is NAM again).
+ToneX as default again = `flash_install.py --boot-sector boot-sector-nam-tonex-default.bin`;
+stock boot header = `--restore-stock`; anything stuck = hold footswitch while plugging in.
+IK firmware updates rewrite the boot header → ToneX-only until NAM is re-installed (no brick).
+Next: captures stored in flash (boot straight into your amps), footswitch "hold → ToneX",
+app buttons for boot default / restore.
+
 **G5 — PASSED 2026-11-30 (ToneX default).** Install wrote slot A + the ToneX-default selector
 sector exactly; the installer's stop was IK's crash-log sector `0x140000`, which already read
 unstably before any G5 write (half-programmed cells from an interrupted IK write; diagnosis in
@@ -11,6 +24,14 @@ ROM loader; plug-in → ToneX. Evidence `captures/flash/2026-11-30/g5-boot-tests
 0x151000–0x15FFFF, presets) and only if three re-reads disagree; anything else still stops it.
 Not yet: listening test of NAM booted from flash; G6 (NAM default) needs a watchdog first.
 The older status notes below are kept as history.
+
+**G6 prep (2026-11-30):** NAM DSP builds now (a) enter **pedal mode** when the selector started
+them from flash (state reason 6/7, consumed at start): 48 kHz, deferred path in bypass, fixed
+−18 dB native output, output ON, no diagnostic timeout; (b) run an **8 s WDOG1 watchdog** fed
+by the main loop (`!sBTH` hangs on purpose to test it); (c) `!sROM` goes through a reset with
+IK's loader request (the ROM loader must never run with the watchdog armed). PC side:
+`desk_load.leave_cfw()` leaves our firmware with `!sBTT` (ToneX next) and falls back to `!q`;
+used by `desk_load.load`, `flash_readonly.enter_sdp` and the app's "Back to ToneX".
 
 **Latest valid cold test:** fresh RAM flashloader with exact G4 IK option words
 passed known FCFB, installed boot-sector and full padded-slot-A checks, but all

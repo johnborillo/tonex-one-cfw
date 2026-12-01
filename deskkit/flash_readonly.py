@@ -56,11 +56,8 @@ def enter_sdp():
     if loader.sdp_present():
         return
     import serial
-    if loader.port_for(0xcafe):                           # our RAM firmware: back to stock first
-        with serial.Serial(loader.port_for(0xcafe), 115200, timeout=0.2) as s:
-            s.dtr = True
-            s.write(b'!O0!q')
-        loader.wait(lambda: loader.port_for(0x1963) is not None, 20, 'stock after reset')
+    if loader.port_for(0xcafe):                           # our firmware (RAM or flash): stock first
+        loader.leave_cfw()
         time.sleep(1.0)
     port = loader.port_for(0x1963)
     if not port:

@@ -456,10 +456,9 @@ class Pedal:
         return {'restored': restored}
 
     def job_back_to_tonex(self):
-        if self.serial:
-            self._send('O0', 'q')
-            time.sleep(0.2)
+        import desk_load
         self._close()
+        desk_load.leave_cfw()          # 'ToneX next' + reset (works with the NAM boot sector too)
         self._set(device='tonex', message='Returned to stock ToneX firmware')
 
     def _client(self):
@@ -635,7 +634,7 @@ def make_handler(pedal, page):
                 args = json.loads(body or b'{}')
                 routes = {
                     '/api/start': ('Starting NAM', pedal.job_start_nam, (), 90),
-                    '/api/tonex': ('Back to ToneX', pedal.job_back_to_tonex, (), 10),
+                    '/api/tonex': ('Back to ToneX', pedal.job_back_to_tonex, (), 30),
                     '/api/slot/load': ('Uploading capture', pedal.job_load_slot,
                                        (int(args.get('slot', -1)), str(args.get('id'))), 30),
                     '/api/slot/remove': ('Removing capture', pedal.job_remove_slot, (int(args.get('slot', -1)),), 10),

@@ -1,0 +1,88 @@
+{
+  "args": {
+    "flashloader": "imxrt106x-flashloader.bin",
+    "fcfb": "fcfb.bin",
+    "stock_sector": "boot-sector-original.bin",
+    "image_a": "nam-a-g6.bin",
+    "image_b": "None",
+    "boot_sector": "None",
+    "restore_stock": "False",
+    "known_sector": "[WindowsPath('boot-sector-nam-tonex-default.bin')]",
+    "expect_tonex": "True",
+    "dry_run": "False",
+    "out_dir": "g6-slotA-20261130"
+  },
+  "steps": [
+    {
+      "step": "SNVS before",
+      "t": 8.56,
+      "lpgpr0": "0x0",
+      "lpgpr1": "0x0",
+      "lpgpr2": "0x0",
+      "lpgpr3": "0x0"
+    },
+    {
+      "step": "flashloader ready (IK option words)",
+      "t": 13.7
+    },
+    {
+      "step": "dump before",
+      "t": 79.11,
+      "sha256": "9536711a8a951fc4bfb4f1f9d0fe761eacf4a80fec7fa88df83c304bad2c72ef",
+      "fcfb_matches": true,
+      "live_boot_sector": "122e46d98fe59798361ab3a3db92fdc9670c0701f7b8a8cbeaa35d2a84c01bc9",
+      "live_is_stock": false
+    },
+    {
+      "step": "image a written",
+      "t": 80.08,
+      "addr": "0x60fc0000",
+      "bytes": 62692,
+      "readback_ok": true,
+      "selector_accepts": true
+    },
+    {
+      "step": "dump after",
+      "t": 145.58,
+      "sha256": "611a9d7eb24a9777e9a5e8476de5aa867616e71aa2c3934f795f74385002a64f",
+      "equals_expected": false,
+      "changed_sectors": [
+        "0x60140000",
+        "0x60fc0000",
+        "0x60fc1000",
+        "0x60fc2000",
+        "0x60fc3000",
+        "0x60fc4000",
+        "0x60fc5000",
+        "0x60fc6000",
+        "0x60fc7000",
+        "0x60fc8000",
+        "0x60fc9000",
+        "0x60fca000",
+        "0x60fcb000",
+        "0x60fcc000",
+        "0x60fcd000",
+        "0x60fcf000"
+      ],
+      "changed_count": 16
+    },
+    {
+      "step": "after-dump mismatch classified",
+      "t": 145.62,
+      "unstable_ik_sectors": [
+        "0x140000"
+      ],
+      "real_changes": []
+    },
+    {
+      "step": "reset",
+      "t": 145.62
+    },
+    {
+      "step": "stock ToneX enumerated",
+      "t": 146.66,
+      "ok": true
+    }
+  ],
+  "passed": true
+}

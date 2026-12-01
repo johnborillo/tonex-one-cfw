@@ -473,40 +473,15 @@ static void dsp_init(void) {
 #include "a2_runtime.h"
 #endif
 
-/* !sROM: hand the chip to the RT1062 ROM serial downloader (USB loader, 1fc9:0135) via the
- * official ROM API (NXP SDK fsl_romapi: tree pointer at 0x0020001C, runBootloader is the
- * third member and takes a POINTER to the parameter word). Parameter 0xEB100000 = tag 0xEB,
- * boot mode 1 (serial downloader), interface auto. This is the recovery path the flash boot
- * selector will use (FLASH_INSTALL_PLAN gate G1); RAM test only, no flash access. */
-static void dsp_enter_rom_loader(void) {
-  g_out = 0;
-  cp_set(AUDIO_OUTPUT_MUTE_CP, 'H');                      /* analog output muted */
-  NVIC_DisableIRQ(SAI1_IRQn); SAI1->RCSR = 0; SAI1->TCSR = 0;
-  tud_disconnect();                                       /* host sees the CFW device leave */
-  for (uint32_t t0 = DWT->CYCCNT; (uint32_t)(DWT->CYCCNT - t0) < SystemCoreClock / 5u;) {}
-  __disable_irq();
-  for (unsigned k = 0; k < 8; k++) { NVIC->ICER[k] = 0xFFFFFFFFu; NVIC->ICPR[k] = 0xFFFFFFFFu; }
-  SysTick->CTRL = 0;
-  SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk;
-  USB1->USBCMD &= ~USBHS_USBCMD_RS_MASK;                  /* stop, then reset the USB controller */
-  USB1->USBCMD |= USBHS_USBCMD_RST_MASK;
-  for (uint32_t n = 0; (USB1->USBCMD & USBHS_USBCMD_RST_MASK) && n < 1000000u; n++) {}
-  SCB->VTOR = 0x00200000u;                                /* ROM vector table, as after reset */
-  __DSB(); __ISB();
-  __enable_irq();
-  typedef struct { uint32_t version; const char *copyright; void (*runBootloader)(void *arg); } rom_api_t;
-  const rom_api_t *api = *(const rom_api_t *const *)0x0020001Cu;
-  static uint32_t arg = 0xEB100000u;
-  api->runBootloader(&arg);                               /* does not return */
-  for (;;) {}
-}
+/* !sROM (G1 used ROM runBootloader directly) now goes through a reset with IK's loader
+ * request (same as !sBTI): with the watchdog running, the ROM loader must start from a reset. */
 
 /* Flash boot selector state (fw/boot_selector/sel_logic.h): SNVS LPGPR3 holds
  * [31:16] magic 0x5E1C | [15:8] flags (1 = ToneX next, 2 = NAM next) | [7:4] last selector
  * decision | [3:0] failed-start counter. Cleared by power-off. IK's bootloader uses LPGPR1
  * (0xDEADBEE5 = "reboot into the ROM USB loader"); we only ever write that exact request.
  *   !sBTS  print the state      !sBTT  ToneX on next boot + reset   !sBTN  NAM on next boot + reset
- *   !sBTC  clear the counter    !sBTI  IK's USB-loader request + reset
+ *   !sBTC  clear the counter    !sBTI  IK's USB-loader request + reset   !sBTH  hang (watchdog test)
  * Without the NAM boot sector in flash a reset simply boots stock ToneX as before. */
 static void dsp_cdc_room(uint32_t need);
 #define DSP_SNVS_LPGPR1 (*(volatile uint32_t *)0x400D4094u)
@@ -529,6 +504,37 @@ static void dsp_warm_reset(void) {
   __DSB(); SCB->AIRCR = (0x5FAUL << 16) | (1UL << 2);
   for (;;) {}
 }
+/* Hardware watchdog (WDOG1, 8 s): a hung NAM image resets the chip, the flash boot selector
+ * runs again and, after 2 starts that never reached 3 s uptime, boots ToneX. Once enabled it
+ * cannot be stopped; any reset disables it. So nothing here may hand the running chip to the
+ * ROM loader directly (it would be reset mid-session): !sROM goes through a reset instead. */
+#define DSP_WDOG1_WCR (*(volatile uint16_t *)0x400B8000u)
+#define DSP_WDOG1_WSR (*(volatile uint16_t *)0x400B8002u)
+static void dsp_wdog_start(void) {
+  CCM->CCGR3 |= (3u << 16);                                   /* CG8: wdog1 clock */
+  DSP_WDOG1_WSR = 0x5555u; DSP_WDOG1_WSR = 0xAAAAu;
+  DSP_WDOG1_WCR = (uint16_t)((15u << 8) | (1u << 5) | (1u << 4) | (1u << 2));  /* WT=8 s, WDA, SRS, WDE */
+}
+static inline void dsp_wdog_feed(void) { DSP_WDOG1_WSR = 0x5555u; DSP_WDOG1_WSR = 0xAAAAu; }
+
+/* Booted from flash by the selector (state reason 6 = image A, 7 = image B): no PC needed,
+ * so set up what the app's "Start NAM" does: 48 kHz, deferred DSP path in bypass, the fixed
+ * native -18 dB output gain, output ON, no diagnostic timeout. The reason is consumed so a
+ * later RAM-loaded image never mistakes itself for a flash boot. */
+static bool g_pedal_mode;
+static void dsp_pedal_mode_start(void) {
+  uint32_t s = DSP_SNVS_LPGPR3, reason = (s >> 4) & 0xFu;
+  if ((s & 0xFFFF0000u) != DSP_SEL_MAGIC || (reason != 6u && reason != 7u)) return;
+  dsp_state_write(s & ~0xF0u);
+  g_pedal_mode = true;
+  g_rate_req = 48000u;
+  audio_apply_clean();                         /* codec re-init at 48 kHz, output muted */
+  dsp_set_mode(1, 0);                          /* deferred block path, bypass processor */
+  g_shift = 3;                                 /* -18 dB: the fixed native capture level */
+  g_timeout_ms = 0xFFFFFFFFu;                  /* a pedal never times out */
+  g_out = g_audio_ready;                       /* sound only if the codec came up verified */
+}
+
 /* Once this image has run for 3 s, tell the selector the start succeeded. */
 static void dsp_boot_tick(uint32_t now) {
   static bool done;
@@ -541,8 +547,8 @@ static void dsp_boot_command(char op) {
   uint32_t s = dsp_boot_state();
   if (op == 'S') {
     char line[64];
-    int n = snprintf(line, sizeof line, "SEL st=%08lx ik=%08lx\r\n", (unsigned long)DSP_SNVS_LPGPR3,
-                     (unsigned long)DSP_SNVS_LPGPR1);
+    int n = snprintf(line, sizeof line, "SEL st=%08lx ik=%08lx pedal=%d\r\n", (unsigned long)DSP_SNVS_LPGPR3,
+                     (unsigned long)DSP_SNVS_LPGPR1, g_pedal_mode ? 1 : 0);
     dsp_cdc_room((uint32_t)n);
     if (n > 0) { tud_cdc_write(line, (uint32_t)n); tud_cdc_write_flush(); }
   } else if (op == 'C') {
@@ -551,7 +557,12 @@ static void dsp_boot_command(char op) {
     s &= ~0x30Fu;                                   /* drop both one-shots and the counter */
     dsp_state_write(s | (op == 'T' ? 0x100u : 0x200u));
     dsp_warm_reset();
+  } else if (op == 'H') {                         /* watchdog test: hang with IRQs off */
+    g_out = 0; cp_set(AUDIO_OUTPUT_MUTE_CP, 'H');
+    __disable_irq();
+    for (;;) {}
   } else if (op == 'I') {
+    if ((DSP_SNVS_LPGPR3 & 0xFFFF0000u) == DSP_SEL_MAGIC) dsp_state_write(DSP_SNVS_LPGPR3 & ~0xF0u);
     if (!(DSP_SNVS_LPCR & (1u << 24))) DSP_SNVS_LPCR = DSP_SNVS_LPCR | (1u << 24);
     DSP_SNVS_LPGPR1 = 0xDEADBEE5u;                  /* exactly what IK's app does */
     dsp_warm_reset();
@@ -649,7 +660,7 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     }
   }
 #endif
-  if (*pend == 's' && wbuf[0] == 'R' && wbuf[1] == 'O' && wbuf[2] == 'M') dsp_enter_rom_loader();   /* all DSP builds */
+  if (*pend == 's' && wbuf[0] == 'R' && wbuf[1] == 'O' && wbuf[2] == 'M') dsp_boot_command('I'); /* via reset: watchdog-safe */
   if (*pend == 's' && wbuf[0] == 'B' && wbuf[1] == 'T') dsp_boot_command(wbuf[2]);         /* all DSP builds */
   if (*pend == 's' && (wbuf[0] == '+' || wbuf[0] == '-') && wbuf[1] >= '0' && wbuf[1] <= '9' && wbuf[2] >= '0' && wbuf[2] <= '9') {
     int db = (wbuf[1] - '0') * 10 + wbuf[2] - '0';
