@@ -42,3 +42,4 @@ unsigned led_fl(unsigned i, unsigned mode, int bypass, unsigned now) {
   pc_rgb o[4]; pc_led_frame(o, mode, bypass, 0, 0, now); pc_flash_apply(&fl, o, mode, now);
   return ((unsigned)o[i].r << 16) | ((unsigned)o[i].g << 8) | o[i].b;
 }
+unsigned fs_hold_fired(void) { return fs.hold_fired; }

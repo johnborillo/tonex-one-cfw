@@ -21,7 +21,7 @@ static void dsp_led_out(unsigned k, uint8_t level) {
 }
 static void dsp_led_tick(uint32_t now) {
   pc_rgb f[4];
-  uint32_t hold = g_fs.stable && !g_fs.hold_fired ? now - g_fs.press_at : 0u;
+  uint32_t hold = g_fs.stable && !g_fs.hold_fired && !g_fs.alt_seen ? now - g_fs.press_at : 0u;   /* ToneX warning: footswitch alone */
   pc_led_frame(f, g_bank_mode, g_ctl_bypass, g_layer, hold, now);
   pc_flash_apply(&g_flash, f, g_bank_mode, now);
   for (unsigned i = 0; i < 4; i++) {
@@ -68,6 +68,8 @@ static void dsp_ctl_tick(uint32_t now) {
   bool fs = dsp_ctl_footswitch(), alt = dsp_ctl_alt();
   int ev = pc_fs_step(&g_fs, fs, alt, now);
   if (ev == PC_EV_HOLD) dsp_boot_command('T');                    /* ToneX for this session */
+  else if (ev == PC_EV_ALT_HOLD)                                   /* save settings (green / red flashes) */
+    pc_flash_start(&g_flash, dsp_ps_gesture_save() == PS_SAVE_OK ? PC_FLASH_SAVED : PC_FLASH_SAVE_FAIL, now);
   else if (ev == PC_EV_ALT_TAP) dsp_ctl_bypass();
   else if (ev == PC_EV_TAP) dsp_ctl_cycle();
   int aev = pc_alt_event(&g_altb, alt, fs, now);

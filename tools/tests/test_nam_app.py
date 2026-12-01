@@ -342,6 +342,26 @@ class AppWithFakePedalTest(unittest.TestCase):
         self.pedal.job_save_settings()
         self.assertIn(b'!sPSA!sPSF', self.fake.writes)                  # flash only with --real-flash-saves
 
+    def test_editor_effects(self):
+        self.fake.enable_registry()
+        self.pedal._send('sPRM')
+        for _ in range(10):
+            self.pedal._readline()
+        P = self.pedal.state['params']
+        self.assertEqual((P['rev_on'], P['rev_decay'], P['gate_threshold'], P['comp_ratio']), (0, 1.8, -60, 4))   # defaults
+        self.pedal.job_param('rev_on', 1)
+        self.pedal.job_param('rev_decay', 3.5)
+        self.pedal.job_param('rev_mix', -9)
+        self.pedal.job_param('gate_on', 1)
+        self.pedal.job_param('comp_ratio', 6)
+        self.assertEqual((self.fake.registry[0x30], self.fake.registry[0x32], self.fake.registry[0x31]), (1, 35, -9))
+        self.assertEqual((self.fake.registry[0x20], self.fake.registry[0x2A]), (1, 6))
+        self.assertIn(b'!#3223', self.fake.writes)                       # decay 3.5 s = 35 tenths
+        self.assertEqual(self.pedal.state['params']['rev_decay'], 3.5)
+        for name, bad in (('comp_ratio', 4.5), ('rev_decay', 0.15), ('rev_decay', 11), ('gate_threshold', -10), ('rev_on', 2)):
+            with self.assertRaises(ValueError, msg=(name, bad)):
+                self.pedal.job_param(name, bad)
+
     def test_older_firmware_without_registry(self):
         a = self.lib.add(a2_capture('Amp A'), 'a.nam')
         self.pedal.job_load_slot(0, a['id'])

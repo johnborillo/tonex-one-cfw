@@ -71,7 +71,7 @@ static inline void rv_set(rv_params *p, float decay_s, float damp_hz, float wet_
  * fused multiply-add has one possible form and x86 / Cortex-M7 / any -O level give the same bits. */
 #define RV_WRAP(w, len) ((w) + 1u == (len) ? 0u : (w) + 1u)
 static inline void rv_process(const rv_params *p, rv_state *s, float *l, float *r, unsigned n) {
-  if (p->wet == 0.0f) return;
+  if (!(p->wet > 0.0f)) return;                  /* off (no float ==: firmware -Wfloat-equal) */
   float *const ap0 = s->ap, *const ap1 = ap0 + 142, *const ap2 = ap1 + 107, *const ap3 = ap2 + 379;
   float *const L0 = s->line, *const L1 = L0 + 1031, *const L2 = L1 + 1327, *const L3 = L2 + 1523,
         *const L4 = L3 + 1801, *const L5 = L4 + 2053, *const L6 = L5 + 2311, *const L7 = L6 + 2633;

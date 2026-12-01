@@ -4,7 +4,7 @@
  * right ch3 (AD_B0_14); ALT = SD_B1_04 low; footswitch = AD_B0_04 high and B1_08 low.
  * Mapping (user, 2026-11-30): big = output volume, left = drive, middle = bass,
  * right = treble; tap = cycle A -> B -> stereo, ALT+tap = bypass, hold 5 s = ToneX,
- * ALT held 3 s = freeze / unfreeze the knobs.
+ * ALT held 3 s = freeze / unfreeze the knobs, ALT + footswitch held 2 s = save settings.
  */
 #ifndef TONEX_PEDAL_CONTROLS_H
 #define TONEX_PEDAL_CONTROLS_H
@@ -17,6 +17,7 @@
 #define PC_MUTE_DB (-120.0f)
 #define PC_DEBOUNCE_MS 20u
 #define PC_HOLD_MS 5000u
+#define PC_SAVE_HOLD_MS 2000u        /* ALT + footswitch held: save settings (user, 2026-12-01) */
 #define PC_BASS_HZ 120.0f
 #define PC_TREBLE_HZ 3200.0f
 #define PC_EQ_RANGE_HD 24            /* +-12 dB in half-dB */
@@ -50,8 +51,9 @@ static inline bool pc_knob_accept(uint32_t *held, uint32_t raw) {
 }
 
 /* Footswitch: debounce, tap on release, ALT held at any time during the press = ALT tap,
- * hold >= 5 s fires once (and suppresses the tap). */
-enum { PC_EV_NONE = 0, PC_EV_TAP, PC_EV_ALT_TAP, PC_EV_HOLD };
+ * hold >= 5 s fires once (and suppresses the tap). With ALT held too, 2 s fires PC_EV_ALT_HOLD
+ * (save) once and suppresses both the tap (bypass) and the 5 s ToneX hold. */
+enum { PC_EV_NONE = 0, PC_EV_TAP, PC_EV_ALT_TAP, PC_EV_HOLD, PC_EV_ALT_HOLD };
 typedef struct { bool stable, raw, alt_seen, hold_fired; uint32_t since, press_at; } pc_footswitch;
 static inline void pc_fs_init(pc_footswitch *f, bool pressed, uint32_t now) {
   f->stable = f->raw = pressed; f->alt_seen = false; f->hold_fired = pressed; f->since = f->press_at = now;
@@ -63,11 +65,13 @@ static inline int pc_fs_step(pc_footswitch *f, bool pressed, bool alt, uint32_t 
     f->stable = pressed;
     if (pressed) { f->press_at = now; f->alt_seen = alt; f->hold_fired = false; return PC_EV_NONE; }
     if (f->hold_fired) return PC_EV_NONE;
+    if (f->alt_seen && (uint32_t)(now - f->press_at) >= PC_SAVE_HOLD_MS) return PC_EV_NONE;   /* long ALT press, no save: nothing */
     return f->alt_seen ? PC_EV_ALT_TAP : PC_EV_TAP;
   }
   if (f->stable) {
     if (alt) f->alt_seen = true;
-    if (!f->hold_fired && (uint32_t)(now - f->press_at) >= PC_HOLD_MS) { f->hold_fired = true; return PC_EV_HOLD; }
+    if (!f->hold_fired && alt && (uint32_t)(now - f->press_at) >= PC_SAVE_HOLD_MS) { f->hold_fired = true; return PC_EV_ALT_HOLD; }
+    if (!f->hold_fired && !f->alt_seen && (uint32_t)(now - f->press_at) >= PC_HOLD_MS) { f->hold_fired = true; return PC_EV_HOLD; }
   }
   return PC_EV_NONE;
 }
@@ -205,17 +209,22 @@ static inline void pc_led_frame(pc_rgb out[4], unsigned mode, bool bypass, unsig
 /* LED flash overlays, drawn on top of pc_led_frame (also when bypassed, so they are always seen):
  *  FREEZE   all four white, fast (50 ms on/off) for 600 ms         -> "frozen"
  *  UNFREEZE all four in the mode colour, 3 slow flashes (150 ms)   -> "knobs live again"
- *  NUDGE    all four white, fast for 300 ms                         -> "a knob moved while frozen" */
-enum { PC_FLASH_NONE = 0, PC_FLASH_FREEZE, PC_FLASH_UNFREEZE, PC_FLASH_NUDGE };
+ *  NUDGE    all four white, fast for 300 ms                         -> "a knob moved while frozen"
+ *  SAVED    all four green, 3 flashes (100 ms)                       -> "settings saved"
+ *  SAVE_FAIL all four red, 3 flashes (100 ms)                        -> "could not save" */
+enum { PC_FLASH_NONE = 0, PC_FLASH_FREEZE, PC_FLASH_UNFREEZE, PC_FLASH_NUDGE, PC_FLASH_SAVED, PC_FLASH_SAVE_FAIL };
 typedef struct { uint8_t kind; uint32_t start; } pc_flash;
 static inline void pc_flash_start(pc_flash *f, unsigned kind, uint32_t now) { f->kind = (uint8_t)kind; f->start = now; }
 static inline void pc_flash_apply(pc_flash *f, pc_rgb out[4], unsigned mode, uint32_t now) {
   if (f->kind == PC_FLASH_NONE) return;
-  uint32_t t = now - f->start, len = f->kind == PC_FLASH_FREEZE ? 600u : f->kind == PC_FLASH_UNFREEZE ? 900u : 300u;
+  uint32_t t = now - f->start, len = f->kind == PC_FLASH_FREEZE ? 600u : f->kind == PC_FLASH_UNFREEZE ? 900u :
+                                  f->kind >= PC_FLASH_SAVED ? 600u : 300u;
   if (t >= len) { f->kind = PC_FLASH_NONE; return; }
   pc_rgb off = {0, 0, 0}, on = {255, 255, 255};
   uint32_t half = 50u;
   if (f->kind == PC_FLASH_UNFREEZE) { half = 150u; on = pc_mode_colour(mode); if (!on.r && !on.g && !on.b) on.r = on.g = on.b = 255; }
+  else if (f->kind == PC_FLASH_SAVED) { half = 100u; on.r = on.b = 0; }               /* green */
+  else if (f->kind == PC_FLASH_SAVE_FAIL) { half = 100u; on.g = on.b = 0; }           /* red */
   pc_rgb c = ((t / half) & 1u) ? off : on;
   out[0] = out[1] = out[2] = out[3] = c;
 }

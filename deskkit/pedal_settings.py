@@ -15,9 +15,15 @@ PARAMS = {
     0x01: ('mode', 1, 3, 3),
     0x10: ('a_level', -48, 48, 0), 0x11: ('a_drive', -48, 48, 0), 0x12: ('a_bass', -24, 24, 0), 0x13: ('a_treble', -24, 24, 0),
     0x18: ('b_level', -48, 48, 0), 0x19: ('b_drive', -48, 48, 0), 0x1A: ('b_bass', -24, 24, 0), 0x1B: ('b_treble', -24, 24, 0),
+    0x20: ('gate_on', 0, 1, 0), 0x21: ('gate_threshold', -90, -20, -60), 0x22: ('gate_range', -80, -6, -40),
+    0x28: ('comp_on', 0, 1, 0), 0x29: ('comp_threshold', -60, 0, -24), 0x2A: ('comp_ratio', 1, 20, 4), 0x2B: ('comp_makeup', 0, 24, 0),
+    0x30: ('rev_on', 0, 1, 0), 0x31: ('rev_mix', -40, 0, -12), 0x32: ('rev_decay', 2, 100, 18), 0x33: ('rev_tone', 1, 20, 6),
+    0x34: ('rev_predelay', 0, 39, 10),
 }
 BY_NAME = {v[0]: k for k, v in PARAMS.items()}
-HALF_DB = {k for k, v in PARAMS.items() if v[0] != 'mode'}          # values in half-dB
+HALF_DB = {0x10, 0x11, 0x12, 0x13, 0x18, 0x19, 0x1A, 0x1B}         # values in half-dB
+TENTHS = {0x32}                                                     # reverb decay: 0.1 s units
+# the rest are plain integers: on/off, mode, whole dB, ratio, kHz, ms
 MODES = {'a': 1, 'b': 2, 'stereo': 3}
 
 
@@ -31,17 +37,25 @@ def to_value(name, x):
     pid = BY_NAME[name]
     if name == 'mode':
         v = MODES[x] if isinstance(x, str) else int(x)
-    else:
+    elif pid in HALF_DB:
         v = round(float(x) * 2)
         if abs(v / 2 - float(x)) > 1e-9:
             raise ValueError(f'{name}: 0.5 dB steps only ({x})')
+    elif pid in TENTHS:
+        v = round(float(x) * 10)
+        if abs(v / 10 - float(x)) > 1e-9:
+            raise ValueError(f'{name}: 0.1 s steps only ({x})')
+    else:
+        v = int(x) if not isinstance(x, bool) else int(x)
+        if float(x) != v:
+            raise ValueError(f'{name}: whole numbers only ({x})')
     if not valid(pid, v):
         raise ValueError(f'{name} out of range: {x}')
     return pid, v
 
 
 def from_value(pid, v):
-    return v / 2 if pid in HALF_DB else v
+    return v / 2 if pid in HALF_DB else v / 10 if pid in TENTHS else v
 
 
 def set_token(pid, value):

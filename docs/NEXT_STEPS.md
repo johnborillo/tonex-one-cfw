@@ -29,9 +29,9 @@ Notes for the implementation:
 - Host tests for the hold timing and flash patterns, a RAM test on the pedal, then a slot A install.
 
 ## 2. Save straight from the pedal
-**Status 2026-12-01: storage + power-up restore built and host-tested (power cut at every
-step); RAM dry run staged (`deskkit/verify_pedal_settings.py`). Open: the gesture, and the
-real flash write through the ROM driver.** The design changed from "bank v2 with two copies"
+**Status 2026-12-01: gesture decided and built: ALT + footswitch held 2 s = save (green
+flashes, red = failed); storage v2 with the parameter registry; RAM dry run staged. Open: the
+supervised real-flash write ([EDITOR.md](EDITOR.md)). All gestures: [GESTURES.md](GESTURES.md).** The design changed from "bank v2 with two copies"
 to a small settings log beside the bank (captures untouched; see the progress note).
 
 Goal: store per-amp tweaks made on the pedal (ALT layers: level, drive, bass, treble) and the
@@ -99,8 +99,9 @@ Decided (user, 2026-12-01): **NAM Full is shelved**; the target is NAM A2 Lite, 
 check is pedal Lite == desktop NAM Lite (CHECK 1). Lite-vs-Full (CHECK 2) stays as info only.
 
 ## 8. Effects (our own; added 2026-12-01)
-**Status 2026-12-01: stereo reverb, gate and compressor prototyped and verified on the host and
-QEMU's Cortex-M7 (~3.2% of the block together); not in the pedal's audio path yet.**
+**Status 2026-12-01: stereo reverb, gate and compressor verified on the host and QEMU's
+Cortex-M7 (~3.2% of the block together), in the firmware off by default, with editor controls;
+pedal timing + your listening next. Desktop A/B kit: [AB_LISTENING.md](AB_LISTENING.md).**
 [EFFECTS.md](EFFECTS.md). Editor (live edits, instant saves): [EDITOR.md](EDITOR.md).
 **User priority (2026-12-01): reverb first, stereo output by default; delay shelved. Then
 noise gate / compressor (on the guitar input, before the amp).**

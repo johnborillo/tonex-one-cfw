@@ -290,6 +290,9 @@ static uint32_t dsp_stack_used(void) {    /* conservative observed high-water, b
 /* After the amp(s): DC blocker (listen mode) then the pedal's bass/treble, per channel. One
  * -O3 function with the filter helpers forced inline: same arithmetic per channel, ~35% fewer
  * instructions than -Os (measured on QEMU's Cortex-M7, output bit-identical, 2026-12-01). */
+#ifdef TONEX_A2_RUNTIME
+#include "pedal_fx.h"
+#endif
 #ifdef TONEX_DSP_A2
 __attribute__((optimize("O3"))) static void dsp_post_amp(unsigned idx) {
   if (g_a2_listen) {
@@ -304,6 +307,7 @@ __attribute__((optimize("O3"))) static void dsp_post_amp(unsigned idx) {
     pc_eq_block(&eq[0], g_eq_st[0], g_ring.out[idx], DSP_BLOCK_FRAMES);
     if (g_a2_stereo) pc_eq_block(&eq[1], g_eq_st[1], g_ring.out2[idx], DSP_BLOCK_FRAMES);
   }
+  dsp_fx_output(idx);           /* reverb (runs nothing while off) */
 #endif
 }
 #endif
@@ -326,7 +330,12 @@ static void dsp_run_block(uint32_t b) {
     int hl = g_slot_in_hd[ls & 1u], hr = g_slot_in_hd[1];
     if (hl < -48 || hl > 48) hl = 0;
     if (hr < -48 || hr > 48) hr = 0;
-    const float *raw = g_ring.in[idx], *in_l = raw, *in_r = raw;
+#ifdef TONEX_A2_RUNTIME
+    const float *raw = dsp_fx_input(g_ring.in[idx]);   /* gate / compressor before the amp (same pointer while off) */
+#else
+    const float *raw = g_ring.in[idx];
+#endif
+    const float *in_l = raw, *in_r = raw;
     if (hd || hl) {                       /* no trim set: the raw block, bit-identical to before */
       float tl = dsp_trim_gain[hd + 48] * dsp_trim_gain[hl + 48];
       for (unsigned k = 0; k < DSP_BLOCK_FRAMES; k++) g_a2_in_l[k] = raw[k] * tl;
@@ -409,7 +418,12 @@ static void dsp_sai_isr(void) {
 #endif
   const float gain_l = out_gain * dsp_db_atten[bal_l < 16u ? bal_l : 0u] * amp_l;
   const float gain_r = out_gain * dsp_db_atten[bal_r < 16u ? bal_r : 0u] * amp_r;
-  const int split = stereo || bal_l != bal_r || ol != orr;   /* left and right words differ */
+#ifdef TONEX_A2_RUNTIME
+  const int wide = stereo || (g_proc_nam == 2 && g_fx_wide);   /* right word from the second channel (stereo amps / reverb) */
+#else
+  const int wide = stereo;
+#endif
+  const int split = wide || bal_l != bal_r || ol != orr;   /* left and right words differ */
   while (S->RCSR & I2S_RCSR_FRF_MASK) {
     int32_t in[16];
     for (int i = 0; i < 16; i++) in[i] = (int32_t)S->RDR[0];
@@ -424,7 +438,7 @@ static void dsp_sai_isr(void) {
         bool done;
         g_dsp_y = dsp_ring_frame(&g_ring, dsp_word_to_float(x), &done);
         g_dsp_word = dsp_float_to_word(g_dsp_y * gain_l, &g_ring);
-        g_dsp_word2 = split ? dsp_float_to_word((stereo ? g_ring.y2 : g_dsp_y) * gain_r, &g_ring) : g_dsp_word;
+        g_dsp_word2 = split ? dsp_float_to_word((wide ? g_ring.y2 : g_dsp_y) * gain_r, &g_ring) : g_dsp_word;
         if (g_capstate == 1 && a > 200000u) { g_capstate = 2; g_capn = 0; }
         if (g_capstate == 2) {
           g_cap[g_capn][0] = x; g_cap[g_capn][1] = g_cap_right ? g_dsp_word2 : g_dsp_word;

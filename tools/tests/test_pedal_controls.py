@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-NONE, TAP, ALT_TAP, HOLD = range(4)
+NONE, TAP, ALT_TAP, HOLD, ALT_HOLD = range(5)
 
 
 class Controls(unittest.TestCase):
@@ -196,6 +196,28 @@ class Controls(unittest.TestCase):
         c.flash_start(3, 0)                                           # nudge: 300 ms
         self.assertEqual(c.led_fl(1, 2, 0, 0), W)
         self.assertEqual(c.led_fl(1, 2, 0, 300), 0xff0000)
+
+    def test_save_gesture_alt_footswitch_2s(self):
+        ev = self.run_fs([(100, 1, 1), (4000, 0, 1)])                          # both held 3.9 s
+        self.assertEqual([e for _, e in ev], [ALT_HOLD])                        # save once; no bypass, no tap
+        self.assertTrue(2100 <= ev[0][0] <= 2150, ev)
+        ev = self.run_fs([(100, 1, 0), (400, 1, 1), (7000, 0, 1)])             # ALT joins later, held to 6.9 s
+        self.assertEqual([e for _, e in ev], [ALT_HOLD])                        # never ToneX while ALT is involved
+        self.assertEqual([e for _, e in self.run_fs([(100, 1, 1), (1900, 0, 1)])], [ALT_TAP])   # 1.8 s: bypass
+        ev = self.run_fs([(100, 1, 1), (300, 1, 0), (6000, 0, 0)])             # ALT let go early, footswitch held
+        self.assertEqual([e for _, e in ev], [])                                # no save, no ToneX, no bypass
+        self.assertEqual([e for _, e in self.run_fs([(100, 1, 0), (5600, 0, 0)])], [HOLD])     # alone: ToneX as before
+
+    def test_save_flashes(self):
+        c = self.c
+        G, R, OFF = 0x00ff00, 0xff0000, 0
+        c.flash_start(4, 0)
+        self.assertEqual([c.led_fl(i, 3, 0, 0) for i in range(4)], [G] * 4)
+        self.assertEqual(c.led_fl(0, 3, 0, 100), OFF)
+        self.assertEqual(c.led_fl(0, 3, 1, 200), G)                            # also when bypassed
+        c.flash_start(5, 0)
+        self.assertEqual(c.led_fl(2, 1, 0, 0), R)
+        self.assertEqual(c.led_fl(2, 1, 0, 650), G)                            # over: mode colour again
 
 
 if __name__ == '__main__':

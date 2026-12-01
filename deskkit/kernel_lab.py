@@ -9,7 +9,8 @@ RAM only: nothing is written to flash. Unplug/replug afterwards returns to the i
    option mask measures the live stereo and mono block cost (average/max cycles, real audio
    interrupts included) and an offline bench with output CRCs: every mask must give the same
    CRC (bit-identical audio) or it is rejected.
-3. CPU pipeline probes. Everything is saved to OUTPUT_DIR (summary.json, console.txt).
+3. The same with gate + compressor + reverb on (their real cost), then CPU pipeline probes.
+Everything is saved to OUTPUT_DIR (summary.json, console.txt).
 A block has 400,000 cycles at 48 kHz (32 frames at 600 MHz).
 """
 import argparse
@@ -100,6 +101,23 @@ def main():
                 print(f'{name:6s} {mask:02x} {label(mask):34s} avg {rec["proc_avg"]:7d} ({100 * rec["proc_avg"] / DEADLINE:5.1f}%)'
                       f'  max {rec["proc_max"]:7d}  isr_avg {rec["isr_avg"]}', flush=True)
                 save()
+        # effects on (gate + compressor + reverb), kernel options as fastest so far: their real cost
+        live0 = result['live'].get('stereo') or result['live']['mono']
+        fast = min(live0, key=lambda k: live0[k]['proc_avg'])
+        for name, tokens in ((('stereo', ['sA2S', 'r0', 'm1']) if stereo_ok else None), ('mono', ['sU0S', 'sA2L', 'r0', 'm1'])):
+            if not name:
+                continue
+            send(s, *tokens, wait=1.5)
+            send(s, f'sO{fast}', '#2001', '#2801', '#3001', 'i000', wait=a.seconds)
+            ks = re.findall(r'^KS [^\r\n]+', send(s, 'sVST', wait=0.5), re.M)
+            if ks:
+                f = fields(ks[-1])
+                rec = {k: int(f[k]) for k in ('blocks', 'proc_avg', 'proc_max', 'isr_avg', 'isr_max', 'late', 'guard')}
+                result.setdefault('effects_on', {})[name] = dict(rec, mask=fast)
+                print(f'{name:6s} {fast} + gate/comp/reverb      avg {rec["proc_avg"]:7d} ({100 * rec["proc_avg"] / DEADLINE:5.1f}%)'
+                      f'  max {rec["proc_max"]:7d}  late {rec["late"]}', flush=True)
+            send(s, '#2000', '#2800', '#3000', wait=0.5)
+            save()
         send(s, 'sO00', wait=0.3)
         # offline bench + CRC exactness on the chip
         for mask in MASKS:

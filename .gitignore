@@ -43,3 +43,6 @@ tools/_deps/
 
 # Conformance listening renders (derived from your captures; regenerate with tools/nam_conformance.py)
 captures/conformance/**/wav/
+
+# NAM core example DI for ab_record.py (MIT, copied from tools/_deps/nam-core/example_audio/input.wav)
+deskkit/di.wav

@@ -1,7 +1,9 @@
 # Effects prototypes: stereo reverb, noise gate, compressor (2026-12-01)
 
 Our own implementations of textbook designs (no third-party code). Built and verified on the host
-and on QEMU's Cortex-M7; **not in the pedal's audio path yet** (after the kernel-lab numbers).
+and on QEMU's Cortex-M7. **In the firmware since 2026-12-01 (later the same day), off by default**
+(`fw/passthrough/pedal_fx.h`, parameters 0x20-0x34, editor panel); not yet heard or timed on the
+pedal (kernel_lab.py measures them with all effects on).
 
 | Effect | File | Design | Cost (stereo 32-frame block, QEMU M7) |
 |---|---|---|---|
@@ -28,7 +30,11 @@ the amp; reverb after the amp(s), stereo by default.
 [--comp=-30:3] --normalize=-3 --out clip.wav`: NAM's DI -> effects -> your capture through the
 pedal's kernel -> stereo WAV. 2026-12-01 renders (git-ignored): `captures/conformance/2026-12-01-baseline/wav/fx*`.
 
-## Next (pedal)
-Wire into `dsp_post_amp` (reverb) and the input path (gate/comp) behind the parameter registry
-(ids 0x20-0x3F, default off), mono amp mode output becomes stereo when the reverb is on, then
-kernel-lab timing with effects on, and the user's listening.
+## In the firmware
+- Gate + compressor on a copy of the input block before the amp; reverb after DC blocker + EQ.
+  Off = no code runs (same pointers, same path).
+- Mono amp + reverb: the block processor writes the second channel; the SAI interrupt uses it
+  only after 3 consecutive blocks have it (and back the same way): never a stale block.
+- Parameters double-buffered like the EQ; the reverb state (74 KB) in ITCM; saved with the
+  settings (on/off included). Editor: Effects panel. Pedal checks: verify_pedal_settings.py
+  (switching, no SAI errors), kernel_lab.py (CPU with effects on). Next: your listening.

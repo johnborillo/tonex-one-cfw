@@ -84,6 +84,15 @@ def main():
         record('live edit: B treble -2.5 dB', prm('#1bfb').get(0x1B) == -5)
         record('out-of-range value refused', prm('#1240').get(0x12) == 6)
         prm('#1200'); prm('#1b00')
+        record('effects default off', all(regs.get(k) == 0 for k in (0x20, 0x28, 0x30)), prm=regs)
+        record('reverb on, decay 3.5 s, mix -9 dB', prm('#3001').get(0x30) == 1 and prm('#3223').get(0x32) == 35
+               and prm('#31f7').get(0x31) == -9)
+        record('gate + compressor on', prm('#2001').get(0x20) == 1 and prm('#2801').get(0x28) == 1)
+        err_a = re.findall(r'err rx=(\d+) tx=(\d+)', send('Q', wait=1.0))
+        time.sleep(2.0)                                # effects running on your amps (output muted)
+        err_b = re.findall(r'err rx=(\d+) tx=(\d+)', send('Q', wait=1.0))
+        record('effects running: no new SAI errors', bool(err_a and err_b) and err_a[-1] == err_b[-1])
+        record('effects off again', all(prm(t).get(k) == 0 for t, k in (('#3000', 0x30), ('#2000', 0x20), ('#2800', 0x28))))
 
         f = ps('L')
         record('flash copy: none saved yet, nothing applied', f['flash'].startswith('-1') and f['applied'] == '0', ps=f)

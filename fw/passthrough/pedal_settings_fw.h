@@ -30,6 +30,18 @@ static bool dsp_param_get(unsigned id, int *v) {
     case PP_A_DRIVE: case PP_B_DRIVE: *v = g_slot_in_hd[amp]; return true;
     case PP_A_BASS: case PP_B_BASS: *v = dsp_clamp_hd(g_amp_bass_hd[amp], 24); return true;
     case PP_A_TREBLE: case PP_B_TREBLE: *v = dsp_clamp_hd(g_amp_treble_hd[amp], 24); return true;
+    case PP_GATE_ON: *v = g_gate_on; return true;
+    case PP_GATE_THR: *v = g_gate_thr; return true;
+    case PP_GATE_RANGE: *v = g_gate_range; return true;
+    case PP_COMP_ON: *v = g_comp_on; return true;
+    case PP_COMP_THR: *v = g_comp_thr; return true;
+    case PP_COMP_RATIO: *v = g_comp_ratio; return true;
+    case PP_COMP_MAKEUP: *v = g_comp_makeup; return true;
+    case PP_REV_ON: *v = g_rev_on; return true;
+    case PP_REV_MIX: *v = g_rev_mix; return true;
+    case PP_REV_DECAY: *v = g_rev_decay; return true;
+    case PP_REV_TONE: *v = g_rev_tone; return true;
+    case PP_REV_PRE: *v = g_rev_pre; return true;
     default: return false;
   }
 }
@@ -45,13 +57,25 @@ static bool dsp_param_set(unsigned id, int v) {
     case PP_A_DRIVE: case PP_B_DRIVE: g_slot_in_hd[amp] = (int8_t)v; break;
     case PP_A_BASS: case PP_B_BASS: g_amp_bass_hd[amp] = v; dsp_ctl_eq(); break;
     case PP_A_TREBLE: case PP_B_TREBLE: g_amp_treble_hd[amp] = v; dsp_ctl_eq(); break;
+    case PP_GATE_ON: dsp_fx_enable(0u, v != 0); break;
+    case PP_COMP_ON: dsp_fx_enable(1u, v != 0); break;
+    case PP_REV_ON: dsp_fx_enable(2u, v != 0); if (v && !g_rev_on) return false; break;
+    case PP_GATE_THR: g_gate_thr = (int8_t)v; dsp_fx_update(); break;
+    case PP_GATE_RANGE: g_gate_range = (int8_t)v; dsp_fx_update(); break;
+    case PP_COMP_THR: g_comp_thr = (int8_t)v; dsp_fx_update(); break;
+    case PP_COMP_RATIO: g_comp_ratio = (int8_t)v; dsp_fx_update(); break;
+    case PP_COMP_MAKEUP: g_comp_makeup = (int8_t)v; dsp_fx_update(); break;
+    case PP_REV_MIX: g_rev_mix = (int8_t)v; dsp_fx_update(); break;
+    case PP_REV_DECAY: g_rev_decay = (int8_t)v; dsp_fx_update(); break;
+    case PP_REV_TONE: g_rev_tone = (int8_t)v; dsp_fx_update(); break;
+    case PP_REV_PRE: g_rev_pre = (int8_t)v; dsp_fx_update(); break;
     default: return false;
   }
   if (g_layer != PC_LAYER_NORMAL) dsp_ctl_set_layer(g_layer);    /* knobs pick up the new values */
   return true;
 }
 static void dsp_param_report(void) {
-  char line[200]; int n = snprintf(line, sizeof line, "PRM");
+  char line[320]; int n = snprintf(line, sizeof line, "PRM");
   for (size_t i = 0; i < PP_COUNT; i++) {
     int v;
     if (dsp_param_get(pp_defs[i].id, &v)) n += snprintf(line + n, sizeof line - (size_t)n, " %02x=%d", pp_defs[i].id, v);
@@ -69,8 +93,12 @@ static void dsp_param_command(const char *w) {      /* "IIVV" after !# */
 static bool dsp_ps_apply(const uint8_t *area) {
   ps_settings st;
   if (g_bank_result != A2_BANK_OK || !ps_load(area, g_bank_crc, &st)) return false;
-  for (unsigned i = 0; i < st.count; i++)            /* amp values first, the mode last */
-    if (st.id[i] != PP_MODE) (void)dsp_param_set(st.id[i], st.val[i]);
+  for (unsigned pass = 0; pass < 2; pass++)          /* values first, then the effect switches; the mode last */
+    for (unsigned i = 0; i < st.count; i++) {
+      unsigned id = st.id[i];
+      bool sw = id == PP_GATE_ON || id == PP_COMP_ON || id == PP_REV_ON;
+      if (id != PP_MODE && sw == (pass == 1u)) (void)dsp_param_set(id, st.val[i]);
+    }
   int8_t m;
   if (ps_get(&st, PP_MODE, &m)) (void)dsp_param_set(PP_MODE, m);
   g_ps_seq = st.seq;
@@ -159,17 +187,20 @@ static bool dsp_ps_nor_program(void *ctx, uint32_t off, const uint8_t *p, uint32
   return ok;
 }
 
+static const ps_flash g_ps_ram = {NULL, DSP_PS_RAM, dsp_ps_ram_erase, dsp_ps_ram_program};
+static const ps_flash g_ps_nor = {NULL, DSP_PS_FLASH, dsp_ps_nor_erase, dsp_ps_nor_program};
+/* ALT + footswitch held 2 s: same as the editor's Save settings (real flash only once armed). */
+static int dsp_ps_gesture_save(void) { return dsp_ps_save(g_ps_armed ? &g_ps_nor : &g_ps_ram); }
 static void dsp_ps_command(char op) {
-  static const ps_flash ram = {NULL, DSP_PS_RAM, dsp_ps_ram_erase, dsp_ps_ram_program};
-  static const ps_flash nor = {NULL, DSP_PS_FLASH, dsp_ps_nor_erase, dsp_ps_nor_program};
+  const ps_flash *const ram = &g_ps_ram, *const nor = &g_ps_nor;
   bool applied = false;
   uint32_t t0 = DWT->CYCCNT, took = 0;
-  if (op == 'W') (void)dsp_ps_save(&ram);
+  if (op == 'W') (void)dsp_ps_save(ram);
   else if (op == 'E') { memset(DSP_PS_RAM, 0xFF, PS_AREA); g_ps_result = -1; }
   else if (op == 'R') applied = dsp_ps_apply(DSP_PS_RAM);
   else if (op == 'L') applied = dsp_ps_apply(DSP_PS_FLASH);
   else if (op == 'A') g_ps_armed = true;
-  else if (op == 'F') { (void)dsp_ps_save(&nor); took = DWT->CYCCNT - t0; }
+  else if (op == 'F') { (void)dsp_ps_save(nor); took = DWT->CYCCNT - t0; }
   else if (op == 'T' || op == 'Z') {
     static const int8_t pat[4] = {6, -4, -8, 10};                 /* A bass, A treble, B bass, B treble */
     for (unsigned a = 0; a < 2; a++) {
