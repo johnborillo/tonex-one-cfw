@@ -90,6 +90,7 @@ static void dsp_slot_command(char digit,char action) {
     if (!a2_upload_edit(&g_a2_slots,slot)) error="not_staged";
     else if (was_active) dsp_slot_balance();
   } else error="action";
+  if (g_slot_quiet) return;
   char line[96]; int n=snprintf(line,sizeof line,"SLOT slot=%u action=%c %s\r\n",slot,action,error?error:"ok");
   eeprom_cdc_send(line,(uint32_t)n);
 }
