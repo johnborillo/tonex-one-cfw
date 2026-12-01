@@ -1,6 +1,6 @@
 # Permanent install plan: NAM pedal with ToneX fallback — no brick
 
-**Captures in flash (2026-11-30, AFK work): built + RAM-tested, not yet written.** Bank at
+**Captures in flash (2026-11-30): INSTALLED — the pedal powers up into the user's stereo amps.** Bank at
 0x180000 (outside BEE, verified), firmware loads it in pedal mode, app "Save amps to pedal".
 See [CAPTURE_BANK.md](CAPTURE_BANK.md). Next flash write (needs approval): slot A ←
 `nam-a-bank.bin` + the bank, one installer run.

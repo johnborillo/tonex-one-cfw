@@ -10,7 +10,7 @@ back to the clean signal: the DSP safety guard tripped once (one SAI transmit-FI
 after the amps started, and nothing re-armed it. The same first-start trip reproduced from RAM
 (`guard=1` right after `!sCBR`), while a manual `!sA2S` in a running session does not trip.
 The trigger is not pinned down (USB activity at start-up is the main suspect).
-**Fix (built, RAM-tested, not yet in flash):** the firmware re-arms the bank's amps 0.5 s
+**Fix (installed in slot A 2026-11-30, `nam-a-rearm.bin` sha `2353c8f8…`; power cycle by the user: amps came in and stayed on):** the firmware re-arms the bank's amps 0.5 s
 after a guard trip, and gives up (stays clean until the next boot) only after 5 trips within
 60 s. RAM test with forced overloads (`!i500`): each trip recovered; limit behaves as designed.
 
@@ -55,3 +55,9 @@ not load banks. First install = one run with `--image-a nam-a-bank.bin --capture
   with `!sCBR`: both slots valid with the right names/CRCs, stereo active, amp_out 6/0 half-dB.
   A bank with one flipped weight byte: `result=entry`, slots untouched.
 - Not tested yet: loading from flash at power-up (needs the write) and listening.
+
+## Follow-ups
+- Root cause of the start-up trip (SAI TX FIFO error right after the amps start; also seen
+  once right after a re-arm). Covered by the re-arm; a clean start would avoid the short blip.
+- Optional +6 dB "louder" output toggle (user idea): keep native as the default.
+- Firmware updates from the app (slot A image) instead of the CLI installer.

@@ -1,0 +1,85 @@
+{
+  "args": {
+    "flashloader": "imxrt106x-flashloader.bin",
+    "fcfb": "fcfb.bin",
+    "stock_sector": "boot-sector-original.bin",
+    "image_a": "nam-a-rearm.bin",
+    "image_b": "None",
+    "capture_bank": "None",
+    "boot_sector": "None",
+    "restore_stock": "False",
+    "known_sector": "[WindowsPath('boot-sector-nam-nam-default.bin'), WindowsPath('boot-sector-nam-tonex-default.bin')]",
+    "expect_tonex": "False",
+    "dry_run": "False",
+    "out_dir": "rearm-install-20261130"
+  },
+  "steps": [
+    {
+      "step": "SNVS before",
+      "t": 10.3,
+      "lpgpr0": "0x0",
+      "lpgpr1": "0x0",
+      "lpgpr2": "0x0",
+      "lpgpr3": "0x5e1c0020"
+    },
+    {
+      "step": "flashloader ready (IK option words)",
+      "t": 16.69
+    },
+    {
+      "step": "dump before",
+      "t": 82.28,
+      "sha256": "a84f45e98fe9f1bfd1d259b5b53929b1f8268b681b31169ccd28f1fbe4bd689e",
+      "fcfb_matches": true,
+      "live_boot_sector": "aba9306660138b33f8652e02a4b81c4ec8c78b1814cd53f770c46a66bcf2abe3",
+      "live_is_stock": false
+    },
+    {
+      "step": "image a written",
+      "t": 83.26,
+      "addr": "0x60fc0000",
+      "bytes": 64312,
+      "readback_ok": true,
+      "selector_accepts": true
+    },
+    {
+      "step": "dump after",
+      "t": 149.17,
+      "sha256": "79125f59684567636e4b9242d671538cb8fd1f0798127683ff967443851038b7",
+      "equals_expected": false,
+      "changed_sectors": [
+        "0x60140000",
+        "0x60fc0000",
+        "0x60fc1000",
+        "0x60fc2000",
+        "0x60fc3000",
+        "0x60fc4000",
+        "0x60fc5000",
+        "0x60fc6000",
+        "0x60fc7000",
+        "0x60fc8000",
+        "0x60fc9000",
+        "0x60fca000",
+        "0x60fcb000",
+        "0x60fcc000",
+        "0x60fcd000",
+        "0x60fce000",
+        "0x60fcf000"
+      ],
+      "changed_count": 17
+    },
+    {
+      "step": "after-dump mismatch classified",
+      "t": 149.22,
+      "unstable_ik_sectors": [
+        "0x140000"
+      ],
+      "real_changes": []
+    },
+    {
+      "step": "reset",
+      "t": 149.22
+    }
+  ],
+  "passed": true
+}
