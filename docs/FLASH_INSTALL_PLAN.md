@@ -1,5 +1,10 @@
 # Permanent install plan: NAM pedal with ToneX fallback — no brick
 
+**Pedal controls (2026-11-30): INSTALLED.** Slot A = controls firmware (`nam-a-ctl.bin`, sha
+`16e9d100…`). Big knob = volume, left = drive, middle = bass, right = treble; footswitch tap =
+cycle A/B/stereo, ALT+tap = bypass, hold 2 s = ToneX for the session. User power-cycle test:
+all good. Mapping/evidence: `captures/controls/2026-11-30/controls-map.json`.
+
 **Captures in flash (2026-11-30): INSTALLED — the pedal powers up into the user's stereo amps.** Bank at
 0x180000 (outside BEE, verified), firmware loads it in pedal mode, app "Save amps to pedal".
 See [CAPTURE_BANK.md](CAPTURE_BANK.md). Next flash write (needs approval): slot A ←
