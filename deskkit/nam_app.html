@@ -39,6 +39,7 @@
   .banner { margin: 12px 20px 0; padding: 10px 14px; border-radius: 10px; background: #2a2412;
             border: 1px solid #5c5126; color: var(--warn); display: none; }
   .banner.err { background: #2b1716; border-color: #6a2d2a; color: #f2a19c; }
+  .banner.info { background: #12242a; border-color: #2a5a6a; color: #9cd8f2; }
   /* meters */
   .meters { display: flex; gap: 18px; justify-content: center; align-items: flex-end; }
   .meter { display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -102,6 +103,7 @@
   <span id="msg" class="msg"></span>
   <button id="start" class="primary">Start NAM</button>
   <button id="tonex">Back to ToneX</button>
+  <button id="savesettings" class="primary" title="The pedal stores its current settings itself: instant, no restart">Save settings</button>
   <button id="savepedal" title="Write the A/B captures, per-amp settings and mode to the pedal so it powers up with them">Save amps to pedal</button>
 </header>
 <div id="banner" class="banner"></div>
@@ -142,11 +144,15 @@
       <div class="slots">
         <div class="slot" id="slot0"><div class="k">Slot A</div><div class="n">Empty</div><div class="d"></div>
           <div class="amp"><div class="row"><label>Drive</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="0" data-kind="input_db"><span class="val">0.0 dB</span></div>
-          <div class="row"><label>Level</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="0" data-kind="output_db"><span class="val">0.0 dB</span></div></div>
+          <div class="row"><label>Level</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="0" data-kind="output_db"><span class="val">0.0 dB</span></div>
+          <div class="row eq"><label>Bass</label><input type="range" min="-12" max="12" step="0.5" value="0" data-slot="0" data-kind="bass_db"><span class="val">0.0 dB</span></div>
+          <div class="row eq"><label>Treble</label><input type="range" min="-12" max="12" step="0.5" value="0" data-slot="0" data-kind="treble_db"><span class="val">0.0 dB</span></div></div>
           <div class="acts"></div></div>
         <div class="slot" id="slot1"><div class="k">Slot B</div><div class="n">Empty</div><div class="d"></div>
           <div class="amp"><div class="row"><label>Drive</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="1" data-kind="input_db"><span class="val">0.0 dB</span></div>
-          <div class="row"><label>Level</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="1" data-kind="output_db"><span class="val">0.0 dB</span></div></div>
+          <div class="row"><label>Level</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="1" data-kind="output_db"><span class="val">0.0 dB</span></div>
+          <div class="row eq"><label>Bass</label><input type="range" min="-12" max="12" step="0.5" value="0" data-slot="1" data-kind="bass_db"><span class="val">0.0 dB</span></div>
+          <div class="row eq"><label>Treble</label><input type="range" min="-12" max="12" step="0.5" value="0" data-slot="1" data-kind="treble_db"><span class="val">0.0 dB</span></div></div>
           <div class="acts"></div></div>
       </div>
     </section>
@@ -210,8 +216,15 @@ function render() {
   $('start').textContent = nam() ? 'Restart NAM' : 'Start NAM';
   $('tonex').disabled = busy || S.device !== 'nam';
   $('savepedal').disabled = busy || S.device === 'absent' || S.device === 'loading';
+  const canQuick = nam() && S.params && Object.keys(S.params).length > 0;
+  $('savesettings').style.display = canQuick ? '' : 'none';
+  $('savesettings').disabled = busy || S.captures_changed;
+  $('savesettings').title = S.captures_changed ? 'Captures were loaded this session: use Save amps to pedal (captures + settings)'
+                                               : 'The pedal stores its current settings itself: instant, no restart';
   const banner = $('banner');
-  if (S.device === 'nam' && !S.runtime) { banner.textContent = 'A different test firmware is running. Press Start NAM to load the NAM firmware.'; banner.style.display = 'block'; }
+  banner.className = 'banner';
+  if (S.device === 'nam' && S.dsp && S.dsp.pedal_mode && !S.busy) { banner.textContent = 'Editing the NAM running from the pedal\'s own flash: changes apply live; Save settings keeps them.'; banner.className = 'banner info'; banner.style.display = 'block'; }
+  else if (S.device === 'nam' && !S.runtime) { banner.textContent = 'A different test firmware is running. Press Start NAM to load the NAM firmware.'; banner.style.display = 'block'; }
   else if (S.device === 'tonex') { banner.textContent = 'The pedal is running its stock ToneX firmware. Press Start NAM to switch (nothing is written to flash).'; banner.style.display = 'block'; }
   else banner.style.display = 'none';
   if (S.error && !$('err').textContent) showErr(S.error);
@@ -260,8 +273,12 @@ function renderSlot(i) {
   const cap = (S.library || []).find((c) => c.id === (S.assigned || {})[String(i)]);
   const usable = !!(s && s.valid && nam() && cap);
   el.querySelector('.amp').style.display = usable ? 'block' : 'none';
+  const P = S.params || {}, side = 'ab'[i];
+  const live = { input_db: P[side + '_drive'], output_db: P[side + '_level'], bass_db: P[side + '_bass'], treble_db: P[side + '_treble'] };
+  for (const row of el.querySelectorAll('.amp .eq')) row.style.display = Object.keys(P).length ? '' : 'none';
   for (const r of el.querySelectorAll('.amp input')) {
-    const v = cap && cap[r.dataset.kind] !== undefined ? cap[r.dataset.kind] : 0;
+    // the pedal's live value when it reports one (knob tweaks show up here), else the capture's saved value
+    const v = live[r.dataset.kind] !== undefined ? live[r.dataset.kind] : (cap && cap[r.dataset.kind] !== undefined ? cap[r.dataset.kind] : 0);
     if (document.activeElement !== r) r.value = v;
     r.nextElementSibling.textContent = fmtDb(Number(r.value), 1);
     r.disabled = !usable || !!S.busy;
@@ -270,8 +287,8 @@ function renderSlot(i) {
   acts.innerHTML = '';
   if (usable) {
     const n = document.createElement('button'); n.textContent = 'Native levels';
-    n.title = 'Clear this capture\'s drive/level (back to 0 dB)';
-    n.disabled = !!S.busy || (cap.input_db === undefined && cap.output_db === undefined);
+    n.title = 'Clear this capture\'s drive, level, bass and treble (back to 0 dB)';
+    n.disabled = !!S.busy || ['input_db', 'output_db', 'bass_db', 'treble_db'].every((k) => cap[k] === undefined);
     n.onclick = () => api('/api/amp', { slot: i, native: true });
     acts.appendChild(n);
   }
@@ -324,6 +341,7 @@ es.onerror = () => { $('msg').textContent = 'Helper not reachable — is nam_app
 
 $('start').onclick = () => api('/api/start');
 $('tonex').onclick = () => api('/api/tonex');
+$('savesettings').onclick = () => api('/api/pedal/save_settings');
 $('savepedal').onclick = () => {
   if (confirm('Write your A/B captures, their per-amp settings and the mode to the pedal so it powers up with them?\n\nTakes about 3 minutes. Do not unplug the pedal while it runs.')) api('/api/pedal/save');
 };

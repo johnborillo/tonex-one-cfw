@@ -1,0 +1,133 @@
+"""Pedal-saved settings (fw/dsp/pedal_settings.h) against a NOR simulator with power cuts,
+plus the Python twin (deskkit/pedal_settings.py) byte for byte."""
+import ctypes
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'deskkit'))
+import pedal_settings as ps  # noqa: E402
+
+OK, VALUES, ERASE, PROGRAM, VERIFY = range(5)
+BANK = 0x12345678
+
+
+def vals(*v):
+    return (ctypes.c_int * 8)(*v)
+
+
+class Settings(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        lib = Path(cls.temp.name) / 'ps.so'
+        subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-shared', '-fPIC', '-I', str(ROOT / 'fw/dsp'),
+                        str(Path(__file__).with_name('pedal_settings_host.c')), '-o', str(lib)], check=True)
+        cls.c = ctypes.CDLL(str(lib))
+        cls.c.sim_area.restype = ctypes.POINTER(ctypes.c_ubyte * 8192)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def setUp(self):
+        self.c.sim_reset()
+
+    def area(self):
+        return bytes(self.c.sim_area().contents)
+
+    def load(self, bank=BANK):
+        out = (ctypes.c_int * 10)()
+        return list(out) if self.c.load(bank, out) else None
+
+    def test_empty_and_round_trip(self):
+        self.assertIsNone(self.load())
+        self.assertEqual(self.c.save(3, vals(6, -4, 2, -2, 0, 10, -24, 24), BANK), OK)
+        self.assertEqual(self.load(), [1, 3, 6, -4, 2, -2, 0, 10, -24, 24])
+        self.assertIsNone(self.load(BANK + 1))                       # other captures: ignored
+        self.assertEqual(self.c.save(1, vals(0, 0, 0, 0, 1, 1, 1, 1), BANK), OK)
+        self.assertEqual(self.load()[:3], [2, 1, 0])
+
+    def test_rejects_out_of_range(self):
+        for v in ((49, 0, 0, 0, 0, 0, 0, 0), (0, -49, 0, 0, 0, 0, 0, 0), (0, 0, 25, 0, 0, 0, 0, 0), (0, 0, 0, 0, 0, 0, 0, -25)):
+            self.assertEqual(self.c.save(1, vals(*v), BANK), VALUES)
+        self.assertEqual(self.c.save(4, vals(*[0] * 8), BANK), VALUES)
+        self.assertEqual(self.c.save(0, vals(*[0] * 8), BANK), VALUES)
+        self.assertEqual(self.area(), b'\xff' * 8192)                # nothing written
+
+    def test_append_then_wrap_wear(self):
+        for i in range(32):                                           # first sector: no erase at all
+            self.assertEqual(self.c.save(1 + i % 3, vals(i % 48, 0, 0, 0, 0, 0, 0, 0), BANK), OK)
+        self.assertEqual((self.c.sim_erases(0), self.c.sim_erases(1)), (0, 0))
+        self.assertEqual(self.c.save(2, vals(*[1] * 8), BANK), OK)    # 33rd: starts the blank sector 1
+        self.assertEqual((self.c.sim_erases(0), self.c.sim_erases(1)), (0, 0))
+        for i in range(31):
+            self.c.save(1, vals(*[2] * 8), BANK)
+        self.assertEqual(self.c.save(3, vals(*[3] * 8), BANK), OK)    # 65th: erases sector 0 only
+        self.assertEqual((self.c.sim_erases(0), self.c.sim_erases(1)), (1, 0))
+        self.assertEqual(self.load()[:3], [65, 3, 3])
+        for i in range(1000):
+            self.assertEqual(self.c.save(1 + i % 3, vals(*[i % 24] * 8), BANK), OK)
+        self.assertEqual(self.load()[0], 1065)
+        self.assertLessEqual(max(self.c.sim_erases(0), self.c.sim_erases(1)), 1065 // 64 + 1)   # 1 erase / 64 saves / sector
+
+    def test_garbage_area(self):
+        self.c.sim_fill(0x00)                                         # e.g. never erased, all zero
+        self.assertIsNone(self.load())
+        self.assertEqual(self.c.save(1, vals(*[0] * 8), BANK), OK)
+        self.assertEqual(self.load()[:2], [1, 1])
+
+    def test_power_cut_fuzz(self):
+        for seed in (1, 2, 3, 99, 12345):
+            cuts = ctypes.c_uint()
+            self.assertEqual(self.c.fuzz(6000, seed, ctypes.byref(cuts)), 0, seed)
+            self.assertGreater(cuts.value, 900)                       # really exercised
+
+    def test_power_cut_every_step(self):
+        # empty, mid-sector append, the save that starts sector 1, and the one that erases sector 0
+        for prefill in (0, 10, 31, 32, 63, 64, 100):
+            self.assertEqual(self.c.sweep(prefill), 0, prefill)
+
+    def test_python_twin(self):
+        rec = (ctypes.c_ubyte * 128)()
+        v = (5, -6, 7, -8, 48, -48, 24, -24)
+        self.c.encode(7, 2, vals(*v), BANK, rec)
+        ids = (0x10, 0x11, 0x12, 0x13, 0x18, 0x19, 0x1A, 0x1B)
+        s = ps.Settings(params={0x01: 2, **dict(zip(ids, v))}, bank_crc=BANK)
+        self.assertEqual(ps.encode(s, seq=7), bytes(rec))
+        back = ps.decode(bytes(rec))
+        self.assertEqual((back.seq, back.bank_crc, back.params[0x01], back.params[0x1B]), (7, BANK, 2, -24))
+        for i in range(150):                                          # newest-record search agrees with C
+            self.c.save(1 + i % 3, vals(*[i % 24] * 8), BANK)
+        got = ps.load(self.area(), BANK)
+        self.assertEqual(got.seq, self.load()[0])
+        self.assertIsNone(ps.load(self.area(), BANK ^ 1))
+
+    def test_python_rejects_and_registry(self):
+        with self.assertRaises(ValueError):
+            ps.encode(ps.Settings(params={0x12: 25}, bank_crc=1), seq=1)          # bass > +12 dB
+        with self.assertRaises(ValueError):
+            ps.to_value('a_level', 0.25)                                         # not 0.5 dB steps
+        self.assertEqual(ps.to_value('a_level', -3.5), (0x10, -7))
+        self.assertEqual(ps.to_value('mode', 'stereo'), (0x01, 3))
+        self.assertEqual(ps.set_token(0x10, -7), '#10f9')
+        self.assertEqual(ps.parse_prm('PRM 01=3 10=-7 1b=24'), {1: 3, 0x10: -7, 0x1B: 24})
+        ps.encode(ps.Settings(params={0x7F: -100}, bank_crc=1), seq=1)           # unknown ids pass (newer saves)
+        good = ps.encode(ps.Settings(params={0x01: 1}, bank_crc=1), seq=1)
+        for i in range(128):                                          # any flipped byte is caught
+            bad = bytearray(good); bad[i] ^= 0x40
+            self.assertIsNone(ps.decode(bytes(bad)), i)
+
+    def test_registry_twin_matches_c(self):
+        src = (ROOT / 'fw/dsp/pedal_params.h').read_text()
+        import re
+        rows = re.findall(r'\{PP_(\w+), (-?\d+), (-?\d+), (-?\d+), "(\w+)"\}', src)
+        enum = dict((k, int(v, 16)) for k, v in re.findall(r'PP_(\w+) = (0x[0-9A-Fa-f]+)', src))
+        c = {enum[k]: (name, int(lo), int(hi), int(d)) for k, lo, hi, d, name in rows}
+        self.assertEqual(c, ps.PARAMS)
+
+if __name__ == '__main__':
+    unittest.main()

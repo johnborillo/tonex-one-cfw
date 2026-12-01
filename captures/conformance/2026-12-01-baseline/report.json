@@ -1,0 +1,281 @@
+{
+  "nam_core": "d3189ed482ded880c128bf312941266c4fa5ceec",
+  "pass_db": -100.0,
+  "captures": {
+    "94_Match_C30_A_3_MV30": {
+      "di_guitar": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -131.53,
+          "esr": 7.024555451961817e-14,
+          "max_abs": 1.9371509552001953e-07,
+          "level_change_db": -0.0,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": -20.4,
+          "esr": 0.009116488423155033,
+          "max_abs": 0.06856139376759529,
+          "level_change_db": 0.42
+        },
+        "tone_lite_minus_full_db": {
+          "32": 2.44,
+          "40": 8.8,
+          "50": 7.93,
+          "63": 4.99,
+          "79": -0.37,
+          "100": -1.75,
+          "126": -2.3,
+          "159": -0.62,
+          "200": 0.41,
+          "252": 0.28,
+          "318": 0.25,
+          "400": -2.31,
+          "504": 0.32,
+          "635": 1.73,
+          "800": -1.99,
+          "1008": 8.82,
+          "1270": 1.28,
+          "1600": -0.9,
+          "2016": -9.25,
+          "2540": -7.38,
+          "3200": -5.97,
+          "4032": -14.99,
+          "5080": -10.12,
+          "6400": -5.34,
+          "8064": -7.86,
+          "10160": -3.79,
+          "12801": -0.6,
+          "16128": -1.49
+        }
+      },
+      "di_guitar_+6dB": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -131.36,
+          "esr": 7.315170916937998e-14,
+          "max_abs": 2.086162567138672e-07,
+          "level_change_db": -0.0,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": -11.04,
+          "esr": 0.07879280740314598,
+          "max_abs": 0.18953465670347214,
+          "level_change_db": 0.851
+        }
+      },
+      "di_guitar_-12dB": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -130.77,
+          "esr": 8.379261448628246e-14,
+          "max_abs": 1.9371509552001953e-07,
+          "level_change_db": -0.0,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": -21.42,
+          "esr": 0.007204176517794522,
+          "max_abs": 0.03205081820487976,
+          "level_change_db": 0.097
+        }
+      },
+      "sweep_-12dBFS": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -129.64,
+          "esr": 1.0873774109926255e-13,
+          "max_abs": 2.253800630569458e-07,
+          "level_change_db": -0.0,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": -17.83,
+          "esr": 0.016494538566200888,
+          "max_abs": 0.0760253518819809,
+          "level_change_db": -0.147
+        }
+      },
+      "impulse": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -96.29,
+          "esr": 2.349628640805745e-10,
+          "max_abs": 8.754432201385498e-08,
+          "level_change_db": -0.0,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": -1.96,
+          "esr": 0.6362379788244089,
+          "max_abs": 0.08220693678595126,
+          "level_change_db": -1.981
+        }
+      },
+      "noise_-18dBFS": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -121.57,
+          "esr": 6.960155037391123e-13,
+          "max_abs": 1.1920928955078125e-07,
+          "level_change_db": -0.0,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": -4.84,
+          "esr": 0.3283588467286049,
+          "max_abs": 0.07729749009013176,
+          "level_change_db": 0.502
+        }
+      },
+      "silence": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -75.21,
+          "esr": 3.014341294447652e-08,
+          "max_abs": 1.0414805728942156e-07,
+          "level_change_db": -0.001,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": 3.13,
+          "esr": 2.0560127573130034,
+          "max_abs": 0.00045550063077826053,
+          "level_change_db": -7.253
+        }
+      }
+    },
+    "94_Match_C30_J_5_ES412": {
+      "di_guitar": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -126.98,
+          "esr": 2.006770212537448e-13,
+          "max_abs": 3.241002559661865e-07,
+          "level_change_db": -0.0,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": -20.18,
+          "esr": 0.009601562765147583,
+          "max_abs": 0.08633989095687866,
+          "level_change_db": -0.24
+        },
+        "tone_lite_minus_full_db": {
+          "32": -7.66,
+          "40": -5.74,
+          "50": -2.77,
+          "63": -5.1,
+          "79": -3.07,
+          "100": 0.11,
+          "126": -0.75,
+          "159": -0.8,
+          "200": -0.24,
+          "252": -0.2,
+          "318": -0.55,
+          "400": 0.55,
+          "504": -0.13,
+          "635": -0.5,
+          "800": 3.07,
+          "1008": -0.45,
+          "1270": 0.67,
+          "1600": 1.78,
+          "2016": 0.9,
+          "2540": -3.43,
+          "3200": -5.23,
+          "4032": -8.95,
+          "5080": -4.16,
+          "6400": -6.52,
+          "8064": -3.25,
+          "10160": -4.95,
+          "12801": -7.6,
+          "16128": -7.53
+        }
+      },
+      "di_guitar_+6dB": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -126.12,
+          "esr": 2.44094852142359e-13,
+          "max_abs": 3.052700776606798e-07,
+          "level_change_db": -0.0,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": -14.51,
+          "esr": 0.03537137375022059,
+          "max_abs": 0.09710267186164856,
+          "level_change_db": -0.852
+        }
+      },
+      "di_guitar_-12dB": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -126.65,
+          "esr": 2.1641490946353737e-13,
+          "max_abs": 3.5762786865234375e-07,
+          "level_change_db": -0.0,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": -25.58,
+          "esr": 0.002767798506322289,
+          "max_abs": 0.04782862216234207,
+          "level_change_db": -0.004
+        }
+      },
+      "sweep_-12dBFS": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -126.06,
+          "esr": 2.4798301516768266e-13,
+          "max_abs": 7.627531886100769e-07,
+          "level_change_db": -0.0,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": -15.68,
+          "esr": 0.02705691983121186,
+          "max_abs": 0.10694573074579239,
+          "level_change_db": 0.112
+        }
+      },
+      "impulse": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -97.87,
+          "esr": 1.6320828565310625e-10,
+          "max_abs": 1.4901161193847656e-07,
+          "level_change_db": 0.0,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": -9.79,
+          "esr": 0.10496827811940374,
+          "max_abs": 0.05700213834643364,
+          "level_change_db": -0.994
+        }
+      },
+      "noise_-18dBFS": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -123.89,
+          "esr": 4.0817552703524324e-13,
+          "max_abs": 2.5331974029541016e-07,
+          "level_change_db": -0.0,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": -8.12,
+          "esr": 0.15422928750323367,
+          "max_abs": 0.11554666981101036,
+          "level_change_db": 0.222
+        }
+      },
+      "silence": {
+        "check1_pedal_vs_nam_lite": {
+          "diff_db_re_signal": -78.01,
+          "esr": 1.581066519478433e-08,
+          "max_abs": 3.052700776606798e-07,
+          "level_change_db": 0.001,
+          "pass": true
+        },
+        "check2_lite_vs_nam_full": {
+          "diff_db_re_signal": 26.52,
+          "esr": 448.47734842105683,
+          "max_abs": 0.00048167489330808166,
+          "level_change_db": 26.097
+        }
+      }
+    }
+  },
+  "check1_passed": true
+}

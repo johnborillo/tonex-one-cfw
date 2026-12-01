@@ -3,7 +3,8 @@
  * knobs are pots on ADC1: big ch4 (AD_B0_15), left ch10 (AD_B1_05), middle ch9 (AD_B1_04),
  * right ch3 (AD_B0_14); ALT = SD_B1_04 low; footswitch = AD_B0_04 high and B1_08 low.
  * Mapping (user, 2026-11-30): big = output volume, left = drive, middle = bass,
- * right = treble; tap = cycle A -> B -> stereo, ALT+tap = bypass, hold 5 s = ToneX.
+ * right = treble; tap = cycle A -> B -> stereo, ALT+tap = bypass, hold 5 s = ToneX,
+ * ALT held 3 s = freeze / unfreeze the knobs.
  */
 #ifndef TONEX_PEDAL_CONTROLS_H
 #define TONEX_PEDAL_CONTROLS_H
@@ -97,7 +98,8 @@ static inline void pc_shelf(pc_biquad *q, bool high, float f0, float gain_db, fl
   }
   q->b0 = b0 / a0; q->b1 = b1 / a0; q->b2 = b2 / a0; q->a1 = a1 / a0; q->a2 = a2 / a0;
 }
-static inline float pc_bq_run(const pc_biquad *q, pc_bq_state *s, float x) {
+/* always_inline: the firmware runs these inside one -O3 post-amp function (dsp_post_amp). */
+static inline __attribute__((always_inline)) float pc_bq_run(const pc_biquad *q, pc_bq_state *s, float x) {
   float y = q->b0 * x + s->z1;
   s->z1 = q->b1 * x - q->a1 * y + s->z2;
   s->z2 = q->b2 * x - q->a2 * y;
@@ -105,7 +107,7 @@ static inline float pc_bq_run(const pc_biquad *q, pc_bq_state *s, float x) {
 }
 /* Bass then treble on one block, in place. */
 typedef struct { pc_biquad bass, treble; } pc_eq;
-static inline void pc_eq_block(const pc_eq *e, pc_bq_state st[2], float *x, unsigned n) {
+static inline __attribute__((always_inline)) void pc_eq_block(const pc_eq *e, pc_bq_state st[2], float *x, unsigned n) {
   for (unsigned k = 0; k < n; k++) x[k] = pc_bq_run(&e->treble, &st[1], pc_bq_run(&e->bass, &st[0], x[k]));
 }
 
@@ -134,20 +136,45 @@ static inline bool pc_pickup_step(pc_pickup *p, float knob_value, float current,
 
 /* ALT button: a tap = press + release without the footswitch being pressed meanwhile and
  * shorter than 1.5 s (ALT is also the bypass modifier for the footswitch). */
-typedef struct { bool stable, raw, used; uint32_t since, press_at; } pc_altbtn;
+/* A hold of PC_FREEZE_HOLD_MS (ALT alone, footswitch never pressed) fires PC_ALT_HOLD once,
+ * while still held: it toggles freeze mode. */
+#define PC_ALT_TAP_MS 1500u
+#define PC_FREEZE_HOLD_MS 3000u
+enum { PC_ALT_NONE = 0, PC_ALT_TAP, PC_ALT_HOLD };
+typedef struct { bool stable, raw, used, hold_fired; uint32_t since, press_at; } pc_altbtn;
 static inline void pc_alt_init(pc_altbtn *a, bool pressed, uint32_t now) {
-  a->stable = a->raw = pressed; a->used = pressed; a->since = a->press_at = now;
+  a->stable = a->raw = pressed; a->used = a->hold_fired = pressed; a->since = a->press_at = now;
 }
-static inline bool pc_alt_step(pc_altbtn *a, bool pressed, bool footswitch, uint32_t now) {
-  if (pressed != a->raw) { a->raw = pressed; a->since = now; return false; }
-  if ((uint32_t)(now - a->since) < PC_DEBOUNCE_MS) return false;
+static inline int pc_alt_event(pc_altbtn *a, bool pressed, bool footswitch, uint32_t now) {
+  if (pressed != a->raw) { a->raw = pressed; a->since = now; return PC_ALT_NONE; }
+  if ((uint32_t)(now - a->since) < PC_DEBOUNCE_MS) return PC_ALT_NONE;
   if (pressed != a->stable) {
     a->stable = pressed;
-    if (pressed) { a->press_at = now; a->used = footswitch; return false; }
-    return !a->used && (uint32_t)(now - a->press_at) < 1500u;
+    if (pressed) { a->press_at = now; a->used = footswitch; a->hold_fired = false; return PC_ALT_NONE; }
+    return !a->used && !a->hold_fired && (uint32_t)(now - a->press_at) < PC_ALT_TAP_MS ? PC_ALT_TAP : PC_ALT_NONE;
   }
-  if (a->stable && footswitch) a->used = true;
-  return false;
+  if (a->stable) {
+    if (footswitch) a->used = true;
+    if (!a->used && !a->hold_fired && (uint32_t)(now - a->press_at) >= PC_FREEZE_HOLD_MS) {
+      a->hold_fired = true;
+      return PC_ALT_HOLD;
+    }
+  }
+  return PC_ALT_NONE;
+}
+static inline bool pc_alt_step(pc_altbtn *a, bool pressed, bool footswitch, uint32_t now) {
+  return pc_alt_event(a, pressed, footswitch, now) == PC_ALT_TAP;
+}
+
+/* ---- Freeze mode (user spec, 2026-11-30; like the ToneX One's safe mode): knobs ignored.
+ * A frozen knob counts as "moved" (LED warning) once it is PC_FREEZE_NUDGE counts away from
+ * where the warning last fired, so ADC noise never flashes the LEDs. Not kept over power cycles. */
+#define PC_FREEZE_NUDGE 60u          /* ~1.5 % of travel */
+static inline bool pc_freeze_moved(uint32_t *ref, uint32_t raw) {
+  uint32_t d = raw > *ref ? raw - *ref : *ref - raw;
+  if (d < PC_FREEZE_NUDGE) return false;
+  *ref = raw;
+  return true;
 }
 
 /* LEDs: 0 left knob, 1 middle knob, 2 right knob, 3 ALT. */
@@ -173,5 +200,23 @@ static inline void pc_led_frame(pc_rgb out[4], unsigned mode, bool bypass, unsig
   }
   out[0] = out[1] = out[2] = knobs;
   out[3] = alt;
+}
+
+/* LED flash overlays, drawn on top of pc_led_frame (also when bypassed, so they are always seen):
+ *  FREEZE   all four white, fast (50 ms on/off) for 600 ms         -> "frozen"
+ *  UNFREEZE all four in the mode colour, 3 slow flashes (150 ms)   -> "knobs live again"
+ *  NUDGE    all four white, fast for 300 ms                         -> "a knob moved while frozen" */
+enum { PC_FLASH_NONE = 0, PC_FLASH_FREEZE, PC_FLASH_UNFREEZE, PC_FLASH_NUDGE };
+typedef struct { uint8_t kind; uint32_t start; } pc_flash;
+static inline void pc_flash_start(pc_flash *f, unsigned kind, uint32_t now) { f->kind = (uint8_t)kind; f->start = now; }
+static inline void pc_flash_apply(pc_flash *f, pc_rgb out[4], unsigned mode, uint32_t now) {
+  if (f->kind == PC_FLASH_NONE) return;
+  uint32_t t = now - f->start, len = f->kind == PC_FLASH_FREEZE ? 600u : f->kind == PC_FLASH_UNFREEZE ? 900u : 300u;
+  if (t >= len) { f->kind = PC_FLASH_NONE; return; }
+  pc_rgb off = {0, 0, 0}, on = {255, 255, 255};
+  uint32_t half = 50u;
+  if (f->kind == PC_FLASH_UNFREEZE) { half = 150u; on = pc_mode_colour(mode); if (!on.r && !on.g && !on.b) on.r = on.g = on.b = 255; }
+  pc_rgb c = ((t / half) & 1u) ? off : on;
+  out[0] = out[1] = out[2] = out[3] = c;
 }
 #endif

@@ -68,12 +68,12 @@ def main():
         parser.error('--nam-bench, --dsp-nam, --dsp-a2 and --dsp-a2-full-synth are separate images')
     if args.dsp_nam and args.nam_bench:parser.error('--dsp-nam and --nam-bench are separate images')
     if args.dsp:
-        sources += [ROOT/'fw/dsp/dsp_block.h',ROOT/'fw/passthrough/dsp_transport.h']
+        sources += [ROOT/'fw/dsp/dsp_block.h',ROOT/'fw/passthrough/dsp_transport.h']+[ROOT/'fw/passthrough'/n for n in ('pedal_bank.h','pedal_controls_io.h','pedal_settings_fw.h','kernel_lab.h','pedal_leds.h')]
     if args.dsp_nam:
         sources += [ROOT/'fw/dsp/nam_lstm.h',ROOT/'fw/dsp/nam_synth.h',ROOT/'fw/dsp/_build/nam_fixture.h']
     runtime_a2 = args.dsp_a2 == Path('runtime')
     if runtime_a2:
-        sources += [ROOT/'fw/dsp/nam_a2.h',ROOT/'fw/dsp/a2_upload.h',ROOT/'fw/dsp/a2_bank.h',ROOT/'fw/dsp/pedal_controls.h',ROOT/'fw/passthrough/a2_runtime.h']
+        sources += [ROOT/'fw/dsp/nam_a2.h',ROOT/'fw/dsp/a2_upload.h',ROOT/'fw/dsp/a2_bank.h',ROOT/'fw/dsp/pedal_controls.h',ROOT/'fw/dsp/pedal_settings.h',ROOT/'fw/dsp/pedal_params.h',ROOT/'fw/passthrough/a2_runtime.h']
     elif args.dsp_a2:
         if args.dsp_a2.name!='nam_a2_model.h':parser.error('--dsp-a2 expects a nam_a2_model.h')
         sources += [ROOT/'fw/dsp/nam_a2.h',args.dsp_a2.resolve()]
@@ -86,7 +86,7 @@ def main():
     # This TinyUSB make setup did not rebuild main on a header-only change.
     flags='-DPROBE_SKIP_MPU'+(' -DTONEX_NAM_BENCH' if args.nam_bench else '')+(' -DTONEX_DSP' if args.dsp else '')+(' -DTONEX_DSP_NAM' if args.dsp_nam else '')\
          +(' -DTONEX_DSP_A2' if args.dsp_a2 or args.dsp_a2_full_synth else '')\
-         +(' -DTONEX_A2_RUNTIME' if runtime_a2 else '')\
+         +(' -DTONEX_A2_RUNTIME -I'+str(ROOT/'fw/tinyusb/hw/mcu/nxp/mcux-devices-rt/RT1060/MIMXRT1062/drivers/romapi') if runtime_a2 else '')\
          +(' -DTONEX_A2_SYNTH -DNAM_A2_C=8' if args.dsp_a2_full_synth else '')
     command=['make','-j4','BOARD=mimxrt1060_evk','LD_FILE=../tonex_dtcm.ld','CFLAGS_CLI='+flags]
     result=subprocess.run(command,cwd=example,capture_output=True,text=True)

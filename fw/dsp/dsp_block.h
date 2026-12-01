@@ -87,7 +87,7 @@ static inline void dsp_process(const dsp_processor *p, const float *in, float *o
  * stepping onto the output. Used only when a model is allowed to reach the DAC. */
 #define DSP_DC_R_48K 0.99934550f                 /* fc = 5 Hz at 48 kHz */
 typedef struct { float x1, y1; bool primed; } dsp_dc_blocker;
-static inline void dsp_dc_block(dsp_dc_blocker *d, float *buf, unsigned n, float r) {
+static inline __attribute__((always_inline)) void dsp_dc_block(dsp_dc_blocker *d, float *buf, unsigned n, float r) {
   if (!d->primed && n) { d->x1 = buf[0]; d->y1 = 0.0f; d->primed = true; }
   for (unsigned k = 0; k < n; k++) {
     float y = buf[k] - d->x1 + r * d->y1;

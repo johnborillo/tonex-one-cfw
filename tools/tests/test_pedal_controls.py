@@ -149,6 +149,54 @@ class Controls(unittest.TestCase):
         self.assertEqual(L(3, 1, 0, 0, 900, 0), OFF)                                 # short hold: no warning
         self.assertEqual({L(3, 1, 0, 0, 1500, t) for t in range(0, 200, 10)}, {W, OFF})   # hold warning
 
+    def run_alt(self, events, pressed0=0):
+        """events: (t_ms, alt, footswitch); returns [(t, event)] sampled every 5 ms."""
+        c = self.c
+        c.alt_init(pressed0, 0); out, st, i = [], (pressed0, 0), 0
+        for t in range(0, events[-1][0] + 4000, 5):
+            while i < len(events) and events[i][0] <= t:
+                st = events[i][1:]; i += 1
+            ev = c.alt_event(st[0], st[1], t)
+            if ev: out.append((t, ev))
+        return out
+
+    def test_alt_hold_freeze(self):
+        TAPE, HOLDE = 1, 2
+        held = self.run_alt([(100, 1, 0), (5000, 0, 0)])
+        self.assertEqual([e for _, e in held], [HOLDE])              # one hold, no tap on release
+        self.assertTrue(3100 <= held[0][0] <= 3150, held)            # fires at 3 s while still held
+        self.assertEqual(self.run_alt([(100, 1, 0), (3000, 0, 0)]), [])          # 2.9 s: neither
+        self.assertEqual([e for _, e in self.run_alt([(100, 1, 0), (600, 0, 0)])], [TAPE])
+        self.assertEqual(self.run_alt([(100, 1, 0), (500, 1, 1), (600, 1, 0), (5000, 0, 0)]), [])  # ALT+fs: bypass, no freeze
+        self.assertEqual(self.run_alt([(4000, 0, 0)], pressed0=1), [])          # held at power-up: no freeze
+        twice = self.run_alt([(100, 1, 0), (3500, 0, 0), (4000, 1, 0), (8000, 0, 0)])
+        self.assertEqual([e for _, e in twice], [HOLDE, HOLDE])       # freeze, then unfreeze
+        bounce = self.run_alt([(100, 1, 0), (2000, 0, 0), (2008, 1, 0), (5000, 0, 0)])
+        self.assertEqual([e for _, e in bounce], [HOLDE])            # a bounce mid-hold does not restart it
+
+    def test_freeze_nudge(self):
+        ref = ctypes.c_uint(2000)
+        m = lambda raw: self.c.freeze_moved(ctypes.byref(ref), raw)
+        self.assertFalse(m(2030)); self.assertFalse(m(1950))       # noise / tiny bump
+        self.assertTrue(m(2070)); self.assertEqual(ref.value, 2070)
+        self.assertFalse(m(2100)); self.assertTrue(m(2140))         # needs another 60 counts
+
+    def test_flash_overlay(self):
+        c = self.c
+        G, B, W, OFF = 0x00ff00, 0x0000ff, 0xffffff, 0
+        c.flash_start(1, 1000)                                        # freeze: fast white
+        self.assertEqual([c.led_fl(i, 1, 0, 1000) for i in range(4)], [W] * 4)
+        self.assertEqual(c.led_fl(0, 1, 0, 1060), OFF)
+        self.assertEqual(c.led_fl(3, 3, 1, 1110), W)                  # shown even when bypassed
+        self.assertEqual(c.led_fl(0, 1, 0, 1600), G)                  # over: base frame again
+        self.assertEqual(c.flash_kind(), 0)
+        c.flash_start(2, 0)                                           # unfreeze: 3 slow flashes, mode colour
+        seq = [c.led_fl(0, 3, 0, t) for t in range(0, 900, 150)]
+        self.assertEqual(seq, [B, OFF] * 3)
+        c.flash_start(3, 0)                                           # nudge: 300 ms
+        self.assertEqual(c.led_fl(1, 2, 0, 0), W)
+        self.assertEqual(c.led_fl(1, 2, 0, 300), 0xff0000)
+
 
 if __name__ == '__main__':
     unittest.main()

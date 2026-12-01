@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Effects on QEMU's Cortex-M7: bit-exact against the x86 build and instructions per 32-frame
+stereo block, at the firmware's -Os and with an -O3 wrapper.
+    python3 tools/qemu_a2/fx_cost.py reverb [--plugin icount.so]
+Effects: reverb, gate, comp (see EFFECTS below)."""
+import argparse, os, random, struct, subprocess, sys, tempfile
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+import run  # noqa: E402
+
+EFFECTS = {
+    'reverb': ('#include "reverb.h"\nstatic rv_params P; static rv_state S;\n'
+               '#define FX_INIT() do { rv_set(&P, 2.5f, 6000.0f, -8.0f, 15.0f, 48000.0f); rv_reset(&S); } while (0)\n'
+               '#define FX_PROCESS(l, r, n) rv_process(&P, &S, l, r, n)\n'),
+    'gate': ('#include "dynamics.h"\nstatic dyn_gate_params P; static dyn_gate_state S;\n'
+             '#define FX_INIT() do { dyn_gate_set(&P, -50.0f, 6.0f, 50.0f, 80.0f, -40.0f, 48000.0f); dyn_gate_reset(&S); } while (0)\n'
+             '#define FX_PROCESS(l, r, n) dyn_gate_process(&P, &S, l, l, n)\n'),
+    'comp': ('#include "dynamics.h"\nstatic dyn_comp_params P; static dyn_comp_state S;\n'
+             '#define FX_INIT() do { dyn_comp_set(&P, -24.0f, 4.0f, 6.0f, 5.0f, 120.0f, 6.0f, 48000.0f); dyn_comp_reset(&S); } while (0)\n'
+             '#define FX_PROCESS(l, r, n) dyn_comp_process(&P, &S, l, n)\n'),
+}
+X86 = r'''#include <stdio.h>
+#include "fx_select.h"
+static float in[96000], L[48000], R[48000];
+int main(void) { FILE *f = fopen("input.bin", "rb"); size_t n = fread(in, 8, 48000, f) ; fclose(f); n -= n % 32;
+  for (size_t k = 0; k < n; k++) { L[k] = in[2*k]; R[k] = in[2*k+1]; }
+  FX_INIT(); for (size_t k = 0; k < n; k += 32) { FX_PROCESS(L + k, R + k, 32); }
+  for (size_t k = 0; k < n; k++) { in[2*k] = L[k]; in[2*k+1] = R[k]; }
+  f = fopen("x86.bin", "wb"); fwrite(in, 8, n, f); fclose(f); return 0; }
+'''
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('effect', choices=EFFECTS)
+    ap.add_argument('--plugin')
+    ap.add_argument('--frames', type=int, default=24000)
+    a = ap.parse_args()
+    with tempfile.TemporaryDirectory() as d:
+        D = Path(d)
+        (D / 'fx_select.h').write_text(EFFECTS[a.effect])
+        r = random.Random(5); xs = []
+        for k in range(a.frames):                                  # loud burst, quiet, silence: exercises dynamics
+            amp = 0.5 if k < a.frames // 3 else 0.02 if k < 2 * a.frames // 3 else 0.0
+            xs += [r.uniform(-amp, amp), r.uniform(-amp, amp)]
+        (D / 'input.bin').write_bytes(struct.pack(f'<{len(xs)}f', *xs))
+        (D / 'x86.c').write_text(X86)
+        subprocess.run(['cc', '-std=gnu11', '-O2', '-ffp-contract=fast', '-mfma', '-I', str(D), '-I', str(ROOT / 'fw/dsp'),
+                        str(D / 'x86.c'), '-o', str(D / 'x86'), '-lm'], check=True)
+        subprocess.run([str(D / 'x86')], cwd=d, check=True)
+        ref = (D / 'x86.bin').read_bytes()
+        ok = True
+        for o3 in (False, True):
+            elf = D / 'fx.elf'
+            subprocess.run(['arm-none-eabi-gcc', *run.CFLAGS, *(['-DFX_O3'] if o3 else []), '-I', str(D), '-I', str(ROOT / 'fw/dsp'),
+                            '-T', str(HERE / 'link.ld'), str(HERE / 'start.c'), str(HERE / 'fx_main.c'), '-o', str(elf), '-lm'], check=True)
+            env = dict(os.environ)
+            cmd = ['qemu-system-arm', '-M', 'mps2-an500', '-cpu', 'cortex-m7', '-nographic', '-monitor', 'none',
+                   '-semihosting-config', 'enable=on,target=native', '-kernel', str(elf)]
+            if a.plugin:
+                env['ICOUNT_OUT'] = str(D / 'ic.txt'); cmd[1:1] = ['-plugin', a.plugin]
+            res = subprocess.run(cmd, cwd=d, capture_output=True, text=True, env=env, timeout=600)
+            calls = int(next(t.split('=')[1] for t in (res.stdout + res.stderr).split() if t.startswith('calls=')))
+            out = (D / 'out.bin').read_bytes()
+            same = out == ref
+            ok &= same
+            line = f'{a.effect} {"-O3" if o3 else "-Os"}: bit-identical to x86: {"yes" if same else "NO"}'
+            if a.plugin:
+                nm = subprocess.run(['arm-none-eabi-nm', '-S', str(elf)], capture_output=True, text=True).stdout
+                rng = [(int(x.split()[0], 16), int(x.split()[1], 16)) for x in nm.splitlines()
+                       if len(x.split()) == 4 and (x.split()[3] == 'fx_block' or x.split()[3].startswith(('rv_', 'dyn_', 'fx_')))]
+                ins = sum(run.hot_insns(D / 'ic.txt', lo, lo + sz) for lo, sz in rng) / calls   # effect code wherever it landed
+                line += f', {ins:.0f} instructions per stereo 32-frame block ({ins / 4000:.2f}% of 400k cycles at ~1 IPC)'
+            print(line, flush=True)
+        sys.exit(0 if ok else 1)
+
+if __name__ == '__main__':
+    main()

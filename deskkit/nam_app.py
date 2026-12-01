@@ -153,6 +153,18 @@ def apply_line(state, line):
             if key in f and f[key].isdigit():
                 a[key] = int(f[key])
         a['firmware'] = f.get('fw', a.get('firmware'))
+    elif line.startswith('PRM'):
+        import pedal_settings
+        try:
+            regs = pedal_settings.parse_prm(line)
+        except ValueError:
+            regs = {}
+        state['params'] = {pedal_settings.PARAMS[k][0]: pedal_settings.from_value(k, v)
+                           for k, v in regs.items() if k in pedal_settings.PARAMS}
+    elif line.startswith('PS '):
+        state['pedal_save'] = parse_fields(line)
+    elif line.startswith('SEL '):
+        state['dsp']['pedal_mode'] = parse_fields(line).get('pedal') == '1'
     elif line.startswith('CODEC '):
         parts = line.split()
         if len(parts) == 22:
@@ -164,8 +176,11 @@ def new_state():
     return {'device': 'searching', 'message': '', 'busy': None, 'meters': {}, 'dsp': {}, 'audio': {},
             'slots': {}, 'ui': {'mode': None, 'bypass': False, 'muted': True, 'output_db': 0.0,
                                 'trim_db': 0.0},
-            'calibration': {}, 'library': [], 'assigned': {}, 'error': None}
+            'calibration': {}, 'library': [], 'assigned': {}, 'error': None,
+            'params': {}, 'pedal_save': {}, 'captures_changed': False}
 
+
+AMP_KEYS = ('input_db', 'output_db', 'bass_db', 'treble_db')     # optional per-capture amp settings
 
 # ----------------------------------------------------------------------------- PC library
 
@@ -259,17 +274,16 @@ class Library:
     def assigned(self):
         return {int(k): v for k, v in self.index['assigned'].items()}
 
-    def set_amp(self, capture_id, input_db=None, output_db=None, native=False):
-        """Optional per-capture settings; absent = 0 dB (native). native=True clears both."""
+    def set_amp(self, capture_id, input_db=None, output_db=None, native=False, bass_db=None, treble_db=None):
+        """Optional per-capture amp settings (absent = 0 dB native); native clears all of them."""
         with self.lock:
             entry = self.get(capture_id)
             if native:
-                entry.pop('input_db', None)
-                entry.pop('output_db', None)
-            if input_db is not None:
-                entry['input_db'] = float(input_db)
-            if output_db is not None:
-                entry['output_db'] = float(output_db)
+                for k in AMP_KEYS:
+                    entry.pop(k, None)
+            for k, v in (('input_db', input_db), ('output_db', output_db), ('bass_db', bass_db), ('treble_db', treble_db)):
+                if v is not None:
+                    entry[k] = float(v)
             self.save()
             return entry
 
@@ -287,9 +301,11 @@ class Library:
 class Pedal:
     """Owns the CFW serial port. Jobs run one at a time on the worker thread."""
 
-    def __init__(self, library, elf):
+    def __init__(self, library, elf, real_flash=False):
         self.library = library
         self.elf = elf
+        self.real_flash = real_flash           # supervised session only: pedal saves to real flash
+        self.last_prm = 0.0
         self.state = new_state()
         self.state_lock = threading.Lock()
         self.jobs = queue.Queue()
@@ -377,7 +393,7 @@ class Pedal:
             return
         try:
             if desk_load.port_for(0xcafe) and self._open():
-                self._send('sULS', 'sMT1', 'Q')
+                self._send('sULS', 'sMT1', 'Q', 'sPRM', 'sBTS')
                 self._set(device='nam', message='NAM firmware connected')
             elif desk_load.port_for(0x1963):
                 self._set(device='tonex', message='Stock ToneX firmware running')
@@ -398,6 +414,9 @@ class Pedal:
                         for _ in range(40):
                             if self._readline() is None and not self.serial.in_waiting:
                                 break
+                        if self.state.get('params') and time.monotonic() - self.last_prm > 1.0:
+                            self.last_prm = time.monotonic()
+                            self._send('sPRM')         # pick up tweaks made with the pedal's knobs
                     except Exception:
                         self._close()
                         self._set(device='absent', message='Pedal disconnected')
@@ -476,6 +495,16 @@ class Pedal:
             raise ValueError('missing next to nam_app.py: ' + ', '.join(missing))
         bank = capture_bank.from_library(self.library)
         summary = capture_bank.parse(bank)
+        if self.state.get('params'):                 # the editor's values ride along as the first record
+            import pedal_settings as ps
+            regs = {}
+            for name, value in self.state['params'].items():
+                try:
+                    pid, v = ps.to_value(name, value)
+                    regs[pid] = v
+                except (KeyError, ValueError):
+                    pass
+            bank = ps.with_bank(bank, ps.Settings(params=regs))
         if not summary['entries']:
             raise ValueError('load a capture into A or B first')
         stamp, n = time.strftime('%Y%m%d-%H%M%S'), 0
@@ -495,7 +524,7 @@ class Pedal:
         (out_dir / 'log.txt').write_text(result.stdout + result.stderr)
         if 'INSTALL STEP PASSED' not in result.stdout:
             raise RuntimeError(f'saving to the pedal failed (boot path untouched); see {out_dir / "log.txt"}')
-        self._set(message='Amps saved: the pedal now powers up with them')
+        self._set(message='Amps saved: the pedal now powers up with them', captures_changed=False)
         return {'saved': summary}
 
     def _client(self):
@@ -511,7 +540,10 @@ class Pedal:
         self._client().add(slot, blob, metadata)
         self.library.assign(slot, capture_id)
         self._send(*amp_tokens(slot, entry.get('input_db', 0.0), entry.get('output_db', 0.0)))
+        if self._params_ok():
+            self._send(*self._eq_tokens(slot, entry.get('bass_db', 0.0), entry.get('treble_db', 0.0)))
         self._client().slots()
+        self._set(captures_changed=True)
         if select and self.state['ui']['mode'] is None:
             self.job_mode('ab'[slot])
         return {'slot': slot}
@@ -543,15 +575,70 @@ class Pedal:
                     client.action(slot, 'E')
         client.slots()
 
-    def job_amp(self, slot, input_db=None, output_db=None, native=False):
+    def _params_ok(self):
+        """The firmware has the parameter registry (answers !sPRM)."""
+        return bool(self.state.get('params'))
+
+    def _wait_params(self, expected, seconds=4):
+        """Wait for the PRM reply that shows every expected {id: value} (each change answers with PRM)."""
+        import pedal_settings as ps
+        return self._wait(lambda l: l.startswith('PRM') and all(ps.parse_prm(l).get(k) == v for k, v in expected.items()), seconds)
+
+    def _eq_tokens(self, slot, bass_db, treble_db):
+        import pedal_settings as ps
+        side = 'ab'[slot]
+        return [ps.set_token(*ps.to_value(f'{side}_bass', bass_db)), ps.set_token(*ps.to_value(f'{side}_treble', treble_db))]
+
+    def job_amp(self, slot, input_db=None, output_db=None, native=False, bass_db=None, treble_db=None):
         """Per-amp controls for the capture in `slot`; saved with that capture (optional)."""
         capture_id = self.library.assigned().get(slot)
         if capture_id is None:
             raise ValueError('load a capture into slot ' + 'AB'[slot] + ' first')
         amp_tokens(slot, input_db or 0.0, output_db or 0.0)        # validate before saving
-        entry = self.library.set_amp(capture_id, input_db, output_db, native)
+        if bass_db is not None or treble_db is not None:
+            if not self._params_ok():
+                raise ValueError('this firmware has no per-amp bass/treble; update the pedal firmware')
+            self._eq_tokens(slot, bass_db or 0.0, treble_db or 0.0)
+        entry = self.library.set_amp(capture_id, input_db, output_db, native, bass_db, treble_db)
         self._send(*amp_tokens(slot, entry.get('input_db', 0.0), entry.get('output_db', 0.0)))
-        return {'slot': slot, 'input_db': entry.get('input_db', 0.0), 'output_db': entry.get('output_db', 0.0)}
+        if self._params_ok():
+            import pedal_settings as ps
+            side = 'ab'[slot]
+            want = dict([ps.to_value(f'{side}_bass', entry.get('bass_db', 0.0)), ps.to_value(f'{side}_treble', entry.get('treble_db', 0.0))])
+            self._send(*self._eq_tokens(slot, entry.get('bass_db', 0.0), entry.get('treble_db', 0.0)))
+            self._wait_params(want)
+        return {'slot': slot, **{k: entry.get(k, 0.0) for k in AMP_KEYS}}
+
+    def job_param(self, name, value):
+        """Set one pedal parameter live (registry name, UI units); returns all parameters."""
+        import pedal_settings as ps
+        if not self._params_ok():
+            raise ValueError('this firmware has no parameter registry; update the pedal firmware')
+        pid, v = ps.to_value(name, value)
+        self._send(ps.set_token(pid, v))
+        try:
+            self._wait_params({pid: v})
+        except TimeoutError:
+            raise ValueError(f'the pedal did not accept {name} = {value} (for the mode: both amps must be loaded)')
+        return self.state['params']
+
+    def job_save_settings(self):
+        """Instant save: the running firmware writes its own settings log (no installer, no reboot).
+        Only for the captures stored in the pedal; new captures need Save amps (bank + settings)."""
+        if not self._params_ok():
+            raise ValueError('this firmware cannot save settings itself; use Save amps to pedal')
+        if self.state.get('captures_changed'):
+            raise ValueError('captures were loaded this session: use Save amps to pedal (writes captures and settings)')
+        tokens = ['sPSA', 'sPSF'] if self.real_flash else ['sPSW']
+        self._send(*tokens)
+        line = self._wait(lambda l: l.startswith('PS op=' + tokens[-1][-1]), 10)
+        f = parse_fields(line)
+        if f.get('save') != '0':
+            hint = ' (start the pedal normally, from its own flash, so its captures are known)' if f.get('save') == '1' else ''
+            raise RuntimeError(f'the pedal could not save its settings (code {f.get("save")}){hint}')
+        where = 'flash' if self.real_flash else 'test memory (RAM, until flash saving is enabled)'
+        self._set(message=f'Settings saved on the pedal ({where}), #{f.get("seq")}')
+        return f
 
     def job_mode(self, mode):
         slots = self._client().slots()
@@ -686,7 +773,11 @@ def make_handler(pedal, page):
                                  (int(args.get('slot', -1)),
                                   None if args.get('input_db') is None else float(args['input_db']),
                                   None if args.get('output_db') is None else float(args['output_db']),
-                                  bool(args.get('native'))), 5),
+                                  bool(args.get('native')),
+                                  None if args.get('bass_db') is None else float(args['bass_db']),
+                                  None if args.get('treble_db') is None else float(args['treble_db'])), 5),
+                    '/api/param': ('Setting', pedal.job_param, (str(args.get('name')), args.get('value')), 5),
+                    '/api/pedal/save_settings': ('Saving settings on the pedal', pedal.job_save_settings, (), 20),
                     '/api/calibrate/measure': ('Calibrating', pedal.job_calibrate_measure, (args.get('seconds', 5),), 20),
                     '/api/calibrate/apply': ('Applying input gain', pedal.job_calibrate_apply, (int(args.get('gain_db', 0)),), 15),
                 }
@@ -712,8 +803,10 @@ def main():
     parser.add_argument('--library', default=str(Path(os.environ.get('USERPROFILE', HERE)) / 'tonex' / 'nam_library'
                                                  if os.environ.get('USERPROFILE') else HERE / 'nam_library'))
     parser.add_argument('--no-browser', action='store_true')
+    parser.add_argument('--real-flash-saves', action='store_true',
+                        help='Save settings writes the pedal flash (supervised test only; default: RAM test memory)')
     args = parser.parse_args()
-    pedal = Pedal(Library(args.library), args.elf)
+    pedal = Pedal(Library(args.library), args.elf, args.real_flash_saves)
     pedal.start()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(pedal, HERE / 'nam_app.html'))
     server.daemon_threads = True            # open event streams do not block Ctrl+C

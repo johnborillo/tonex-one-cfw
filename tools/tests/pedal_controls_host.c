@@ -32,3 +32,13 @@ unsigned led(unsigned i, unsigned mode, int bypass, unsigned layer, unsigned hol
   pc_rgb o[4]; pc_led_frame(o, mode, bypass, layer, hold, now);
   return ((unsigned)o[i].r << 16) | ((unsigned)o[i].g << 8) | o[i].b;
 }
+int alt_event(int pressed, int fs, unsigned now) { return pc_alt_event(&ab, pressed, fs, now); }
+int freeze_moved(unsigned *ref, unsigned raw) { uint32_t r = *ref; bool m = pc_freeze_moved(&r, raw); *ref = r; return m; }
+static pc_flash fl;
+void flash_start(unsigned kind, unsigned now) { pc_flash_start(&fl, kind, now); }
+int flash_kind(void) { return fl.kind; }
+/* LED i after the base frame and the flash overlay */
+unsigned led_fl(unsigned i, unsigned mode, int bypass, unsigned now) {
+  pc_rgb o[4]; pc_led_frame(o, mode, bypass, 0, 0, now); pc_flash_apply(&fl, o, mode, now);
+  return ((unsigned)o[i].r << 16) | ((unsigned)o[i].g << 8) | o[i].b;
+}

@@ -50,6 +50,9 @@ class FakePedal:
         self.writes = []
         self.lock = threading.Lock()
         self.frame = None
+        self.registry = None          # None = older firmware without the parameter registry
+        self.ps_seq = 0
+        self.pedal_mode = False
 
     # pyserial surface
     in_waiting = 0
@@ -124,7 +127,31 @@ class FakePedal:
             token, self.inbuf[:] = self.inbuf[1:end].decode(), self.inbuf[end:]
             self._command(token)
 
+    def enable_registry(self):
+        import pedal_settings as ps
+        self.registry = {k: v[3] for k, v in ps.PARAMS.items()}
+
+    def _prm(self):
+        self._emit('PRM ' + ' '.join(f'{k:02x}={v}' for k, v in sorted(self.registry.items())))
+
     def _command(self, t):
+        if self.registry is not None and t.startswith('#') and len(t) == 5:
+            import pedal_settings as ps
+            pid, v = int(t[1:3], 16), int(t[3:5], 16)
+            v = v - 256 if v >= 128 else v
+            if ps.valid(pid, v):
+                self.registry[pid] = v
+            self._prm()
+            return
+        if self.registry is not None and t == 'sPRM':
+            self._prm(); return
+        if self.registry is not None and t in ('sPSW', 'sPSA', 'sPSF'):
+            if t != 'sPSA':
+                self.ps_seq += 1
+            self._emit(f'PS op={t[-1]} save=0 applied=0 seq={self.ps_seq} bank=12345678 flash=-1/0 ram=0/{self.ps_seq} armed={int(t != "sPSW")}')
+            return
+        if t == 'sBTS':
+            self._emit(f'SEL st=5e1c0000 ik=00000000 pedal={int(self.pedal_mode)} bank=0 rearms=0'); return
         if t == 'sULS':
             self._slot_line(0); self._slot_line(1)
         elif t.startswith('sU') and len(t) == 4:
@@ -273,6 +300,57 @@ class AppWithFakePedalTest(unittest.TestCase):
         self.assertEqual(self.lib.assigned(), {0: a['id']})
         with self.assertRaises(ValueError):
             self.pedal.job_mode('b')
+
+    def test_editor_bass_treble_params_readback_and_quick_save(self):
+        self.fake.enable_registry(); self.fake.pedal_mode = True
+        self.pedal._send('sPRM', 'sBTS')
+        for _ in range(20):
+            self.pedal._readline()
+        self.assertEqual(self.pedal.state['params']['mode'], 3)
+        self.assertTrue(self.pedal.state['dsp']['pedal_mode'])
+        a = self.lib.add(a2_capture('Amp A'), 'a.nam')
+        self.lib.set_amp(a['id'], bass_db=2.5)                        # saved earlier with the capture
+        self.pedal.job_load_slot(0, a['id'])
+        self.assertIn(b'!#1205!#1300', self.fake.writes)               # re-applied on load: bass +2.5, treble 0
+        self.assertTrue(self.pedal.state['captures_changed'])
+        r = self.pedal.job_amp(0, bass_db=-3.0, treble_db=4.5)
+        self.assertEqual((r['bass_db'], r['treble_db']), (-3.0, 4.5))
+        self.assertEqual((self.fake.registry[0x12], self.fake.registry[0x13]), (-6, 9))
+        self.assertEqual(self.lib.get(a['id'])['treble_db'], 4.5)       # saved with the capture
+        self.assertEqual(self.pedal.state['params']['a_treble'], 4.5)  # read back from the pedal
+        with self.assertRaises(ValueError):
+            self.pedal.job_amp(0, bass_db=12.5)                        # beyond +-12 dB
+        with self.assertRaises(ValueError):
+            self.pedal.job_param('b_level', 0.25)                      # not 0.5 dB steps
+        self.pedal.job_param('b_level', -6.0)
+        self.assertEqual(self.fake.registry[0x18], -12)
+        # a knob turned on the pedal shows up after the next read-back
+        self.fake.registry[0x1A] = 8
+        self.pedal._send('sPRM')
+        for _ in range(10):
+            self.pedal._readline()
+        self.assertEqual(self.pedal.state['params']['b_bass'], 4.0)
+        # quick save refused after a capture upload (settings belong to the stored captures) ...
+        with self.assertRaises(ValueError):
+            self.pedal.job_save_settings()
+        self.pedal._set(captures_changed=False)                       # ... fine after Save amps / a restart
+        f = self.pedal.job_save_settings()
+        self.assertEqual(f['save'], '0')
+        self.assertIn(b'!sPSW', self.fake.writes)                       # RAM test memory by default
+        self.assertNotIn(b'!sPSF', b''.join(self.fake.writes))
+        self.pedal.real_flash = True
+        self.pedal.job_save_settings()
+        self.assertIn(b'!sPSA!sPSF', self.fake.writes)                  # flash only with --real-flash-saves
+
+    def test_older_firmware_without_registry(self):
+        a = self.lib.add(a2_capture('Amp A'), 'a.nam')
+        self.pedal.job_load_slot(0, a['id'])
+        self.assertFalse(any(w.startswith(b'!#') for w in self.fake.writes))   # no registry tokens sent
+        with self.assertRaises(ValueError):
+            self.pedal.job_amp(0, bass_db=2.0)
+        with self.assertRaises(ValueError):
+            self.pedal.job_save_settings()
+        self.pedal.job_amp(0, output_db=-3.0)                                   # drive/level still work
 
     def test_calibration_is_session_only_and_mutes_during_change(self):
         result = self.pedal.job_calibrate_measure(2)

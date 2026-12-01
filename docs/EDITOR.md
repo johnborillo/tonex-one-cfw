@@ -1,0 +1,46 @@
+# Desktop editor: live edits, instant saves (2026-12-01)
+
+Goal (user): edit the pedal like TONEX Editor: tweak, switch, enable/disable live, and save
+without flashing firmware or waiting minutes.
+
+## How it works
+| Action | Before | Now |
+|---|---|---|
+| Tweak (levels, drive, bass, treble, mode) | live, RAM | live, RAM; **every parameter readable** (`!sPRM`); knob tweaks on the pedal show up in the app within ~1 s |
+| Save tweaks | installer: pedal leaves NAM, ~3 min, no sound | **Save settings**: the running firmware appends one 128-byte record to its own settings log, no reboot (RAM stand-in until the supervised flash test) |
+| Change captures | installer, ~3 min | same (captures go in the bank); now also writes the settings (incl. per-amp bass/treble) as the bank's first record |
+| Firmware update | installer | unchanged (the only time firmware is written) |
+
+The app connects to the NAM that boots from the pedal's flash (no RAM reload needed). The banner
+says so; **Start NAM** still loads a RAM copy for testing.
+
+## Firmware interface
+- Parameter registry `fw/dsp/pedal_params.h` (Python twin `deskkit/pedal_settings.py`, tested
+  equal): `01` mode, `10-13` amp A level/drive/bass/treble, `18-1B` amp B; half-dB int8. IDs are
+  stable forever; `20-3F` reserved for gate/compressor/reverb.
+- `!#IIVV` set (applied at once; the reply is the full `PRM` line), `!sPRM` read all.
+- Saved settings v2 (`fw/dsp/pedal_settings.h`): (id, value) pairs, power-cut-safe append log in
+  flash 0x18E000-0x18FFFF, tied to the bank by its header CRC, applied at power-up. Unknown ids
+  are ignored (newer saves on older firmware). Instant save refused after a capture upload in the
+  same session (the settings belong to the stored captures; use Save amps).
+- `!sPSW` save to the RAM stand-in (default), `!sPSA` arm + `!sPSF` save to real flash.
+
+## Real flash: supervised session plan (not done yet)
+The ROM FlexSPI NOR driver code is in `fw/passthrough/pedal_settings_fw.h`, **disarmed at every
+start**, hard-limited to 0x18E000-0x18FFFF. Assumptions to confirm (ROM API tree at 0x0020001C,
+FlexSPI instance 0, IK's option words, 256 B pages / 4 KB sectors, flash offsets):
+1. Pedal booted normally (NAM from flash, your amps). RAM-load the dev image as usual, `!sCBL`.
+2. `!sNOR` - driver init only, no write: expect `init=1 page=256 sector=4096 readback=same`.
+   If it hangs: unplug/replug (nothing was written); report and stop.
+3. Record a flash backup first (`deskkit/flash_readonly.py`).
+4. `!sPSA` then `!sPSF`: expect `save=0 ... flash=0/1 took_us=...`; watch the audio meters
+   (expected: no dropout for a 256-byte program; measure).
+5. Unplug/replug: the pedal must boot with the saved values (`!sPRM`), and `flash_install.py
+   --dry-run` must show changes only inside 0x18E000-0x18FFFF.
+6. Then: `nam_app.py --real-flash-saves` for the editor; later make it the default.
+
+## Tests
+`tools/tests/test_pedal_settings.py` (registry twin, v2 records, power cut at every byte-step),
+`tools/tests/test_nam_app.py` (editor against a simulated pedal: live bass/treble, knob
+read-back, quick save RAM vs flash, refusal after capture upload, older firmware),
+`deskkit/verify_pedal_settings.py` (on the pedal, RAM only: registry, saves, wrap, restore).

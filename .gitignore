@@ -30,3 +30,16 @@ __pycache__/
 captures/*.sr
 deskkit/*.elf
 tonex-deskkit.zip
+
+# === Private desk-PC connection for tools/pc.sh ===
+tools/pc.env
+
+# QEMU plugin build outputs
+tools/qemu_a2/icount_plugin/qemu-plugin.h
+*.so
+
+# Third-party sources fetched for host tools (NeuralAmpModelerCore, pinned): see tools/nam_conformance.py
+tools/_deps/
+
+# Conformance listening renders (derived from your captures; regenerate with tools/nam_conformance.py)
+captures/conformance/**/wav/

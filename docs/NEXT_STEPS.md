@@ -7,6 +7,11 @@ held 5 s). Recovery is always available: hold the footswitch while plugging in. 
 `captures/controls/2026-11-30/`.
 
 ## 1. Freeze mode (knob lock), like the ToneX One's safe mode
+**Status 2026-12-01: built and host-tested, waiting for a RAM test on the pedal**
+(`deskkit/verify_freeze.py`, see [2026-12-01-afk-progress.md](2026-12-01-afk-progress.md)).
+Decisions taken as proposed below: footswitch keeps working, not kept over a power cycle;
+also ALT taps (layer changes) are ignored while frozen.
+
 User spec:
 - **Hold ALT for a few seconds** (ToneX One's manual says 3 s for safe mode; start with 3 s).
   The LEDs flash quickly to confirm the pedal is **frozen**.
@@ -24,6 +29,11 @@ Notes for the implementation:
 - Host tests for the hold timing and flash patterns, a RAM test on the pedal, then a slot A install.
 
 ## 2. Save straight from the pedal
+**Status 2026-12-01: storage + power-up restore built and host-tested (power cut at every
+step); RAM dry run staged (`deskkit/verify_pedal_settings.py`). Open: the gesture, and the
+real flash write through the ROM driver.** The design changed from "bank v2 with two copies"
+to a small settings log beside the bank (captures untouched; see the progress note).
+
 Goal: store per-amp tweaks made on the pedal (ALT layers: level, drive, bass, treble) and the
 current mode, so they come back after a power cycle without the PC.
 - **Gesture + feedback:** for example, hold ALT + footswitch for 3 s, and the LEDs flash green
@@ -41,6 +51,9 @@ current mode, so they come back after a power cycle without the PC.
   flash), then a supervised test on the pedal.
 
 ## 3. App catches up with the pedal
+**Status 2026-12-01: editor-style app built** (live per-amp bass/treble, read-back of knob tweaks,
+connects to the flash NAM, instant Save settings via the pedal's own log, Save amps also writes
+bass/treble). Real-flash self-save waits for the supervised test: [EDITOR.md](EDITOR.md).
 - "Save amps to pedal" also stores per-amp bass/treble, and can read back what was tweaked on the pedal.
 - The app talks to the NAM that's already running from flash, instead of reloading a RAM copy on "Start NAM".
 - A firmware update button (slot A image through the verified installer).
@@ -67,8 +80,41 @@ presets (the ToneX One uses footswitch + ALT for browsing), with LED colours per
 - Long soak test: a long playing session and many power cycles.
 
 ## 7. Before making the repo public (when you decide)
+**Status 2026-12-01:** pc.sh moved to env vars / `tools/pc.env`, personal details scrubbed from
+tracked files, `LICENSE` added, README drafted. Remaining decisions (history, full-flash
+restore, model weights, per-unit data): [PUBLISHING_CHECKLIST.md](PUBLISHING_CHECKLIST.md).
+
 - Move the PC address, username and key name out of `tools/pc.sh` (into environment variables).
 - Add a LICENSE (MIT fits TinyUSB/NAM).
 - Write a public README: what it is, supported hardware/IK firmware, install and how to undo
   it, the recovery steps, "at your own risk", and "not affiliated with IK Multimedia".
 - Commit authors are already set to your GitHub no-reply address.
+
+## 0. Optimisation first (user, 2026-12-01)
+Before new effects/features. Kernel options built and proven bit-identical (−26% instructions);
+next: run `deskkit/kernel_lab.py` on the pedal, pick the mask, rebuild, listen, install. Then
+eDMA for the audio interrupt (follow-up). Details: [OPTIMIZATION.md](OPTIMIZATION.md).
+Every change is checked against official NAM: [NAM_CONFORMANCE.md](NAM_CONFORMANCE.md).
+Decided (user, 2026-12-01): **NAM Full is shelved**; the target is NAM A2 Lite, and the key
+check is pedal Lite == desktop NAM Lite (CHECK 1). Lite-vs-Full (CHECK 2) stays as info only.
+
+## 8. Effects (our own; added 2026-12-01)
+**Status 2026-12-01: stereo reverb, gate and compressor prototyped and verified on the host and
+QEMU's Cortex-M7 (~3.2% of the block together); not in the pedal's audio path yet.**
+[EFFECTS.md](EFFECTS.md). Editor (live edits, instant saves): [EDITOR.md](EDITOR.md).
+**User priority (2026-12-01): reverb first, stereo output by default; delay shelved. Then
+noise gate / compressor (on the guitar input, before the amp).**
+IK's effects can't be ported: their firmware is encrypted, and copying it would be copyright
+infringement and block a public release. Writing our own is fine (standard DSP).
+Budget per 48 kHz block: stereo A2 ~77 %, mono A2 ~36 %.
+- **EQ** (more bands, parametric mid): biquads like the current bass/treble shelves, about
+  0.5-1 % each per channel. Cheap.
+- **Noise gate / compressor:** envelope follower + gain computer, about 1-3 %. A gate
+  pre-amp (before NAM) is the most useful for high gain.
+- **Reverb:** a small Schroeder/FDN reverb fits in mono mode; in stereo there is ~20 % left,
+  so only a light one, or run it at reduced rate. Delay lines need RAM (~20-60 KB): fine.
+- **Delay:** cheap on CPU; 1 s of mono float = 192 KB, so use 16-bit samples or the SDRAM.
+- **"VSTs":** plugin binaries can't run (desktop OS + plugin host ABI; the pedal is bare-metal
+  with ~1 MB RAM). Porting effect *source code* works: [Faust](https://faust.grame.fr)
+  compiles to plain C and has compressor/EQ/reverb libraries. Mind licences (GPL would make
+  the whole firmware GPL).

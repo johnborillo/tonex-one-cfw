@@ -465,8 +465,8 @@ SD_B1_08 (power-hold). TP23 is not a CPU pad. Leaning toward: the converter's en
 by a chip (load switch / the SOT23-6 "HY3rT" converter's own EN), not a direct CPU GPIO toggle.
 
 **Remote desk bridge (home-pc, Windows, over Tailscale):** pedal now plugs into home-pc at the
-user's desk; this server drives it over Tailscale SSH. Set up: SSH key ~/.ssh/<ssh-key> trusted
-on home-pc (user john), Python 3.12 + pyserial + spsdk installed, desk kit + con.py in
+user's desk; this server drives it over Tailscale SSH. Set up: a dedicated SSH key trusted
+on home-pc, Python 3.12 + pyserial + spsdk installed, desk kit + con.py in
 %USERPROFILE%\tonex. SDP works over HID on Windows with no Zadig. Helper: `tools/pc.sh`
 (con/load/put/ps/sh). Only text crosses the link, so the analyzer (once PulseView is installed on
 home-pc) runs locally and stays fast. Pedal console = COMx (cafe:4007); stock = COM3 (1963:00d1).
