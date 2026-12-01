@@ -30,8 +30,9 @@
   button.primary { background: var(--accent); color: #1a1206; border-color: var(--accent); font-weight: 600; }
   button.danger { color: var(--bad); }
   button.on { background: #2c5a45; border-color: var(--good); }
-  main { display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 16px 20px; max-width: 1200px; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  main { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; padding: 16px 20px; max-width: 1200px; }
+  @media (max-width: 1000px) { main { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 700px) { .slots { grid-template-columns: minmax(0, 1fr) !important; } }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
   section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted);
                margin: 0 0 12px; font-weight: 600; }
@@ -43,6 +44,10 @@
   .fxgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
   .fxcard { border: 1px solid #333; border-radius: 10px; padding: 8px 10px; }
   .fxhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-weight: 600; }
+  .fxcard .row { gap: 6px; }
+  .fxcard .row label { width: 64px; flex: none; white-space: nowrap; }
+  .fxcard .row input[type=range] { min-width: 0; width: 100%; }
+  .fxcard .row .val { width: 54px; flex: none; white-space: nowrap; }
   /* meters */
   .meters { display: flex; gap: 18px; justify-content: center; align-items: flex-end; }
   .meter { display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -70,7 +75,7 @@
   .seg button { flex: 1; border: 0; border-radius: 0; padding: 10px; background: var(--panel2); }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button.active { background: var(--accent); color: #1a1206; font-weight: 600; }
-  .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .slots { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 12px; }
   .slot { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 86px; }
   .slot.live { border-color: var(--accent); }
   .slot .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
@@ -185,7 +190,7 @@
         <span><input id="file" type="file" accept=".nam" multiple hidden><button id="add">Add capture…</button></span>
       </div>
       <table><tbody id="lib"></tbody></table>
-      <div class="note">NAM A2 captures (A2-Lite runs on the pedal). Slots on the pedal are cleared at power-off; Start NAM re-loads your last A/B choice.</div>
+      <div class="note">NAM A2 captures (A2-Lite runs on the pedal). <b>Save amps to pedal</b> stores the A/B captures in the pedal so it powers up with them; loading one here is live only until then.</div>
     </section>
   </div>
 </main>
@@ -236,7 +241,10 @@ function render() {
   $('msg').textContent = S.busy ? S.busy + '…' : (S.message || '');
   const busy = !!S.busy;
   $('start').disabled = busy || S.device === 'absent' || S.device === 'loading';
-  $('start').textContent = nam() ? 'Restart NAM' : 'Start NAM';
+  const fromFlash = !!(S.dsp && S.dsp.pedal_mode);
+  $('start').textContent = fromFlash ? 'Load test firmware' : (nam() ? 'Restart NAM' : 'Start NAM');
+  $('start').className = fromFlash ? '' : 'primary';
+  $('start').title = fromFlash ? 'Replaces the NAM running from flash with the RAM test firmware until the next power-up' : '';
   $('tonex').disabled = busy || S.device !== 'nam';
   $('savepedal').disabled = busy || S.device === 'absent' || S.device === 'loading';
   const canQuick = nam() && S.params && Object.keys(S.params).length > 0;
@@ -280,7 +288,8 @@ function render() {
   $('foot').textContent = live ? [
     (d.rate || '–') + ' Hz', 'CPU ' + (d.cpu ?? '–') + '%', 'late blocks ' + (d.late ?? '–'),
     'FIFO errors ' + (a.fifo_errors ?? '–'), d.stereo ? 'stereo' : 'mono',
-    left !== null ? 'returns to ToneX in ' + Math.floor(left / 60000) + ' min' : ''
+    (left !== null && !(d.pedal_mode)) ? 'returns to ToneX in ' + Math.floor(left / 60000) + ' min' : '',
+    d.pedal_mode ? 'running from the pedal\'s flash' : ''
   ].filter(Boolean).join(' · ') : '';
 }
 

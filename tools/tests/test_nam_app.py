@@ -152,6 +152,13 @@ class FakePedal:
             return
         if t == 'sBTS':
             self._emit(f'SEL st=5e1c0000 ik=00000000 pedal={int(self.pedal_mode)} bank=0 rearms=0'); return
+        if t[:2] == 's' + t[1:2] and len(t) == 4 and t[1] in 'EFGH' and self.registry is not None:
+            pid = {'E': 0x11, 'F': 0x19, 'G': 0x10, 'H': 0x18}[t[1]]          # amp drive / level (half-dB + 48)
+            self.registry[pid] = int(t[2:4], 16) - 48
+        if t in ('sA2S', 'sA2L'):
+            self.stereo = t == 'sA2S'
+        if t == 'Q' and self.registry is not None:
+            self._emit(f'A2 a2_models=2 a2_stereo={int(getattr(self, "stereo", False))} amp_in=0/0 amp_out=0/0')
         if t == 'sULS':
             self._slot_line(0); self._slot_line(1)
         elif t.startswith('sU') and len(t) == 4:
