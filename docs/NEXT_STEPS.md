@@ -61,7 +61,7 @@ bass/treble). Real-flash self-save waits for the supervised test: [EDITOR.md](ED
 - Note: app sessions still use the 120-minute diagnostic timeout (that resets the pedal, which
   then boots NAM from flash).
 
-## 4. Start-up glitch root cause: FOUND and fixed (2026-12-01)
+## 4. Start-up glitch: GONE (2026-12-01, DMA install `8987a43e…`: 3/3 clean power-ups, tx=0 rearms=0)
 Cause: the USB interrupt ran at priority 0, above the SAI interrupt (1). A USB bus reset (the PC
 enumerating the pedal at plug-in, or a driver restart) runs TinyUSB's reset handler (prime spin,
 clearing its endpoint table in uncached OCRAM): a ~45 us stall of the SAI interrupt (worst ISR

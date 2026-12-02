@@ -1,3 +1,7 @@
+**Update (2026-12-01, night): slot A = `8987a43e…`**: audio by eDMA (4x the stall margin) and the USB
+interrupt below audio: the start-up blip is gone (3 of 3 clean power-ups by ear; counters tx=0,
+guard=0, rearms=0; worst audio interrupt 4.3k cycles, was 35.7k). Before that, `4a394ba0…` (USB
+priority only, partial). Earlier:
 **Update (2026-12-01, evening): slot A = `de825ffd…`**: 0.1 dB per-amp values, spring reverb, compressor
 meter, bypass parameter, settings v3 (the v2 save was converted on boot). Earlier today:
 **Update (2026-12-01, later): slot A = `f535de28…`**: real-flash saves armed at every flash boot; the save
