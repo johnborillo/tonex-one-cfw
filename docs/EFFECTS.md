@@ -94,8 +94,9 @@ inverse FFT needs no extra pass).
 4.5% per channel at 1024 taps (the per-block FFT pair and the 32-partition multiply-accumulate
 dominate; it went from 53k to 36.4k instructions while optimising). Two amps + every effect at its
 worst + both IRs is therefore about **69% + 2.5% (EQ) + 9% (IRs) ≈ 80%** on instruction counts, so
-the soak decides: a cap of 80% (85% passing) covers it; otherwise the plan's fallbacks apply
-(512 taps in two-amp mode ≈ 6.5%, or IRs in one-amp mode only, ~36% + 9%). One amp has lots of room.
+the soak decides: a cap of 80% (85% passing) covers it. **Owner's decision (2026-12-02): keep the
+cost as it is and keep the full 1024 taps; no shorter IRs** (this replaces the plan's 512-tap
+fallback). One amp has lots of room.
 
 Pedal checks still to run (desk PC offline): `kernel_lab.py --effects-only` (adds
 `hall_max_eq_post_ir_stereo` and `hall_max_eq_post_ir_mono_amp_stereo_ir` with two 1024-tap IRs at

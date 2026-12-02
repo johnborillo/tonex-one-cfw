@@ -4,7 +4,7 @@ desk PC; settings records v4 (256 B, room for 78 values); EQ module (pre/post, l
 10 bands) in the firmware and the app, host + QEMU verified, pedal checks pending; cab IRs
 (1024 taps, A/B or one amp with a stereo IR, saved in the bank's IR block) in the firmware and the
 app, host + QEMU verified, pedal checks pending. CPU: the IRs cost ~9% in two-amp mode (plan
-estimate ~3%), so the soak decides between the full 1024 taps and the fallbacks (EFFECTS.md).
+estimate ~3%); the owner keeps the full 1024 taps and that cost, and the soak at 85% has to pass.
 
 **Handed to Codex (2026-12-01):** reverb upgrades + faster/native app: 2026-12-01-codex-handoff-reverb-app.md (private working notes, not published).
 
