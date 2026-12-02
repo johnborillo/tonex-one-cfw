@@ -71,6 +71,13 @@ words (24 pre-filled, 16 consumed = 42 us), RX has 83 us: so one TX underrun (`t
 `pnputil /restart-device` (1 trip in 3 restarts). Fix (`fw/passthrough/main.c`): SAI priority 0,
 USB 2 (PendSV stays 14). RAM test: 18 restarts with the amps running in stereo, 0 errors, 0 trips.
 The re-arm stays as a safety net.
+**Installed (slot A `4a394ba0…`): partial fix.** First power-up clean (0 errors, no blip); a later
+one still blipped, and a second TX underrun happened ~49 s after boot, around a console connect
+(`tx=2 guard=2 rearms=2`, re-armed fine). So USB bus resets were one cause, not the only one; the
+worst SAI-interrupt time is still ~35k cycles with nothing able to pre-empt it, so something else
+(IRQ-masked or SAI-IRQ-disabled windows in thread code?) also exceeds the 42 us TX slack.
+User: a short blip at boot is acceptable. The robust fix is DMA for the SAI (the FIFO is then fed
+from a RAM ring, so interrupt latency no longer underruns the output): part of the DMA work.
 
 ## 5. More captures in flash
 The bank area fits about 8 A2-Lite captures (64 KB). Ideas: footswitch or ALT browsing through
