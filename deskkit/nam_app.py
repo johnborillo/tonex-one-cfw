@@ -174,6 +174,17 @@ def apply_line(state, line):
             state['ui']['mode'] = {1: 'a', 2: 'b', 3: 'stereo'}.get(regs[0x01], state['ui']['mode'])
         if 0x02 in regs:
             state['ui']['bypass'] = regs[0x02] == 1
+    elif line.startswith('CTL '):
+        # the pedal's own knobs (normal layer = master controls); read-only in the app
+        f = parse_fields(line)
+        def num(key):
+            m = re.match(r'-?\d+', f.get(key, ''))
+            return int(m.group()) if m else None
+        vol, drive, bass, treble = num('vol'), num('drive'), num('bass'), num('treble')
+        if None not in (vol, drive, bass, treble):
+            state['master'] = {'on': f.get('on') == '1', 'layer': num('layer') or 0, 'frozen': f.get('frozen') == '1',
+                               'volume_db': None if vol <= -1200 else vol / 10,    # None = knob at mute
+                               'drive_db': drive / 2, 'bass_db': bass / 2, 'treble_db': treble / 2}
     elif line.startswith('PS '):
         state['pedal_save'] = parse_fields(line)
     elif line.startswith('SEL '):
@@ -190,7 +201,7 @@ def new_state():
             'slots': {}, 'ui': {'mode': None, 'bypass': False, 'muted': True, 'output_db': 0.0,
                                 'trim_db': 0.0},
             'calibration': {}, 'library': [], 'assigned': {}, 'error': None,
-            'params': {}, 'pedal_save': {}, 'captures_changed': False}
+            'params': {}, 'pedal_save': {}, 'captures_changed': False, 'master': {}}
 
 
 AMP_KEYS = ('input_db', 'output_db', 'bass_db', 'treble_db')     # optional per-capture amp settings
@@ -406,7 +417,7 @@ class Pedal:
             return
         try:
             if desk_load.port_for(0xcafe) and self._open():
-                self._send('sULS', 'sMT1', 'Q', 'sPRM', 'sBTS')
+                self._send('sULS', 'sMT1', 'Q', 'sPRM', 'sBTS', 'sCTS')
                 self._set(device='nam', message='NAM firmware connected')
             elif desk_load.port_for(0x1963):
                 self._set(device='tonex', message='Stock ToneX firmware running')
@@ -429,7 +440,7 @@ class Pedal:
                                 break
                         if self.state.get('params') and time.monotonic() - self.last_prm > 1.0:
                             self.last_prm = time.monotonic()
-                            self._send('sPRM')         # pick up tweaks made with the pedal's knobs
+                            self._send('sPRM', 'sCTS')  # pick up tweaks made with the pedal's knobs (amp + master)
                     except Exception:
                         self._close()
                         self._set(device='absent', message='Pedal disconnected')

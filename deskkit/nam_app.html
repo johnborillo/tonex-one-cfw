@@ -104,6 +104,14 @@
   td.acts button { padding: 5px 9px; font-size: 12px; margin-left: 4px; }
   .empty { color: var(--muted); padding: 10px 0; }
   footer { padding: 6px 20px 20px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  h3.sub { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; font-weight: 600; }
+  h3.sub .note { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .mrow { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 13px; }
+  .mrow label { width: 64px; flex: none; color: var(--muted); }
+  .mrow .val { width: 64px; text-align: right; flex: none; }
+  .mbar { position: relative; flex: 1; height: 6px; border-radius: 3px; background: var(--line); }
+  .mbar i { position: absolute; top: 0; bottom: 0; left: 0; width: 0; background: var(--accent); border-radius: 3px; }
+  .mbar.mid::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); }
   .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; }
   .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; width: min(440px, 92vw); }
   .modal h3 { margin: 0 0 8px; }
@@ -153,7 +161,13 @@
         <button id="mute" class="muted">Muted</button>
         <button id="bypass">Bypass off</button>
       </div>
-      <div class="row"><label for="trim">Input</label><input id="trim" type="range" min="-24" max="24" step="0.5" value="0"><span class="val" id="trim-v">0.0 dB</span></div>
+      <h3 class="sub">Master <span class="note" id="master-note">(the pedal's knobs)</span></h3>
+      <div class="mrow"><label>Volume</label><div class="mbar"><i id="m-vol"></i></div><span class="val" id="m-vol-v">–</span></div>
+      <div class="mrow"><label>Drive</label><div class="mbar mid"><i id="m-drive"></i></div><span class="val" id="m-drive-v">–</span></div>
+      <div class="mrow"><label>Bass</label><div class="mbar mid"><i id="m-bass"></i></div><span class="val" id="m-bass-v">–</span></div>
+      <div class="mrow"><label>Treble</label><div class="mbar mid"><i id="m-treble"></i></div><span class="val" id="m-treble-v">–</span></div>
+      <p class="note">Set with the pedal's knobs (normal layer). They add to each amp's own settings and are not saved.</p>
+      <h3 class="sub">App</h3>
       <div class="row"><label for="out">Output</label><input id="out" type="range" min="-40" max="6" step="0.5" value="0"><span class="val" id="out-v">0.0 dB</span></div>
       <div class="row" style="justify-content: space-between">
         <span class="note" id="gain-note">Input gain: 0 dB (default)</span>
@@ -294,11 +308,10 @@ function render() {
   $('mute').className = ui.muted ? 'muted' : 'on';
   $('bypass').textContent = ui.bypass ? 'Bypass on' : 'Bypass off';
   $('bypass').className = ui.bypass ? 'on' : '';
-  for (const id of ['mute', 'bypass', 'trim', 'out', 'calibrate']) $(id).disabled = !live || busy;
+  for (const id of ['mute', 'bypass', 'out', 'calibrate']) $(id).disabled = !live || busy;
   $('bypass').disabled = $('bypass').disabled || !ui.mode;
-  if (document.activeElement !== $('trim')) $('trim').value = ui.trim_db || 0;
   if (document.activeElement !== $('out')) $('out').value = ui.output_db || 0;
-  $('trim-v').textContent = fmtDb(Number($('trim').value), 1);
+  renderMaster(S.master || {}, live);
   $('out-v').textContent = fmtDb(Number($('out').value), 1);
   const g = S.audio && S.audio.input_gain_db;
   $('gain-note').textContent = 'Input gain: ' + (g === undefined ? '–' : fmtDb(g, 0)) + (g ? ' (this session)' : ' (default)');
@@ -471,11 +484,24 @@ $('savepedal').onclick = () => {
 $('mute').onclick = () => api('/api/mute', { muted: !S.ui.muted });
 $('bypass').onclick = () => api('/api/bypass', { on: !S.ui.bypass });
 for (const b of document.querySelectorAll('#modes button')) b.onclick = () => api('/api/mode', { mode: b.dataset.mode });
-let trimTimer = null;
-$('trim').oninput = () => {
-  $('trim-v').textContent = fmtDb(Number($('trim').value), 1);
-  clearTimeout(trimTimer); trimTimer = setTimeout(() => api('/api/trim', { db: Number($('trim').value) }), 120);
-};
+function renderMaster(m, live) {
+  const known = live && m.drive_db !== undefined;
+  const centred = (id, db, range) => {               // bar grows from the centre line
+    const x = Math.max(-1, Math.min(1, db / range)) * 50;
+    $(id).style.left = (x < 0 ? 50 + x : 50) + '%'; $(id).style.width = Math.abs(x) + '%';
+    $(id + '-v').textContent = fmtDb(db, 1);
+  };
+  if (!known) {
+    for (const k of ['vol', 'drive', 'bass', 'treble']) { $('m-' + k).style.width = '0'; $('m-' + k + '-v').textContent = '–'; }
+    $('master-note').textContent = live ? '(not reported by this firmware)' : '(the pedal\'s knobs)';
+    return;
+  }
+  centred('m-drive', m.drive_db, 12); centred('m-bass', m.bass_db, 12); centred('m-treble', m.treble_db, 12);
+  const v = m.volume_db;                              // bar spans -40..+6 dB; null = knob at mute
+  $('m-vol').style.left = '0'; $('m-vol').style.width = (v === null ? 0 : Math.max(0, Math.min(1, (v + 40) / 46)) * 100) + '%';
+  $('m-vol-v').textContent = v === null ? 'mute' : fmtDb(v, 1);
+  $('master-note').textContent = !m.on ? '(knobs not active in this session)' : m.frozen ? '(the pedal\'s knobs · frozen)' : '(the pedal\'s knobs)';
+}
 let outTimer = null;
 $('out').oninput = () => {
   $('out-v').textContent = fmtDb(Number($('out').value), 1);

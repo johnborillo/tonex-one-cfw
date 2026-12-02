@@ -53,6 +53,7 @@ class FakePedal:
         self.registry = None          # None = older firmware without the parameter registry
         self.ps_seq = 0
         self.pedal_mode = False
+        self.ctl = {'on': 1, 'vol': 0, 'drive': 0, 'bass': 0, 'treble': 0, 'frozen': 0}   # master knobs (vol 0.1 dB, rest half-dB)
 
     # pyserial surface
     in_waiting = 0
@@ -150,6 +151,11 @@ class FakePedal:
                 self.ps_seq += 1
             self._emit(f'PS op={t[-1]} save=0 applied=0 seq={self.ps_seq} bank=12345678 flash=-1/0 ram=0/{self.ps_seq} armed={int(t != "sPSW")}')
             return
+        if t == 'sCTS' and self.registry is not None:
+            c = self.ctl
+            self._emit(f"CTL on={c['on']} layer=0 knobs=1/2/3/4 vol={c['vol']}dB/10 drive={c['drive']} bass={c['bass']} "
+                       f"treble={c['treble']} ampA=0/0/0/0 ampB=0/0/0/0 mode=3 bypass=0 fs=0 alt=0 live=1111 frozen={c['frozen']}")
+            return
         if t == 'sBTS':
             self._emit(f'SEL st=5e1c0000 ik=00000000 pedal={int(self.pedal_mode)} bank=0 rearms=0'); return
         if t[:2] == 's' + t[1:2] and len(t) == 4 and t[1] in 'EFGH' and self.registry is not None:
@@ -203,6 +209,17 @@ class PureHelpersTest(unittest.TestCase):
         self.assertEqual(app.output_tokens(3.2), ['l-12', 'v1e'])      # 3.0 dB = -3 dB DAC
         with self.assertRaises(ValueError):
             app.output_tokens(7)
+
+    def test_master_knobs_line(self):
+        s = app.new_state()
+        app.apply_line(s, 'CTL on=1 layer=0 knobs=1/2/3/4 vol=-35dB/10 drive=7 bass=-4 treble=24 ampA=0/0/0/0 '
+                          'ampB=0/0/0/0 mode=1 bypass=0 fs=0 alt=0 live=1111 frozen=1')
+        self.assertEqual(s['master'], {'on': True, 'layer': 0, 'frozen': True, 'volume_db': -3.5,
+                                       'drive_db': 3.5, 'bass_db': -2.0, 'treble_db': 12.0})
+        app.apply_line(s, 'CTL on=1 layer=1 knobs=0/0/0/0 vol=-1200dB/10 drive=0 bass=0 treble=0 frozen=0')
+        self.assertIsNone(s['master']['volume_db'])                     # knob at mute
+        app.apply_line(s, 'CTL on=1 layer=0')                           # truncated line: keep what we had
+        self.assertIsNone(s['master']['volume_db'])
 
     def test_trim_and_modes(self):
         self.assertEqual(app.trim_token(0), 'sD30')
@@ -349,6 +366,13 @@ class AppWithFakePedalTest(unittest.TestCase):
         for _ in range(10):
             self.pedal._readline()
         self.assertEqual(self.pedal.state['params']['b_bass'], 4.0)
+        # the master knobs (normal layer) come from the CTL line, polled with PRM
+        self.fake.ctl.update(vol=-60, drive=6, bass=-3, treble=1)
+        self.pedal._send('sPRM', 'sCTS')
+        for _ in range(10):
+            self.pedal._readline()
+        m = self.pedal.state['master']
+        self.assertEqual((m['volume_db'], m['drive_db'], m['bass_db'], m['treble_db']), (-6.0, 3.0, -1.5, 0.5))
         # quick save refused after a capture upload (settings belong to the stored captures) ...
         with self.assertRaises(ValueError):
             self.pedal.job_save_settings()

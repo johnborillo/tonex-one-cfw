@@ -65,3 +65,6 @@ read-back, quick save RAM vs flash, refusal after capture upload, older firmware
   The bank keeps half-dB entries; the exact values ride in the settings record.
 - Reset effects button; reverb type Hall / Spring; compressor panel with the transfer curve, a live
   level dot and a gain-reduction meter (firmware meter line `gr=` 0.1 dB, `gate=` open/closed).
+- Levels panel: **Master** shows the pedal's normal-layer knobs live (volume, drive, bass, treble; the
+  firmware's `CTL` line via `!sCTS`, polled with `!sPRM`), read-only because they follow the knobs'
+  physical position. It replaces the old "Input" slider, which was the same master drive.
