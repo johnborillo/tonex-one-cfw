@@ -130,7 +130,7 @@ def main():
             if w['save'] != '0':
                 record(f'save #{i + 2}', False, ps=w)
                 break
-        record('130 saves wrap both sectors', w['save'] == '0' and w['seq'] == '130' and w['ram'] == '1/130', ps=w)
+        record('130 saves wrap both sectors', w['save'] == '0' and w['seq'] == '130' and w['ram'] == '2/130', ps=w)   # v4: 16 pages per sector; #130 = page 1 of sector 0 = slot 2
         ps('Z')
         r = ps('R')
         record('restore after the wrap', r['applied'] == '1' and amps(r) == want and r['seq'] == '130', got=amps(r))

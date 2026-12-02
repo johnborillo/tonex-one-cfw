@@ -8,18 +8,21 @@
  * pedal. An app "Save amps to pedal" erases the whole region, so pedal tweaks reset whenever
  * the captures change; the app may write a first record itself.
  *
- * How: an append-only log of 128-byte records, 32 per sector. A save programs the next blank
- * record (no erase). Only when the current sector is full is the OTHER sector erased and the
+ * How: an append-only log of records (v4: 256 bytes = one NOR page, 16 per sector; older 128-byte
+ * v2/v3 records are still read). A save programs the next blank page (no erase). Only when the current sector is full is the OTHER sector erased and the
  * record written at its start. The sector holding the newest valid record is never erased, so
  * a power cut at any moment loses at most the save in progress. Each record carries the CRC
  * of the bank header it was made for; a record for another bank is ignored.
  *
- * Record v3 (128 B, little-endian): magic "NPS2", seq u32 (1, 2, ...), bank_crc u32 (bytes 60..63
- *   of the bank header), version u8 = 3, count u8 (0..36), 2 zero bytes, then count triples of
- *   (id u8 != 0, value i16) from the parameter registry (fw/dsp/pedal_params.h), zero padding,
- *   CRC-32 of bytes 0..123. v2 records (pairs of id u8, value i8; per-amp dB values in half-dB)
- *   are still read: decode reports version 2 and the firmware converts (x5) when applying.
+ * Record v4 (256 B at a 256-aligned offset, little-endian; 2026-12-02, for the EQ's 16 values):
+ *   magic "NPS2", seq u32 (1, 2, ...), bank_crc u32 (bytes 60..63 of the bank header),
+ *   version u8 = 4, count u8 (0..78), 2 zero bytes, then count triples of (id u8 != 0, value i16)
+ *   from the parameter registry (fw/dsp/pedal_params.h), zero padding, CRC-32 of bytes 0..251.
+ * Still read: v3 (the same layout in 128 B: count 0..36, CRC of bytes 0..123) and v2 (128 B,
+ *   pairs of id u8, value i8; per-amp dB values in half-dB: decode reports version 2 and the
+ *   firmware converts (x5) when applying). Records are 128-aligned; a v4 never crosses a sector.
  *   Unknown ids are kept but ignored on apply; values are range-checked by the registry.
+ *   Old (v3) firmware ignores v4 records: after a downgrade it starts from the defaults.
  * Freeze mode is deliberately not saved (every power-up starts with the knobs live).
  */
 #ifndef TONEX_PEDAL_SETTINGS_H
@@ -30,20 +33,24 @@
 #include "pedal_params.h"
 
 #define PS_MAGIC 0x3253504Eu          /* "NPS2" */
-#define PS_VERSION 3u
-#define PS_REC 128u
-#define PS_MAX_PAIRS 54u          /* v2 capacity (read only); v3 holds PS_MAX_V3 */
-#define PS_MAX_V3 36u
+#define PS_VERSION 4u
+#define PS_REC 256u               /* v4 record: one NOR page */
+#define PS_SLOT 128u              /* v2/v3 record size; the log is scanned in 128-byte steps */
+#define PS_MAX_PAIRS 54u          /* v2 capacity (read only) */
+#define PS_MAX_V3 36u             /* v3 capacity (read only) */
+#define PS_MAX_V4 78u
+#define PS_MAX_ENTRIES 78u        /* the largest of the three */
 #define PS_SECTOR 0x1000u
 #define PS_PER_SECTOR (PS_SECTOR / PS_REC)
+#define PS_SLOTS (PS_SECTOR / PS_SLOT)
 #define PS_AREA (2u * PS_SECTOR)
 #define PS_BANK_OFFSET 0xE000u        /* from the bank start: flash 0x18E000 */
 
 typedef struct {
   uint32_t seq, bank_crc;
-  uint8_t count, version;          /* version: as stored (2 or 3); encode always writes 3 */
-  uint8_t id[PS_MAX_PAIRS];
-  int16_t val[PS_MAX_PAIRS];
+  uint8_t count, version;          /* version: as stored (2, 3 or 4); encode always writes 4 */
+  uint8_t id[PS_MAX_ENTRIES];
+  int16_t val[PS_MAX_ENTRIES];
 } ps_settings;
 
 static inline uint32_t ps_get32(const uint8_t *p) {
@@ -59,7 +66,7 @@ static inline uint32_t ps_crc(const uint8_t *p, uint32_t n) {      /* CRC-32 (zl
 }
 /* structural validity (ids non-zero and unique, count in range); value ranges belong to the registry */
 static inline bool ps_valid_values(const ps_settings *s) {
-  if (s->count > PS_MAX_PAIRS) return false;
+  if (s->count > PS_MAX_ENTRIES) return false;
   for (unsigned i = 0; i < s->count; i++) {
     if (!s->id[i]) return false;
     for (unsigned j = 0; j < i; j++) if (s->id[j] == s->id[i]) return false;
@@ -82,7 +89,7 @@ static inline int ps_param_value(const ps_settings *s, const pp_def *d) {
 /* set (or add) an id's value; false if full */
 static inline bool ps_put(ps_settings *s, uint8_t id, int16_t v) {
   for (unsigned i = 0; i < s->count; i++) if (s->id[i] == id) { s->val[i] = v; return true; }
-  if (s->count >= PS_MAX_V3 || !id) return false;
+  if (s->count >= PS_MAX_V4 || !id) return false;
   s->id[s->count] = id; s->val[s->count] = v; s->count++;
   return true;
 }
@@ -91,42 +98,53 @@ static inline void ps_encode(const ps_settings *s, uint8_t r[PS_REC]) {
   memset(r, 0, PS_REC);
   ps_put32(r, PS_MAGIC); ps_put32(r + 4, s->seq); ps_put32(r + 8, s->bank_crc);
   r[12] = PS_VERSION; r[13] = s->count;
-  for (unsigned i = 0; i < s->count && i < PS_MAX_V3; i++) {
+  for (unsigned i = 0; i < s->count && i < PS_MAX_V4; i++) {
     uint16_t u = (uint16_t)s->val[i];
     r[16 + 3 * i] = s->id[i]; r[17 + 3 * i] = (uint8_t)u; r[18 + 3 * i] = (uint8_t)(u >> 8);
   }
   ps_put32(r + PS_REC - 4u, ps_crc(r, PS_REC - 4u));
 }
-static inline bool ps_decode(const uint8_t r[PS_REC], ps_settings *s) {
-  const unsigned ver = r[12], width = ver == 3u ? 3u : 2u;
-  if (ps_get32(r) != PS_MAGIC || (ver != 2u && ver != 3u) || r[14] || r[15] || r[13] > (ver == 3u ? PS_MAX_V3 : PS_MAX_PAIRS) ||
-      ps_crc(r, PS_REC - 4u) != ps_get32(r + PS_REC - 4u)) return false;
+/* Decode the record starting at r, with `room` readable bytes up to the end of its sector.
+ * Returns its length (128 for v2/v3, 256 for v4), or 0 if r does not start a valid record. */
+static inline unsigned ps_decode(const uint8_t *r, uint32_t room, ps_settings *s) {
+  if (room < PS_SLOT || ps_get32(r) != PS_MAGIC) return 0;
+  const unsigned ver = r[12], width = ver == 2u ? 2u : 3u, len = ver == 4u ? PS_REC : PS_SLOT;
+  const unsigned max = ver == 2u ? PS_MAX_PAIRS : ver == 3u ? PS_MAX_V3 : PS_MAX_V4;
+  if (ver < 2u || ver > 4u || len > room || r[14] || r[15] || r[13] > max ||
+      ps_crc(r, len - 4u) != ps_get32(r + len - 4u)) return 0;
   ps_settings t;
   memset(&t, 0, sizeof t);
   t.seq = ps_get32(r + 4); t.bank_crc = ps_get32(r + 8); t.count = r[13]; t.version = (uint8_t)ver;
   for (unsigned i = 0; i < t.count; i++) {
     t.id[i] = r[16 + width * i];
-    t.val[i] = ver == 3u ? (int16_t)(uint16_t)(r[17 + 3 * i] | (r[18 + 3 * i] << 8)) : (int16_t)(int8_t)r[17 + 2 * i];
+    t.val[i] = width == 3u ? (int16_t)(uint16_t)(r[17 + 3 * i] | (r[18 + 3 * i] << 8)) : (int16_t)(int8_t)r[17 + 2 * i];
   }
-  for (unsigned i = 16u + width * t.count; i < PS_REC - 4u; i++) if (r[i]) return false;
-  if (!t.seq || t.seq == 0xFFFFFFFFu || !ps_valid_values(&t)) return false;
+  for (unsigned i = 16u + width * t.count; i < len - 4u; i++) if (r[i]) return 0;
+  if (!t.seq || t.seq == 0xFFFFFFFFu || !ps_valid_values(&t)) return 0;
   *s = t;
-  return true;
+  return len;
 }
 static inline bool ps_blank(const uint8_t *p, uint32_t n) {
   while (n--) if (*p++ != 0xFFu) return false;
   return true;
 }
 
-/* Newest valid record in the 8 KB area (any bank). Returns its index 0..127, or -1. */
-static inline int ps_latest(const uint8_t *area, ps_settings *out) {
-  int best = -1; ps_settings s, b;
+/* Newest valid record in the 8 KB area (any bank). Returns its offset / 128 (0..63), or -1;
+ * *len_out (if given) = its length. A v4 record is only read at a 256-aligned offset. */
+static inline int ps_latest_len(const uint8_t *area, ps_settings *out, unsigned *len_out) {
+  int best = -1; unsigned blen = 0; ps_settings s, b;
   memset(&b, 0, sizeof b);
-  for (unsigned i = 0; i < 2u * PS_PER_SECTOR; i++)
-    if (ps_decode(area + i * PS_REC, &s) && (best < 0 || s.seq > b.seq)) { best = (int)i; b = s; }
+  for (unsigned i = 0; i < 2u * PS_SLOTS; i++) {
+    uint32_t off = i * PS_SLOT, room = PS_SECTOR - off % PS_SECTOR;
+    if (off % PS_REC && area[off + 12] == 4u) continue;            /* misaligned v4: never written there */
+    unsigned len = ps_decode(area + off, room, &s);
+    if (len && (best < 0 || s.seq > b.seq)) { best = (int)i; b = s; blen = len; }
+  }
   if (best >= 0 && out) *out = b;
+  if (len_out) *len_out = blen;
   return best;
 }
+static inline int ps_latest(const uint8_t *area, ps_settings *out) { return ps_latest_len(area, out, NULL); }
 /* Settings for this bank, or false (none saved, or saved for other captures). */
 static inline bool ps_load(const uint8_t *area, uint32_t bank_crc, ps_settings *out) {
   ps_settings s;
@@ -139,16 +157,14 @@ static inline bool ps_load(const uint8_t *area, uint32_t bank_crc, ps_settings *
  * the newest valid record). seq = the sequence number the new record must carry. */
 typedef struct { uint32_t off, seq; bool erase; } ps_plan;
 static inline ps_plan ps_plan_save(const uint8_t *area) {
-  ps_settings s; ps_plan p;
-  int at = ps_latest(area, &s);
-  unsigned cur = at < 0 ? 0u : (unsigned)at / PS_PER_SECTOR, first = at < 0 ? 0u : (unsigned)at % PS_PER_SECTOR + 1u;
+  ps_settings s; ps_plan p; unsigned len = 0;
+  int at = ps_latest_len(area, &s, &len);
+  uint32_t end = at < 0 ? 0u : (uint32_t)at * PS_SLOT + len;        /* first byte after the newest */
+  unsigned cur = at < 0 ? 0u : (unsigned)at / PS_SLOTS;
   p.seq = at < 0 ? 1u : s.seq + 1u;
-  for (unsigned i = first; i < PS_PER_SECTOR; i++) {                 /* blank slot after the newest */
-    uint32_t off = cur * PS_SECTOR + i * PS_REC;
-    if (ps_blank(area + off, PS_REC)) { p.off = off; p.erase = false; return p; }
-  }
-  unsigned other = at < 0 ? 1u : cur ^ 1u;                           /* full: start the other sector */
-  if (at < 0 && !ps_blank(area, PS_SECTOR)) other = 0u;              /* nothing valid anywhere: reuse 0 */
+  for (uint32_t off = (end + PS_REC - 1u) / PS_REC * PS_REC; off + PS_REC <= (cur + 1u) * PS_SECTOR; off += PS_REC)
+    if (ps_blank(area + off, PS_REC)) { p.off = off; p.erase = false; return p; }   /* blank page after the newest */
+  unsigned other = at < 0 ? 0u : cur ^ 1u;                           /* full: start the other sector */
   p.off = other * PS_SECTOR;
   p.erase = !ps_blank(area + p.off, PS_SECTOR);
   return p;
@@ -174,7 +190,7 @@ static inline int ps_save(const ps_flash *f, ps_settings *s) {
   if (p.erase && (!f->erase(f->ctx, p.off) || !ps_blank(f->area + p.off, PS_SECTOR))) return PS_SAVE_ERASE;
   if (!f->program(f->ctx, p.off, r, PS_REC)) return PS_SAVE_PROGRAM;
   ps_settings back;
-  if (ps_latest(f->area, &back) != (int)(p.off / PS_REC) || memcmp(f->area + p.off, r, PS_REC)) return PS_SAVE_VERIFY;
+  if (ps_latest(f->area, &back) != (int)(p.off / PS_SLOT) || memcmp(f->area + p.off, r, PS_REC)) return PS_SAVE_VERIFY;
   return PS_SAVE_OK;
 }
 #endif

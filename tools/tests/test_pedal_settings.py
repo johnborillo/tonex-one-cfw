@@ -19,6 +19,15 @@ def vals(*v):
     return (ctypes.c_int * 8)(*v)
 
 
+def v3_record(pairs, seq, bank=BANK):
+    """A 128-byte v3 record as the 2026-12-01..02 firmware saved it (up to 36 (id, int16) pairs)."""
+    import struct, zlib
+    body = struct.pack('<IIIBBH', 0x3253504E, seq, bank, 3, len(pairs), 0)
+    body += b''.join(struct.pack('<Bh', k, v) for k, v in pairs.items())
+    body += bytes(124 - len(body))
+    return body + struct.pack('<I', zlib.crc32(body))
+
+
 class Settings(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -59,20 +68,20 @@ class Settings(unittest.TestCase):
         self.assertEqual(self.area(), b'\xff' * 8192)                # nothing written
 
     def test_append_then_wrap_wear(self):
-        for i in range(32):                                           # first sector: no erase at all
+        for i in range(16):                                           # first sector (16 pages): no erase at all
             self.assertEqual(self.c.save(1 + i % 3, vals(i % 48, 0, 0, 0, 0, 0, 0, 0), BANK), OK)
         self.assertEqual((self.c.sim_erases(0), self.c.sim_erases(1)), (0, 0))
-        self.assertEqual(self.c.save(2, vals(*[1] * 8), BANK), OK)    # 33rd: starts the blank sector 1
+        self.assertEqual(self.c.save(2, vals(*[1] * 8), BANK), OK)    # 17th: starts the blank sector 1
         self.assertEqual((self.c.sim_erases(0), self.c.sim_erases(1)), (0, 0))
-        for i in range(31):
+        for i in range(15):
             self.c.save(1, vals(*[2] * 8), BANK)
-        self.assertEqual(self.c.save(3, vals(*[3] * 8), BANK), OK)    # 65th: erases sector 0 only
+        self.assertEqual(self.c.save(3, vals(*[3] * 8), BANK), OK)    # 33rd: erases sector 0 only
         self.assertEqual((self.c.sim_erases(0), self.c.sim_erases(1)), (1, 0))
-        self.assertEqual(self.load()[:3], [65, 3, 3])
+        self.assertEqual(self.load()[:3], [33, 3, 3])
         for i in range(1000):
             self.assertEqual(self.c.save(1 + i % 3, vals(*[i % 24] * 8), BANK), OK)
-        self.assertEqual(self.load()[0], 1065)
-        self.assertLessEqual(max(self.c.sim_erases(0), self.c.sim_erases(1)), 1065 // 64 + 1)   # 1 erase / 64 saves / sector
+        self.assertEqual(self.load()[0], 1033)
+        self.assertLessEqual(max(self.c.sim_erases(0), self.c.sim_erases(1)), 1033 // 32 + 1)   # 1 erase / 32 saves / sector
 
     def test_garbage_area(self):
         self.c.sim_fill(0x00)                                         # e.g. never erased, all zero
@@ -88,11 +97,11 @@ class Settings(unittest.TestCase):
 
     def test_power_cut_every_step(self):
         # empty, mid-sector append, the save that starts sector 1, and the one that erases sector 0
-        for prefill in (0, 10, 31, 32, 63, 64, 100):
+        for prefill in (0, 10, 15, 16, 31, 32, 33, 100):
             self.assertEqual(self.c.sweep(prefill), 0, prefill)
 
     def test_python_twin(self):
-        rec = (ctypes.c_ubyte * 128)()
+        rec = (ctypes.c_ubyte * 256)()
         v = (5, -6, 7, -8, 240, -240, 120, -120)
         self.c.encode(7, 2, vals(*v), BANK, rec)
         ids = (0x10, 0x11, 0x12, 0x13, 0x18, 0x19, 0x1A, 0x1B)
@@ -117,7 +126,8 @@ class Settings(unittest.TestCase):
         self.assertEqual(ps.parse_prm('PRM 01=3 10=-37 1b=120'), {1: 3, 0x10: -37, 0x1B: 120})
         ps.encode(ps.Settings(params={0x7F: -100}, bank_crc=1), seq=1)           # unknown ids pass (newer saves)
         good = ps.encode(ps.Settings(params={0x01: 1}, bank_crc=1), seq=1)
-        for i in range(128):                                          # any flipped byte is caught
+        self.assertEqual(len(good), 256)
+        for i in range(256):                                          # any flipped byte is caught
             bad = bytearray(good); bad[i] ^= 0x40
             self.assertIsNone(ps.decode(bytes(bad)), i)
 
@@ -148,7 +158,7 @@ class Settings(unittest.TestCase):
     def test_old_v3_save_restores_new_hall_defaults(self):
         old = {k: d[3] for k, d in ps.PARAMS.items() if k < 0x36}
         old[0x32] = 35
-        rec = ps.encode(ps.Settings(params=old, bank_crc=BANK), 1)
+        rec = v3_record(old, 1)
         for i, b in enumerate(rec):
             self.c.sim_area().contents[i] = b
         for pid, value in ((0x36, 30), (0x37, 10), (0x38, 10), (0x32, 35)):
@@ -159,11 +169,8 @@ class Settings(unittest.TestCase):
     def test_spring_save_loads_as_hall(self):
         """A record saved while the (removed) spring was selected: rev_type = 1 restores the hall (0)
         and every other value in the record still loads."""
-        import struct, zlib
         pairs = {0x01: 3, 0x30: 1, 0x31: -8, 0x32: 35, 0x33: 4, 0x35: 1, 0x12: 25}
-        body = struct.pack('<IIIBBH', 0x3253504E, 9, BANK, 3, len(pairs), 0)
-        body += b''.join(struct.pack('<Bh', k, v) for k, v in pairs.items())
-        body += bytes(124 - len(body)); rec = body + struct.pack('<I', zlib.crc32(body))
+        rec = v3_record(pairs, 9)
         for i, b in enumerate(rec):
             self.c.sim_area().contents[i] = b
         self.assertEqual(self.c.restore_param(BANK, 0x35), 0)                       # clamped to the hall
@@ -176,6 +183,54 @@ class Settings(unittest.TestCase):
         self.assertTrue(ps.valid(0x35, 0))
         with self.assertRaises(ValueError):
             ps.to_value('rev_type', 1)
+
+    def put_area(self, at, data):
+        for i, b in enumerate(data):
+            self.c.sim_area().contents[at + i] = b
+
+    def test_v3_log_then_v4(self):
+        """A log written by the v3 firmware (128-byte records): the newest v3 loads, the next save appends
+        a v4 page after it, and C and Python agree on the newest record at every step."""
+        for i in range(5):
+            self.put_area(128 * i, v3_record({0x01: 1 + i % 3, 0x12: 10 * i}, i + 1))
+        self.assertEqual(self.load()[:2], [5, 2])                            # mode 1 + 4 % 3
+        self.assertEqual(self.c.save(2, vals(*[7] * 8), BANK), OK)
+        a = self.area()
+        self.assertEqual(a[640:768], b'\xff' * 128)                   # v3 #5 ends at 640: v4 #6 at the next page
+        self.assertEqual(ps.decode(a[768:4096]).version, 4)
+        self.assertEqual((self.load()[:2], ps.load(a, BANK).seq), ([6, 2], 6))
+
+    def test_v3_in_last_slot_moves_to_other_sector(self):
+        """The newest v3 is in the last 128 bytes of sector 0: no room for a page, so sector 1 starts."""
+        self.put_area(0, v3_record({0x01: 1}, 1))
+        self.put_area(31 * 128, v3_record({0x01: 2}, 2))
+        self.assertEqual(self.c.save(3, vals(*[0] * 8), BANK), OK)
+        self.assertEqual((self.c.sim_erases(0), self.c.sim_erases(1)), (0, 0))
+        self.assertEqual(self.load()[:2], [3, 3])
+        self.assertEqual(ps.decode(self.area()[4096:]).seq, 3)
+        for _ in range(16):                                            # sector 1 full: erases sector 0 only
+            self.assertEqual(self.c.save(1, vals(*[0] * 8), BANK), OK)
+        self.assertEqual((self.c.sim_erases(0), self.c.sim_erases(1), self.load()[0]), (1, 0, 19))
+
+    def test_misaligned_v4_is_ignored(self):
+        rec = ps.encode(ps.Settings(params={0x01: 2}, bank_crc=BANK), 4)
+        self.put_area(128, rec)                                        # never written there by the pedal
+        self.assertIsNone(self.load())
+        self.assertIsNone(ps.load(self.area(), BANK))
+
+    def test_whole_registry_fits(self):
+        """Every registry value (EQ and IR included) fits one v4 record with room to spare."""
+        allp = {k: d[3] for k, d in ps.PARAMS.items()}
+        self.assertLessEqual(len(allp) + 20, ps.MAX_V4)
+        rec = ps.encode(ps.Settings(params=allp, bank_crc=BANK), 1)
+        self.put_area(0, rec)
+        for k, d in ps.PARAMS.items():
+            self.assertEqual(self.c.restore_param(BANK, k), d[3], hex(k))
+        many = {0x80 + i: -i for i in range(ps.MAX_V4)}                    # unknown (future) ids
+        self.assertEqual(ps.decode(ps.encode(ps.Settings(params=many, bank_crc=1), 2)).params, many)
+        with self.assertRaises(ValueError):
+            ps.encode(ps.Settings(params={**many, 250: 0}, bank_crc=1), 2)
+
 
 if __name__ == '__main__':
     unittest.main()

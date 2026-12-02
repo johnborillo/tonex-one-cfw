@@ -7,7 +7,7 @@ without flashing firmware or waiting minutes.
 | Action | Before | Now |
 |---|---|---|
 | Tweak (levels, drive, bass, treble, mode) | live, RAM | live, RAM; **every parameter readable** (`!sPRM`); knob tweaks on the pedal show up in the app within ~1 s |
-| Save tweaks | installer: pedal leaves NAM, ~3 min, no sound | **Save settings**: the running firmware appends one 128-byte record to its own settings log, no reboot (RAM stand-in until the supervised flash test) |
+| Save tweaks | installer: pedal leaves NAM, ~3 min, no sound | **Save settings**: the running firmware appends one 256-byte record (v4) to its own settings log, no reboot (RAM stand-in until the supervised flash test) |
 | Change captures | installer, ~3 min | same (captures go in the bank); now also writes the settings (incl. per-amp bass/treble) as the bank's first record |
 | Firmware update | installer | unchanged (the only time firmware is written) |
 
@@ -19,7 +19,7 @@ says so; **Start NAM** still loads a RAM copy for testing.
   equal): `01` mode, `10-13` amp A level/drive/bass/treble, `18-1B` amp B; half-dB int8. IDs are
   stable forever; `20-3F` reserved for gate/compressor/reverb.
 - `!#IIVV` set (applied at once; the reply is the full `PRM` line), `!sPRM` read all.
-- Saved settings v2 (`fw/dsp/pedal_settings.h`): (id, value) pairs, power-cut-safe append log in
+- Saved settings (`fw/dsp/pedal_settings.h`, v4 since 2026-12-02): (id, value) pairs, power-cut-safe append log in
   flash 0x18E000-0x18FFFF, tied to the bank by its header CRC, applied at power-up. Unknown ids
   are ignored (newer saves on older firmware). Instant save refused after a capture upload in the
   same session (the settings belong to the stored captures; use Save amps).
@@ -63,6 +63,12 @@ read-back, quick save RAM vs flash, refusal after capture upload, older firmware
   (checked on the pedal: save #2 restored as mode B, A bass +3.0 dB, A drive +5.5 dB). Exact 0.1 dB gain
   table equal bit for bit to the old half-dB table at every half-dB point. Knobs keep 0.5 dB detents.
   The bank keeps half-dB entries; the exact values ride in the settings record.
+- Settings records **v4** (2026-12-02): a v3 record holds at most 36 values and the EQ brings the
+  total to 40, so records are now 256 bytes (one NOR page, 16 per sector, up to 78 values). v2 and v3
+  records are still read: the first save after the update appends a v4 page after the newest v3 one.
+  Old (v3) firmware ignores v4 records (after a downgrade it starts from the defaults). Wear: one
+  sector erase per 32 saves (was 64). Host tests: v3 log then v4, a v3 in a sector's last slot, a
+  misaligned v4, the whole registry in one record, power cuts at every byte-step.
 - Reset effects button; compressor panel with the transfer curve, a live
   level dot and a gain-reduction meter (firmware meter line `gr=` 0.1 dB, `gate=` open/closed).
 - Levels panel: **Master** shows the pedal's normal-layer knobs live (volume, drive, bass, treble; the
