@@ -327,9 +327,10 @@ class Library:
 class Pedal:
     """Owns the CFW serial port. Jobs run one at a time on the worker thread."""
 
-    def __init__(self, library, elf, real_flash=None):
+    def __init__(self, library, elf, real_flash=None, lab=False):
         self.library = library
         self.elf = elf
+        self.lab = lab                         # --lab: /api/lab/console for test scripts (cpu_soak.py)
         self.real_flash = real_flash           # None = flash when the NAM runs from flash; False = test memory
         self.last_prm = 0.0
         self.state = new_state()
@@ -709,6 +710,24 @@ class Pedal:
         self._wait_params(want)
         return self.state['params']
 
+    def job_lab_console(self, tokens, seconds):
+        """--lab only: send allowlisted console tokens (LAB_TOKENS: status, the load injector, kernel
+        stats, effect/EQ parameters, bank read) and return the lines seen for `seconds` (max 10).
+        Nothing that writes flash, uploads or resets can pass. The app keeps polling as usual."""
+        if not self.lab:
+            raise ValueError('the lab console needs nam_app.py --lab')
+        tokens = [str(t) for t in tokens]
+        bad = [t for t in tokens if not LAB_TOKENS.fullmatch(t)]
+        if bad or not tokens:
+            raise ValueError('lab console refuses: ' + ' '.join(bad or ['(no tokens)']))
+        self._send(*tokens)
+        lines, end = [], time.monotonic() + max(0.0, min(10.0, float(seconds)))
+        while time.monotonic() < end:
+            line = self._readline()
+            if line:
+                lines.append(line)
+        return {'lines': lines}
+
     def job_save_settings(self):
         """Instant save: the running firmware writes its own settings log (no installer, no reboot).
         Only for the captures stored in the pedal; new captures need Save amps (bank + settings)."""
@@ -939,6 +958,9 @@ def make_handler(pedal, page):
                     '/api/calibrate/measure': ('Calibrating', pedal.job_calibrate_measure, (args.get('seconds', 5),), 20),
                     '/api/calibrate/apply': ('Applying input gain', pedal.job_calibrate_apply, (int(args.get('gain_db', 0)),), 15),
                 }
+                if pedal.lab:
+                    routes['/api/lab/console'] = ('Lab console', pedal.job_lab_console,
+                                                  (list(args.get('tokens', [])), float(args.get('seconds', 0.5))), 20)
                 if self.path == '/api/library/remove':
                     pedal.library.remove(str(args.get('id')))
                     return self._json(200, {'ok': True})
@@ -956,6 +978,12 @@ def make_handler(pedal, page):
     return Handler
 
 
+# --lab console allowlist: read-only status/stats, the synthetic load (!iNNN), kernel mask, mode
+# set-up as kernel_lab.py does it, the flash bank READ (sNOR/sCBL: ROM driver init + read, no write)
+# and registry parameters (#IIVVVV). Never sPSA/sPSF (flash saves), U/u (uploads), q/sBT*/sROM (resets).
+LAB_TOKENS = re.compile(r'Q|i\d{3}|sVST|sBTS|sPRM|sCTS|sO[0-9a-f]{2}|sA2S|sNOR|sCBL|r0|m1|O0|l-18|z120|s\+00|#[0-9a-f]{6}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--port', type=int, default=8765)
@@ -965,8 +993,10 @@ def main():
     parser.add_argument('--no-browser', action='store_true')
     parser.add_argument('--test-memory-saves', action='store_true',
                         help='Save settings goes to RAM test memory even when the NAM runs from flash')
+    parser.add_argument('--lab', action='store_true',
+                        help='enable /api/lab/console (allowlisted console tokens) for deskkit/cpu_soak.py')
     args = parser.parse_args()
-    pedal = Pedal(Library(args.library), args.elf, False if args.test_memory_saves else None)
+    pedal = Pedal(Library(args.library), args.elf, False if args.test_memory_saves else None, lab=args.lab)
     pedal.start()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(pedal, HERE / 'nam_app.html'))
     server.daemon_threads = True            # open event streams do not block Ctrl+C
