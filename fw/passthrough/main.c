@@ -268,19 +268,67 @@ static volatile int g_capstate = 0, g_capn = 0;   // 0 idle, 1 armed (waits for 
 static const int8_t opat[][4] = {{1,1,1,1}, {1,0,0,0}, {0,1,0,0}, {0,0,1,0}, {0,0,0,1}, {1,1,-1,-1}, {1,-1,0,0}, {0,0,1,-1}, {1,0,-1,0}, {0,1,0,-1}};
 #define NPAT (sizeof opat / sizeof opat[0])
 static const uint32_t tinc[] = {65536, 32768, 16384, 8192, 4096};   /* 1378, 689, 345, 172, 86 Hz */
+
+/* Audio by eDMA (2026-12-01). Two DMA channels move every SAI word between the FIFOs and two
+ * 64-word rings in DTCM; the RX channel interrupts at each half (32 words = 8 frames of 4 slots),
+ * and the audio code processes that half into the same half of the TX ring. TX plays it one ring
+ * later, so the interrupt has ~27 words (~140 us at 48 kHz) to fill it, instead of the 8 words
+ * (42 us) the FIFO-only path had: short interrupt-off windows (USB, flash, thread code) no longer
+ * underrun the output. Cost: +~30 words (~0.16 ms) latency. A missed half counts as a TX error
+ * (and trips the DSP guard), exactly like a FIFO underrun did. FIFO errors are still checked. */
+#define AUD_RING 64u
+#define AUD_DMA_RX 0u                          /* channel 0: its interrupt is DMA0_DMA16_IRQn */
+#define AUD_DMA_TX 1u
+#define AUDIO_IRQn DMA0_DMA16_IRQn
+static volatile int32_t g_rx_ring[AUD_RING] __attribute__((aligned(32)));
+static volatile int32_t g_tx_ring[AUD_RING] __attribute__((aligned(32)));
+static unsigned g_aud_half;                    /* the half the next interrupt should find complete */
+static void aud_dma_stop(void) {
+  CLOCK_EnableClock(kCLOCK_Dma);               /* first call is at boot: never touch a clock-gated eDMA */
+  NVIC_DisableIRQ(AUDIO_IRQn);
+  DMA0->CERQ = AUD_DMA_RX; DMA0->CERQ = AUD_DMA_TX;
+  for (int t = 0; t < 10000 && ((DMA0->TCD[AUD_DMA_RX].CSR | DMA0->TCD[AUD_DMA_TX].CSR) & DMA_CSR_ACTIVE_MASK); t++) {}
+  DMA0->CINT = AUD_DMA_RX;
+  NVIC_ClearPendingIRQ(AUDIO_IRQn);
+}
+static void aud_dma_tcd(unsigned ch, uint32_t saddr, int16_t soff, int32_t slast, uint32_t daddr, int16_t doff,
+                        int32_t dlast, uint16_t csr) {
+  DMA0->TCD[ch].CSR = 0;
+  DMA0->TCD[ch].SADDR = saddr; DMA0->TCD[ch].SOFF = (uint16_t)soff;
+  DMA0->TCD[ch].ATTR = DMA_ATTR_SSIZE(2) | DMA_ATTR_DSIZE(2);     /* 32-bit words */
+  DMA0->TCD[ch].NBYTES_MLNO = 4u;                                 /* one word per SAI request */
+  DMA0->TCD[ch].SLAST = slast;
+  DMA0->TCD[ch].DADDR = daddr; DMA0->TCD[ch].DOFF = (uint16_t)doff;
+  DMA0->TCD[ch].CITER_ELINKNO = AUD_RING; DMA0->TCD[ch].BITER_ELINKNO = AUD_RING;
+  DMA0->TCD[ch].DLAST_SGA = dlast;
+  DMA0->TCD[ch].CSR = csr;
+}
+/* SAI stopped (RE/TE off): rings cleared, both channels armed from index 0 */
+static void aud_dma_arm(void) {
+  CLOCK_EnableClock(kCLOCK_Dma);
+  DMA0->CERR = DMA_CERR_CAEI_MASK;             /* no stale error flags */
+  for (unsigned i = 0; i < AUD_RING; i++) { g_rx_ring[i] = 0; g_tx_ring[i] = 0; }
+  DMAMUX->CHCFG[AUD_DMA_RX] = 0; DMAMUX->CHCFG[AUD_DMA_TX] = 0;
+  aud_dma_tcd(AUD_DMA_RX, (uint32_t)&SAI1->RDR[0], 0, 0, (uint32_t)g_rx_ring, 4, -(int32_t)(4u * AUD_RING),
+              DMA_CSR_INTHALF_MASK | DMA_CSR_INTMAJOR_MASK);
+  aud_dma_tcd(AUD_DMA_TX, (uint32_t)g_tx_ring, 4, -(int32_t)(4u * AUD_RING), (uint32_t)&SAI1->TDR[0], 0, 0, 0);
+  DMAMUX->CHCFG[AUD_DMA_RX] = DMAMUX_CHCFG_SOURCE(19) | DMAMUX_CHCFG_ENBL_MASK;   /* SAI1 RX */
+  DMAMUX->CHCFG[AUD_DMA_TX] = DMAMUX_CHCFG_SOURCE(20) | DMAMUX_CHCFG_ENBL_MASK;   /* SAI1 TX */
+  g_aud_half = 0;
+  DMA0->CINT = AUD_DMA_RX; NVIC_ClearPendingIRQ(AUDIO_IRQn);
+  DMA0->SERQ = AUD_DMA_RX; DMA0->SERQ = AUD_DMA_TX;
+}
+
 #ifdef TONEX_DSP
 #include "dsp_transport.h"
 #endif
 
-void SAI1_IRQHandler(void) {
-#ifdef TONEX_DSP
-  if (g_dsp_mode) { dsp_sai_isr(); return; }
-#endif
+static void audio_plain(const volatile int32_t *rx, volatile int32_t *tx, unsigned words) {
   I2S_Type *S = SAI1;
   uint32_t ns = g_fmt->slots;
-  while (S->RCSR & I2S_RCSR_FRF_MASK) {
+  for (unsigned c = 0; c + 16u <= words; c += 16u) {
     int32_t in[16];
-    for (int i = 0; i < 16; i++) in[i] = (int32_t)S->RDR[0];
+    for (int i = 0; i < 16; i++) in[i] = rx[c + (unsigned)i];
     for (int i = 0; i < 16; i++) {
       uint32_t sl = g_slot;
       int32_t v = in[i] >> 8;                                // 24-bit sample, MSB-aligned
@@ -306,7 +354,7 @@ void SAI1_IRQHandler(void) {
       if (o > 0x7FFFFF00LL) { o = 0x7FFFFF00LL; g_clips++; }
       else if (o < -0x7FFFFF00LL) { o = -0x7FFFFF00LL; g_clips++; }
       { uint32_t oa = (uint32_t)((o < 0 ? -o : o) >> 8); if (oa > g_opeak[sl]) g_opeak[sl] = oa; }
-      S->TDR[0] = (uint32_t)o;
+      tx[c + (unsigned)i] = (int32_t)o;
       if (sl == 0) {
         if (g_capstate == 1 && a > 200000u) { g_capstate = 2; g_capn = 0; }
         if (g_capstate == 2) { g_cap[g_capn][0] = in[i]; g_cap[g_capn][1] = (int32_t)o; if (++g_capn >= CAPN) g_capstate = 3; }
@@ -317,6 +365,26 @@ void SAI1_IRQHandler(void) {
   if (S->RCSR & I2S_RCSR_FEF_MASK) { S->RCSR |= I2S_RCSR_FEF_MASK; g_rxerr++; }
   if (S->TCSR & I2S_TCSR_FEF_MASK) { S->TCSR |= I2S_TCSR_FEF_MASK; g_txerr++; }
   __DSB();
+}
+
+/* RX half complete: process it into the same half of the TX ring */
+void DMA0_DMA16_IRQHandler(void) {
+  DMA0->CINT = AUD_DMA_RX;
+  uint32_t citer = DMA0->TCD[AUD_DMA_RX].CITER_ELINKNO & 0x7FFFu;
+  unsigned done = citer <= AUD_RING / 2u ? 0u : 1u;     /* DMA now writing the second half -> first is complete */
+  if (done != g_aud_half) {                             /* a half went by unprocessed: TX replays a stale half */
+    g_txerr++;
+#ifdef TONEX_DSP
+    if (g_dsp_mode) dsp_guard_trip();
+#endif
+  }
+  g_aud_half = done ^ 1u;
+  const volatile int32_t *rx = &g_rx_ring[done * (AUD_RING / 2u)];
+  volatile int32_t *tx = &g_tx_ring[done * (AUD_RING / 2u)];
+#ifdef TONEX_DSP
+  if (g_dsp_mode) { dsp_sai_isr(rx, tx, AUD_RING / 2u); return; }
+#endif
+  audio_plain(rx, tx, AUD_RING / 2u);
 }
 
 static bool ak_w(uint8_t r, uint8_t v) {
@@ -372,7 +440,7 @@ static void pins_init(void) {
 
 static void sai_start(void) {
   I2S_Type *S = SAI1;
-  NVIC_DisableIRQ(SAI1_IRQn);
+  aud_dma_stop();
   S->RCSR = 0; S->TCSR = 0;
   for (int t = 0; t < 100000 && ((S->RCSR & I2S_RCSR_RE_MASK) || (S->TCSR & I2S_TCSR_TE_MASK)); t++) {}
   S->TCSR = I2S_TCSR_SR_MASK | I2S_TCSR_FR_MASK; S->TCSR = 0;
@@ -382,22 +450,22 @@ static void sai_start(void) {
   uint32_t r4 = I2S_RCR4_FRSZ(ns - 1) | I2S_RCR4_SYWD(sywd - 1) | I2S_RCR4_MF(1) | I2S_RCR4_FSE(fse) | I2S_RCR4_FSD(1)
               | I2S_RCR4_FCONT_MASK;   // on FIFO error, resume at the same slot (keeps channel alignment)
   uint32_t r5 = I2S_RCR5_WNW(31) | I2S_RCR5_W0W(31) | I2S_RCR5_FBT(31);
-  S->RCR1 = I2S_RCR1_RFW(15);
+  S->RCR1 = I2S_RCR1_RFW(0);                      // DMA request for every received word
   S->RCR2 = r2;                                   // async: RX is the master
   S->RCR3 = I2S_RCR3_RCE(1);
   S->RCR4 = r4; S->RCR5 = r5; S->RMR = 0;
-  S->TCR1 = I2S_TCR1_TFW(16);
+  S->TCR1 = I2S_TCR1_TFW(4);                      // DMA keeps ~5 words queued (small lead: see AUD_RING)
   S->TCR2 = I2S_TCR2_SYNC(1) | (r2 & ~I2S_TCR2_SYNC_MASK);   // TX synchronous to RX
   S->TCR3 = I2S_TCR3_TCE(1);
   S->TCR4 = (r4 & ~I2S_TCR4_FSE_MASK) | I2S_TCR4_FSE(g_txfse);   // TX data 1 bit after sync (codec SDIN timing)
   S->TCR5 = r5; S->TMR = 0;
-  for (int i = 0; i < 24; i++) S->TDR[0] = 0;     // 24 words = 6 frames of slack, never overfills the 32-word FIFO
   g_slot = 0; g_frames = 0; g_rxerr = 0; g_txerr = 0;
   for (int i = 0; i < 8; i++) { g_peak[i] = 0; g_lowor[i] = 0; }
-  S->TCSR = I2S_TCSR_TE_MASK | I2S_TCSR_BCE_MASK;
-  S->RCSR = I2S_RCSR_RE_MASK | I2S_RCSR_BCE_MASK | I2S_RCSR_FRIE_MASK | I2S_RCSR_FEIE_MASK;
-  NVIC_SetPriority(SAI1_IRQn, 0);   // audio first: see the USB priority note in main()
-  NVIC_EnableIRQ(SAI1_IRQn);
+  aud_dma_arm();                                   // rings from index 0; the DMA fills the TX FIFO at once
+  S->TCSR = I2S_TCSR_TE_MASK | I2S_TCSR_BCE_MASK | I2S_TCSR_FRDE_MASK;
+  S->RCSR = I2S_RCSR_RE_MASK | I2S_RCSR_BCE_MASK | I2S_RCSR_FRDE_MASK;
+  NVIC_SetPriority(AUDIO_IRQn, 0);  // audio first: see the USB priority note in main()
+  NVIC_EnableIRQ(AUDIO_IRQn);
 }
 
 // A fresh PDN cycle proves initialization does not inherit stock's codec state.
@@ -409,7 +477,7 @@ static void audio_apply_clean(void) {
   g_dsp_load = 0; dsp_set_mode(0, 0); // safe profile is always the established dry path
 #endif
   cp_set(AUDIO_OUTPUT_MUTE_CP, 'H');
-  NVIC_DisableIRQ(SAI1_IRQn);
+  aud_dma_stop();
   SAI1->RCSR = 0; SAI1->TCSR = 0;
 #ifdef TONEX_DSP
   dsp_apply_rate(); // requested PLL rate (44.1 kHz unless !~48); SAI stopped, output muted

@@ -78,6 +78,14 @@ worst SAI-interrupt time is still ~35k cycles with nothing able to pre-empt it, 
 (IRQ-masked or SAI-IRQ-disabled windows in thread code?) also exceeds the 42 us TX slack.
 User: a short blip at boot is acceptable. The robust fix is DMA for the SAI (the FIFO is then fed
 from a RAM ring, so interrupt latency no longer underruns the output): part of the DMA work.
+**DMA done (2026-12-01, RAM-tested):** `fw/passthrough/main.c` - two eDMA channels move every SAI word
+between the FIFOs and 64-word rings in DTCM; the RX channel interrupts every 32 words (8 frames) and
+the unchanged audio code fills the same half of the TX ring, played one ring later. Measured on the
+pedal (stereo amps running): survives all-interrupts-off stalls up to 160 us (`!sYnn` test command;
+FIFO-only path: ~42 us), fails cleanly at 200 us (counted as `tx=`, guard trips, re-arm); 10 USB
+restarts, 0 errors; audio interrupt 3.5k cycles per 8 frames; stereo NAM 62.5% max; user: sounds
+normal, A left / B right. Latency +~30 words (~0.16 ms, calculated, not measured). The first build
+froze at boot (eDMA touched before its clock gate was on); fixed before this test.
 
 ## 5. More captures in flash
 The bank area fits about 8 A2-Lite captures (64 KB). Ideas: footswitch or ALT browsing through

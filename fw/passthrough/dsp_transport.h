@@ -396,6 +396,14 @@ void MemManage_Handler(void) { dsp_fault_reset(); }
 void BusFault_Handler(void) { dsp_fault_reset(); }
 void UsageFault_Handler(void) { dsp_fault_reset(); }
 
+/* !sYnn: test only - all interrupts off for nn x 10 us (0-990 us), to measure how long a stall the
+ * audio path survives (FIFO-only: 42 us; DMA ring: ~140 us). Then check err tx= and guard=. */
+static void dsp_stall_test(uint32_t tens_us) {
+  uint32_t cycles = tens_us * 6000u, t0;       /* 600 MHz */
+  __disable_irq(); t0 = DWT->CYCCNT;
+  while ((uint32_t)(DWT->CYCCNT - t0) < cycles) {}
+  __enable_irq();
+}
 static void dsp_guard_trip(void) {
   if (g_dsp_load || g_proc_nam) { g_dsp_load = 0; g_proc_nam = 0; g_dsp_guard++; }
 }
@@ -513,7 +521,7 @@ static inline int32_t dsp_test_word(void) {
   return ((int32_t)g_test_lcg >> 10) * 256;     /* 22-bit value: about -12 dBFS peak */
 }
 
-static void dsp_sai_isr(void) {
+static void dsp_sai_isr(const volatile int32_t *rx, volatile int32_t *tx, unsigned words) {   /* DMA half */
   uint32_t isr_start = DWT->CYCCNT;
   I2S_Type *S = SAI1;
   uint32_t ns = g_fmt->slots;
@@ -552,9 +560,9 @@ static void dsp_sai_isr(void) {
   const int wide = stereo;
 #endif
   const int split = wide || bal_l != bal_r || ol != orr;   /* left and right words differ */
-  while (S->RCSR & I2S_RCSR_FRF_MASK) {
+  for (unsigned c = 0; c + 16u <= words; c += 16u) {
     int32_t in[16];
-    for (int i = 0; i < 16; i++) in[i] = (int32_t)S->RDR[0];
+    for (int i = 0; i < 16; i++) in[i] = rx[c + (unsigned)i];
     for (int i = 0; i < 16; i++) {
       uint32_t sl = g_slot;
       int32_t v = in[i] >> 8;
@@ -582,7 +590,7 @@ static void dsp_sai_isr(void) {
       { uint32_t oa = (uint32_t)((o < 0 ? -o : o) >> 8); if (oa > g_opeak[sl]) g_opeak[sl] = oa;
         if (sl == 0 && oa > g_mtr_l) g_mtr_l = oa; else if (sl == 2 && oa > g_mtr_r) g_mtr_r = oa; }
       if (sl == 0 && a > g_mtr_in) g_mtr_in = a;
-      S->TDR[0] = (uint32_t)o;
+      tx[c + (unsigned)i] = (int32_t)o;
       if (++g_slot >= ns) { g_slot = 0; g_frames++; }
     }
   }
@@ -611,7 +619,7 @@ static void dsp_set_mode(int mode, int src) {
   __DSB();
   if (g_a2_ok && model == 2) dsp_a2_restart();   /* zero histories + upstream prewarm */
 #endif
-  NVIC_DisableIRQ(SAI1_IRQn);
+  NVIC_DisableIRQ(AUDIO_IRQn);
   SCB->ICSR = SCB_ICSR_PENDSVCLR_Msk;
   dsp_ring_reset(&g_ring);
   g_dsp_last_block = DSP_NO_BLOCK; g_test_lcg = 1; g_dsp_y = 0.0f; g_dsp_word = 0; g_dsp_word2 = 0;
@@ -624,7 +632,7 @@ static void dsp_set_mode(int mode, int src) {
   g_proc_nam = model;
 #endif
   __DSB();
-  if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+  if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(AUDIO_IRQn);
 }
 
 static void dsp_init(void) {
@@ -666,8 +674,8 @@ static bool dsp_a2_select(char k) {
   dsp_slot_code_default(); dsp_slot_balance();
 #endif
   dsp_a2_restart();                   /* zero history + upstream prewarm (host replay does the same) */
-  NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 2; g_a2_listen = k == 'L' || k == 'S';
-  if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+  NVIC_DisableIRQ(AUDIO_IRQn); g_proc_nam = 2; g_a2_listen = k == 'L' || k == 'S';
+  if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(AUDIO_IRQn);
   return true;
 }
 #endif
@@ -918,9 +926,9 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   if (*pend == 'r' && (c == '0' || c == '1')) dsp_set_mode(g_dsp_mode, c - '0');
 #ifdef TONEX_DSP_NAM
   if (*pend == 's' && wbuf[0] == 'N' && wbuf[1] == 'A' && wbuf[2] == 'M') {
-    NVIC_DisableIRQ(SAI1_IRQn); g_proc_nam = 1; g_nam_model = &nam_fixture_model;
+    NVIC_DisableIRQ(AUDIO_IRQn); g_proc_nam = 1; g_nam_model = &nam_fixture_model;
     g_nam_valid = nam_lstm_reset(g_nam_model, &g_nam_state);
-    if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+    if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(AUDIO_IRQn);
   }
   if (*pend == 's' && wbuf[0] == 'L' && wbuf[1] >= '0' && wbuf[1] <= '3' && wbuf[2] >= '0' && wbuf[2] <= '9') {
     unsigned hidden = (unsigned)(wbuf[1] - '0') * 10u + (unsigned)(wbuf[2] - '0');
@@ -928,11 +936,11 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
       g_proc_nam = 0;             /* PendSV cannot be active here; stop it using the weights first */
       __DSB();
       nam_synth_make(&g_synth_model, g_synth_weights, hidden, g_rate);   /* IRQs stay on */
-      NVIC_DisableIRQ(SAI1_IRQn);
+      NVIC_DisableIRQ(AUDIO_IRQn);
       g_nam_model = &g_synth_model;
       g_nam_valid = nam_lstm_reset(g_nam_model, &g_nam_state);
       g_proc_nam = 1;
-      if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+      if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(AUDIO_IRQn);
     }
   }
 #endif
@@ -977,6 +985,8 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
 #ifdef TONEX_A2_RUNTIME
   if (*pend == 's' && wbuf[0] == 'C' && wbuf[1] == 'B') dsp_bank_command(wbuf[2]);
   if (*pend == 's' && wbuf[0] == 'C' && wbuf[1] == 'T') dsp_ctl_command(wbuf[2]);
+  if (*pend == 's' && wbuf[0] == 'Y' && wbuf[1] >= '0' && wbuf[1] <= '9' && wbuf[2] >= '0' && wbuf[2] <= '9')
+    dsp_stall_test((uint32_t)(wbuf[1] - '0') * 10u + (uint32_t)(wbuf[2] - '0'));
   if (*pend == 's' && wbuf[0] == 'P' && wbuf[1] == 'S') dsp_ps_command(wbuf[2]);
   if (*pend == 's' && wbuf[0] == 'P' && wbuf[1] == 'R' && wbuf[2] == 'M') dsp_param_report();
   if (*pend == 's' && wbuf[0] == 'N' && wbuf[1] == 'O' && wbuf[2] == 'R') dsp_nor_check();
@@ -987,11 +997,11 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     if (wbuf[0] == '-') db = -db;
     if (db >= -48 && db <= 12 && db % 6 == 0) {
       dsp_processor p = {db ? DSP_PROC_GAIN : DSP_PROC_BYPASS, dsp_shift_gain(-db / 6)};
-      NVIC_DisableIRQ(SAI1_IRQn); g_proc = p; g_proc_db = db; g_proc_nam = 0;
+      NVIC_DisableIRQ(AUDIO_IRQn); g_proc = p; g_proc_db = db; g_proc_nam = 0;
 #ifdef TONEX_DSP_A2
       g_a2_listen = 0;
 #endif
-      if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(SAI1_IRQn);
+      if (SAI1->RCSR & I2S_RCSR_RE_MASK) NVIC_EnableIRQ(AUDIO_IRQn);
     }
   }
   if (*pend == 'i') {
