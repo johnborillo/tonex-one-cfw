@@ -76,10 +76,13 @@ static void dsp_ctl_apply(unsigned k, bool arm_only) {
   if (g_layer == PC_LAYER_NORMAL && k == 0) { knob = pc_volume_db(raw); cur = g_vol_target_db; eps = 0.75f; }
   else {
     knob = (float)pc_center_hd(raw, k == 0 ? 24 : (k == 1 ? PC_DRIVE_RANGE_HD : PC_EQ_RANGE_HD));
-    if (g_layer == PC_LAYER_NORMAL) target = k == 1 ? &g_a2_trim_hd : k == 2 ? &g_bass_hd : &g_treble_hd;
-    else { target = k == 2 ? &g_amp_bass_t[amp] : k == 3 ? &g_amp_treble_t[amp] : NULL; scale = 5; }
-    if (g_layer != PC_LAYER_NORMAL && k < 2) cur = (float)(k == 0 ? g_slot_out_t[amp] : g_slot_in_t[amp]) / 5.0f;
-    else cur = (float)*target / (float)scale;     /* pickup compares in knob units */
+    if (g_layer != PC_LAYER_NORMAL && k < 2) {   /* per-amp level / drive: int16 0.1 dB, no target */
+      cur = (float)(k == 0 ? g_slot_out_t[amp] : g_slot_in_t[amp]) / 5.0f;
+    } else {                                      /* target is always set on this path */
+      if (g_layer == PC_LAYER_NORMAL) target = k == 1 ? &g_a2_trim_hd : k == 2 ? &g_bass_hd : &g_treble_hd;
+      else { target = k == 2 ? &g_amp_bass_t[amp] : &g_amp_treble_t[amp]; scale = 5; }
+      cur = (float)*target / (float)scale;        /* pickup compares in knob units */
+    }
   }
   if (arm_only) { pc_pickup_arm(&g_pick[k]); (void)pc_pickup_step(&g_pick[k], knob, cur, eps); return; }
   if (!pc_pickup_step(&g_pick[k], knob, cur, eps)) return;
@@ -94,6 +97,7 @@ static void dsp_ctl_apply(unsigned k, bool arm_only) {
     if (k == 0) g_slot_out_t[amp] = (int16_t)(5 * v); else g_slot_in_t[amp] = (int16_t)(5 * v);
     return;
   }
+  if (!target) return;                           /* unreachable; keeps every compiler's null check quiet */
   if (*target == v * scale) return;
   *target = v * scale; g_control_chg++;
   if (k >= 2) dsp_ctl_eq();
