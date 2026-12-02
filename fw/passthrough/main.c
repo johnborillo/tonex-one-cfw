@@ -396,7 +396,7 @@ static void sai_start(void) {
   for (int i = 0; i < 8; i++) { g_peak[i] = 0; g_lowor[i] = 0; }
   S->TCSR = I2S_TCSR_TE_MASK | I2S_TCSR_BCE_MASK;
   S->RCSR = I2S_RCSR_RE_MASK | I2S_RCSR_BCE_MASK | I2S_RCSR_FRIE_MASK | I2S_RCSR_FEIE_MASK;
-  NVIC_SetPriority(SAI1_IRQn, 1);
+  NVIC_SetPriority(SAI1_IRQn, 0);   // audio first: see the USB priority note in main()
   NVIC_EnableIRQ(SAI1_IRQn);
 }
 
@@ -455,6 +455,13 @@ int main(void) {
   board_init();  // built with -DPROBE_SKIP_MPU
   tusb_rhport_init_t dev_init = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO};
   tusb_init(BOARD_TUD_RHPORT, &dev_init);
+  // USB below audio (2026-12-01). At priority 0 a USB bus reset (enumeration at plug-in, a driver
+  // restart) ran TinyUSB's reset handler (prime spin + clearing its endpoint table in uncached
+  // OCRAM) ahead of the SAI interrupt: a ~45 us stall, while the TX FIFO holds only 8 words
+  // (42 us) when the SAI interrupt fires -> one TX underrun -> DSP guard trip -> the start-up blip.
+  // Reproduced with `pnputil /restart-device`. USB hardware moves its own data; the controller
+  // tolerates the few us the SAI interrupt takes (the reset window is >= 3 ms).
+  NVIC_SetPriority(USB_OTG1_IRQn, 2);
   board_init_after_tusb();
   CCM->CCGR2 |= (3u << 8); CCM->CCGR0 |= (3u << 30);           // LPI2C2, GPIO2
   { volatile uint32_t *C = (volatile uint32_t *)0x400FC038u;   // LPI2C clock root = OSC 24 MHz

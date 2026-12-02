@@ -629,7 +629,7 @@ static void dsp_set_mode(int mode, int src) {
 
 static void dsp_init(void) {
   MSDK_EnableCpuCycleCounter();
-  NVIC_SetPriority(PendSV_IRQn, 14);             /* below USB (0), SAI (1); above SysTick (15) */
+  NVIC_SetPriority(PendSV_IRQn, 14);             /* below SAI (0), USB (2); above SysTick (15) */
 #ifdef TONEX_DSP_A2
   g_a2_ok = dsp_flexram_ok();
   if (g_a2_ok) dsp_a2_itcm_init();

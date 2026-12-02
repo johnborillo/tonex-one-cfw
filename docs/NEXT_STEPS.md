@@ -61,10 +61,16 @@ bass/treble). Real-flash self-save waits for the supervised test: [EDITOR.md](ED
 - Note: app sessions still use the 120-minute diagnostic timeout (that resets the pedal, which
   then boots NAM from flash).
 
-## 4. Start-up glitch root cause
-Right after the amps first start, the audio output (SAI) FIFO sometimes reports one error and
-the DSP guard trips. The re-arm covers it (a short clean blip at power-up). Find the cause
-(USB activity at start-up is the main suspect) so the start is clean.
+## 4. Start-up glitch root cause: FOUND and fixed (2026-12-01)
+Cause: the USB interrupt ran at priority 0, above the SAI interrupt (1). A USB bus reset (the PC
+enumerating the pedal at plug-in, or a driver restart) runs TinyUSB's reset handler (prime spin,
+clearing its endpoint table in uncached OCRAM): a ~45 us stall of the SAI interrupt (worst ISR
+time 32,300 cycles vs ~3,000 normally). When the SAI interrupt fires the TX FIFO holds only 8
+words (24 pre-filled, 16 consumed = 42 us), RX has 83 us: so one TX underrun (`tx=1 rx=0`,
+`late=0`) -> guard trip -> clean blip -> re-arm. Reproduced on the old firmware with
+`pnputil /restart-device` (1 trip in 3 restarts). Fix (`fw/passthrough/main.c`): SAI priority 0,
+USB 2 (PendSV stays 14). RAM test: 18 restarts with the amps running in stereo, 0 errors, 0 trips.
+The re-arm stays as a safety net.
 
 ## 5. More captures in flash
 The bank area fits about 8 A2-Lite captures (64 KB). Ideas: footswitch or ALT browsing through
