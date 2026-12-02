@@ -68,3 +68,15 @@ read-back, quick save RAM vs flash, refusal after capture upload, older firmware
 - Levels panel: **Master** shows the pedal's normal-layer knobs live (volume, drive, bass, treble; the
   firmware's `CTL` line via `!sCTS`, polled with `!sPRM`), read-only because they follow the knobs'
   physical position. It replaces the old "Input" slider, which was the same master drive.
+
+## Update 2026-12-01: hall modulation and prompt state updates (RAM-tested)
+
+Hall adds `0x36 rev_mod` (percent, default 30), `0x37 rev_mod_rate` (tenths ×, default 10),
+and `0x38 rev_low` (tenths × low decay, default 10). The app shows these only for Hall and
+supported firmware. Missing parameters in older saves restore the registry defaults; unknown
+IDs stay ignored. Reset effects also remains compatible with firmware lacking these controls.
+
+The `MTR chg=` counter triggers immediate `sPRM` + `sCTS` reads instead of the 1 s poll;
+old firmware still polls. Sliders debounce at 40 ms. Long binary uploads explicitly reject live
+edits while owning the console, preserving frame CRCs. The user approved the RAM session's
+sound and responsiveness. Details and measurements: [EFFECTS.md](EFFECTS.md), [NAM_APP.md](NAM_APP.md).

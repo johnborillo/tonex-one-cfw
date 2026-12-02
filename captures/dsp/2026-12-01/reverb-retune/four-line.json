@@ -1,0 +1,96 @@
+{
+  "elf": "reverb-retune.elf",
+  "deadline_cycles": 400000,
+  "live": {},
+  "bench": {},
+  "probes": null,
+  "effects_on": {
+    "hall_neutral": {
+      "blocks": 12027,
+      "proc_avg": 267007,
+      "proc_max": 270453,
+      "isr_avg": 3396,
+      "isr_max": 3614,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 67.61325
+    },
+    "hall_mod100": {
+      "blocks": 11938,
+      "proc_avg": 274089,
+      "proc_max": 277402,
+      "isr_avg": 3405,
+      "isr_max": 3574,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 69.3505
+    },
+    "hall_max": {
+      "blocks": 11843,
+      "proc_avg": 275433,
+      "proc_max": 280234,
+      "isr_avg": 3418,
+      "isr_max": 3562,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 70.0585
+    },
+    "spring": {
+      "blocks": 11823,
+      "proc_avg": 265102,
+      "proc_max": 268727,
+      "isr_avg": 3421,
+      "isr_max": 3514,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 67.18175
+    },
+    "spring_max": {
+      "blocks": 11959,
+      "proc_avg": 265039,
+      "proc_max": 268321,
+      "isr_avg": 3421,
+      "isr_max": 3534,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 67.08025
+    }
+  },
+  "reverb_check": {
+    "frames": 24000,
+    "crc": "3083273e"
+  },
+  "spring_check": {
+    "frames": 24000,
+    "crc": "24ad455c"
+  },
+  "effects_passed": false,
+  "elf_sha256": "46b04bd8f070bf4c6a73df8511ca5a17ade665e4cf041cd437adff42fc78963f",
+  "modulated_lines": 4,
+  "flash_written": false
+}

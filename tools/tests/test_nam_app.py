@@ -5,6 +5,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.request
 import zlib
@@ -51,17 +52,30 @@ class FakePedal:
         self.lock = threading.Lock()
         self.frame = None
         self.registry = None          # None = older firmware without the parameter registry
+        self.change_counter = None    # None = firmware before the chg= meter extension
         self.ps_seq = 0
         self.pedal_mode = False
         self.ctl = {'on': 1, 'vol': 0, 'drive': 0, 'bass': 0, 'treble': 0, 'frozen': 0}   # master knobs (vol 0.1 dB, rest half-dB)
 
     # pyserial surface
-    in_waiting = 0
+    @property
+    def in_waiting(self):
+        return len(self.out)
+
+    def read(self, size):
+        with self.lock:
+            if not self.out:
+                suffix = '' if self.change_counter is None else f' chg={self.change_counter}'
+                self._emit('MTR in=040000 l=020000 r=010000 clips=0' + suffix)
+            part = bytes(self.out[:size])
+            del self.out[:size]
+            return part
 
     def readline(self):
         with self.lock:
             if not self.out:
-                self._emit('MTR in=040000 l=020000 r=010000 clips=0')
+                suffix = '' if self.change_counter is None else f' chg={self.change_counter}'
+                self._emit('MTR in=040000 l=020000 r=010000 clips=0' + suffix)
             i = self.out.find(b'\n')
             line, self.out[:] = bytes(self.out[:i + 1]), self.out[i + 1:]
             return line
@@ -131,6 +145,7 @@ class FakePedal:
     def enable_registry(self):
         import pedal_settings as ps
         self.registry = {k: v[3] for k, v in ps.PARAMS.items()}
+        self.change_counter = 0
 
     def _prm(self):
         self._emit('PRM ' + ' '.join(f'{k:02x}={v}' for k, v in sorted(self.registry.items())))
@@ -141,6 +156,8 @@ class FakePedal:
             pid, v = int(t[1:3], 16), int(t[3:7], 16)
             v = v - 65536 if v >= 32768 else v
             if ps.valid(pid, v):
+                if self.change_counter is not None and self.registry.get(pid) != v:
+                    self.change_counter = (self.change_counter + 1) & 0xFFFFFFFF
                 self.registry[pid] = v
             self._prm()
             return
@@ -281,7 +298,109 @@ class AppWithFakePedalTest(unittest.TestCase):
         self.pedal.state['device'] = 'nam'
 
     def tearDown(self):
+        self.pedal.stop.set()
+        if self.pedal.thread.is_alive():
+            self.pedal.thread.join(2)
         self.tmp.cleanup()
+
+    def test_meter_change_refreshes_without_one_second_poll(self):
+        self.fake.enable_registry()
+        self.fake.change_counter = 0xFFFFFFFF
+        self.pedal._send('sPRM')
+        self.pedal._readline()
+        while 'chg' not in self.pedal.state['meters']:
+            self.pedal._readline()
+        self.pedal.refresh_requested = False
+        self.pedal.last_prm = time.monotonic()
+        self.fake.registry[0x12] = 37
+        self.fake.ctl['bass'] = -4
+        self.fake.change_counter = 0             # uint32 wrap is a change
+        self.pedal.start()
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            s = self.pedal.snapshot()
+            if s['params'].get('a_bass') == 3.7 and s['master'].get('bass_db') == -2:
+                break
+            time.sleep(0.005)
+        self.assertEqual(s['params']['a_bass'], 3.7)
+        self.assertEqual(s['master']['bass_db'], -2)
+        # Stable chg => no idle registry traffic, including beyond the old 1 s interval.
+        count = self.fake.writes.count(b'!sPRM!sCTS')
+        time.sleep(1.05)
+        self.assertEqual(self.fake.writes.count(b'!sPRM!sCTS'), count)
+        self.fake.change_counter = 1
+        deadline = time.monotonic() + 0.5
+        while self.fake.writes.count(b'!sPRM!sCTS') == count and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertGreater(self.fake.writes.count(b'!sPRM!sCTS'), count)
+
+    def test_buffered_reader_retains_multiple_and_partial_lines(self):
+        self.fake.out = bytearray(b'PRM 36=45\r\nCTL on=1 frozen=1 vol=0 drive=0 bass=0 treble=0\r\nMTR in=040000')
+        self.assertEqual(self.pedal._readline(), 'PRM 36=45')
+        self.assertEqual(self.pedal.state['params']['rev_mod'], 45)
+        self.assertEqual(self.pedal._readline(), 'CTL on=1 frozen=1 vol=0 drive=0 bass=0 treble=0')
+        self.assertTrue(self.pedal.state['master']['frozen'])
+        self.fake.out.extend(b' l=020000 r=010000 clips=0 chg=42\r\n')
+        self.assertTrue(self.pedal._readline().startswith('MTR '))
+        self.assertEqual(self.pedal.state['meters']['chg'], 42)
+
+    def test_old_firmware_falls_back_to_polling(self):
+        self.fake.enable_registry(); self.fake.change_counter = None
+        self.pedal._send('sPRM'); self.pedal._readline()
+        self.fake.registry[0x12] = 42
+        self.pedal.last_prm = time.monotonic() - 1.01
+        self.pedal.start()
+        deadline = time.monotonic() + 0.5
+        while self.pedal.snapshot()['params'].get('a_bass') != 4.2 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertEqual(self.pedal.snapshot()['params']['a_bass'], 4.2)
+        self.assertIn(b'!sPRM!sCTS', self.fake.writes)
+
+    def test_live_jobs_run_before_normal_queue(self):
+        order = []
+        normal = self.pedal.submit('Normal', lambda: order.append('normal'))
+        live = self.pedal.submit('Live', lambda: order.append('live'), live=True)
+        self.pedal.start()
+        live.result(1); normal.result(1)
+        self.assertEqual(order, ['live', 'normal'])
+
+    def test_upload_rejects_live_tokens_without_corrupting_frame(self):
+        capture = a2_capture('Slow upload')
+        entry = self.lib.add(capture, 'slow.nam')
+        entered, release = threading.Event(), threading.Event()
+        write = self.fake.write
+
+        def slow_write(data):
+            if self.fake.frame and len(data) == 256:
+                entered.set()
+                if not release.wait(2):
+                    raise TimeoutError('test did not release upload')
+            return write(data)
+
+        self.fake.write = slow_write
+        upload = self.pedal.submit('Uploading capture', self.pedal.job_load_slot, 0, entry['id'])
+        self.pedal.start()
+        try:
+            self.assertTrue(entered.wait(1))
+            live = self.pedal.submit('Setting', self.pedal.job_param, 'rev_mod', 60, live=True)
+            with self.assertRaisesRegex(ValueError, 'Busy uploading'):
+                live.result(0.1)
+        finally:
+            release.set()
+        upload.result(3)
+        # The fake accepts a frame only after checking its full payload CRC, then commits it.
+        self.assertEqual(self.fake.slots[0]['name'], 'Slow upload')
+        self.assertFalse(self.fake.inbuf)
+        self.assertIsNone(self.fake.frame)
+        self.assertNotIn(b'!#36003c', self.fake.writes)
+
+    def test_reset_works_with_pre_modulation_firmware(self):
+        self.fake.enable_registry()
+        for pid in (0x36, 0x37, 0x38):
+            del self.fake.registry[pid]
+        self.pedal._send('sPRM'); self.pedal._readline()
+        self.pedal.job_fx_reset()
+        self.assertFalse(any(pid in self.fake.registry for pid in (0x36, 0x37, 0x38)))
 
     def test_library_add_rename_remove_and_rejects_non_a2(self):
         entry = self.lib.add(a2_capture('Plexi'), 'plexi.nam')
@@ -435,6 +554,8 @@ class AppWithFakePedalTest(unittest.TestCase):
         self.assertEqual(self.lib.get(a['id'])['output_db'], -2.7)
         # reset all effects
         self.pedal.job_param('rev_on', 1); self.pedal.job_param('rev_type', 1); self.pedal.job_param('comp_ratio', 8)
+        self.pedal.job_param('rev_mod', 60); self.pedal.job_param('rev_mod_rate', 2.3); self.pedal.job_param('rev_low', 1.5)
+        self.assertEqual((self.fake.registry[0x36], self.fake.registry[0x37], self.fake.registry[0x38]), (60, 23, 15))
         self.pedal.job_fx_reset()
         import pedal_settings as ps
         self.assertTrue(all(self.fake.registry[k] == d[3] for k, d in ps.PARAMS.items() if 0x20 <= k <= 0x3F))
@@ -485,6 +606,7 @@ class AppWithFakePedalTest(unittest.TestCase):
             self.assertEqual(ctx.exception.code, 403)
         finally:
             server.shutdown()
+            server.server_close()
             self.pedal.stop.set()
 
 

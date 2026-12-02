@@ -47,6 +47,12 @@ void sim_reset(void) { memset(nor, 0xFF, sizeof nor); budget = -1; cut = 0; eras
 void sim_fill(unsigned char v) { memset(nor, v, sizeof nor); }
 unsigned sim_erases(unsigned s) { return erases[s & 1u]; }
 unsigned char *sim_area(void) { return nor; }
+int restore_param(unsigned bank, unsigned id) {
+  ps_settings s;
+  const pp_def *d = pp_find(id);
+  if (!d || !ps_load(nor, bank, &s)) return -9999;
+  return ps_param_value(&s, d);
+}
 
 /* the 9 registry params from (mode, v[8] = A level/drive/bass/treble, B level/drive/bass/treble) */
 static const uint8_t ids[8] = {PP_A_LEVEL, PP_A_DRIVE, PP_A_BASS, PP_A_TREBLE, PP_B_LEVEL, PP_B_DRIVE, PP_B_BASS, PP_B_TREBLE};

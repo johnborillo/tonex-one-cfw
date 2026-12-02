@@ -1026,13 +1026,13 @@ static void dsp_meter_tick(uint32_t now) {   /* main loop, thread mode */
   last = now;
   uint32_t in = g_mtr_in, l = g_mtr_l, r = g_mtr_r;   /* a peak landing between read and clear is lost: fine for meters */
   g_mtr_in = 0; g_mtr_l = 0; g_mtr_r = 0;
-  char line[96];
+  char line[128];
 #ifdef TONEX_A2_RUNTIME
   /* + compressor gain reduction (0.1 dB, <= 0) and gate state, for the editor's dynamics display */
   int gr = g_comp_on ? (int)(g_comp_s.gr * 10.0f - 0.5f) : 0;
-  int n = snprintf(line, sizeof line, "MTR in=%06lx l=%06lx r=%06lx clips=%lu gr=%d gate=%d\r\n",
+  int n = snprintf(line, sizeof line, "MTR in=%06lx l=%06lx r=%06lx clips=%lu gr=%d gate=%d chg=%lu\r\n",
                    (unsigned long)in, (unsigned long)l, (unsigned long)r, (unsigned long)g_ring.clips, gr,
-                   g_gate_on ? (g_gate_s.open ? 1 : 0) : -1);
+                   g_gate_on ? (g_gate_s.open ? 1 : 0) : -1, (unsigned long)g_control_chg);
 #else
   int n = snprintf(line, sizeof line, "MTR in=%06lx l=%06lx r=%06lx clips=%lu\r\n",
                    (unsigned long)in, (unsigned long)l, (unsigned long)r, (unsigned long)g_ring.clips);

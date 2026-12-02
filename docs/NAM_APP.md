@@ -3,7 +3,47 @@
 Local app for the user's PC: a Python helper (`deskkit/nam_app.py`) drives the pedal
 and serves a browser UI (`deskkit/nam_app.html`) at `http://127.0.0.1:8765` (bound to
 localhost only). Double-click **`NAM App.bat`** in the desk kit (`%USERPROFILE%\tonex`).
-Everything is RAM firmware: unplugging the pedal always returns to stock ToneX.
+The app connects to installed NAM firmware or a RAM test session. Unplugging after a RAM test
+returns to the installed firmware.
+
+## Live state and hall controls (2026-12-01)
+
+The latest combined RAM trial includes the wider two-line hall and retuned spring; the
+user confirmed **"Both are better"**. The complete host suite now passes **168 tests**.
+See [EFFECTS.md](EFFECTS.md) for current CPU measurements and image hashes. The audition
+used Mod 60% / rate 1.5× / low 1× without saving; registry defaults remain 30% / 1× / 1×.
+The Phase 1 app measurements below were taken during the preceding hall trial and still
+apply to the unchanged app implementation.
+
+The updated Python app and combined hall firmware passed host and RAM tests. The user
+confirmed that the hall sounds good and knobs/sliders respond promptly. Not installed yet;
+the native Tauri Mac/Windows port is still pending.
+
+- The firmware publishes a wrapping `chg=<uint32>` counter in its existing 20 Hz `MTR` lines.
+  Registry writes, knob pickup changes, mode/bypass/layer/freeze changes and master volume
+  ramp changes advance it. The worker requests `sPRM` and `sCTS` immediately on a new counter.
+  Stable counters produce no periodic registry reads. Older firmware keeps the 1 s fallback.
+- Serial input is buffered in chunks (including multiple complete and partial lines), avoiding
+  Python's byte-at-a-time Windows `readline` overhead. SSE snapshots run at 20 Hz, slider
+  debounce is 40 ms, and live edits have a priority queue. Short jobs do not disable live controls.
+- Binary upload/reconnect jobs exclusively own the serial worker. Live edits during these jobs
+  are disabled in the UI or immediately rejected with “Busy uploading or reconnecting”. They
+  never wait behind a multi-minute upload or interleave with `!U` / `!u` frame bytes. The
+  single worker remains the only serial owner; pending change reads wait for a console boundary.
+- Hall-only sliders: Mod 0–100%, Rate 0.1–3×, Low decay 0.5–2×. The user selected defaults
+  30%, 1×, 1×. Older firmware hides unsupported controls; Reset effects resets only supported IDs.
+- Physical Windows test: 20 freeze/unfreeze changes (no explicit state read per change) reached
+  the backend in **54.7 ms average, 94 ms maximum**, compared with 78.1 / 187 ms before buffered
+  reads. Browser delivery adds up to the 50 ms SSE interval; this is a backend measurement,
+  not a measured end-to-end UI latency. Evidence: `captures/dsp/2026-12-01/hall-live/live-state.json`.
+- **149 host tests passed in the initial combined trial**, including changed-counter refresh and wrap, no idle polling with
+  new firmware, older-firmware polling, priority jobs, partial/multiple serial lines, upload CRC
+  safety and immediate rejection, effect resets, and localhost HTTP routes.
+
+During the current RAM test, open `NAM App.bat` and connect to the running pedal. “Start NAM”
+still loads the kit's existing `passthrough-nam.elf`; it has not been replaced with the new image.
+Commit and slot A install require separate explicit user requests. Firmware installs remain in
+the Python CLI. Next: Tauri stage 1 (live controls), then byte-exact capture upload, then calibration.
 
 Firmware: runtime A2 image `passthrough-nam.elf` (built with
 `python3 tools/build_audio.py --dsp-a2 --output .../passthrough-nam.elf`; SHA256 in

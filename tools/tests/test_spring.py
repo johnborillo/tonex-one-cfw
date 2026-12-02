@@ -38,11 +38,13 @@ def reference(l, r, g, lp, wet):
 
 
 class Spring(unittest.TestCase):
+    DEFINES = ['-DSPRING_ORIGINAL']
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         lib = Path(cls.tmp.name) / 'sp.so'
-        subprocess.run(['cc', '-std=c11', '-O2', '-ffp-contract=fast', '-mfma', '-Wall', '-Wextra', '-Werror', '-shared', '-fPIC',
+        subprocess.run(['cc', '-std=c11', '-O2', '-ffp-contract=fast', '-mfma', '-Wall', '-Wextra', '-Werror', '-Wfloat-equal',
+                        *getattr(cls, 'DEFINES', ()), '-shared', '-fPIC',
                         '-I', str(ROOT / 'fw/dsp'), str(Path(__file__).with_name('spring_host.c')), '-o', str(lib)], check=True)
         c = cls.c = ctypes.CDLL(str(lib))
         c.sp_init.argtypes = [ctypes.c_float] * 3

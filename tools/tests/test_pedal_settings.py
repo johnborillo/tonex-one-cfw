@@ -145,5 +145,16 @@ class Settings(unittest.TestCase):
         c = {enum[k]: (name, int(lo), int(hi), int(d)) for k, lo, hi, d, name in rows}
         self.assertEqual(c, ps.PARAMS)
 
+    def test_old_v3_save_restores_new_hall_defaults(self):
+        old = {k: d[3] for k, d in ps.PARAMS.items() if k < 0x36}
+        old[0x32] = 35
+        rec = ps.encode(ps.Settings(params=old, bank_crc=BANK), 1)
+        for i, b in enumerate(rec):
+            self.c.sim_area().contents[i] = b
+        for pid, value in ((0x36, 30), (0x37, 10), (0x38, 10), (0x32, 35)):
+            self.assertEqual(self.c.restore_param(BANK, pid), value)
+        self.assertEqual(ps.to_value('rev_mod_rate', 2.3), (0x37, 23))
+        self.assertEqual(ps.to_value('rev_low', 1.5), (0x38, 15))
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,5 +1,31 @@
 **Handed to Codex (2026-12-01):** reverb upgrades + faster/native app: [2026-12-01-codex-handoff-reverb-app.md](2026-12-01-codex-handoff-reverb-app.md).
 
+**Current focus: sound retune (2026-12-01).** The wider hall and less metallic spring are
+implemented and RAM-tested. The user confirmed **"Both are better"**. Hall depth is now
+±48 samples with two moving lines: the four-line version exceeded the 70% CPU limit, so the
+handoff's first fallback was used. Maximum physical CPU: **68.76% hall / 67.08% spring** with
+stereo amps, gate, compressor and physical controls active; zero late/guard/RX/TX errors.
+Both effects match host diagnostics exactly on the chip; **168 host tests pass**.
+See [EFFECTS.md](EFFECTS.md) for settings, hashes and evidence. Runtime audition settings
+were Mod 60%, rate 1.5×, low 1×; registry defaults remain 30%, 1×, 1×. Nothing was saved.
+
+**App progress:** Part B Phase 1 Python responsiveness is implemented and RAM-tested with
+the new firmware. Knobs/sliders were confirmed prompt; change-counter readback measured
+54.7 ms average / 94 ms maximum at the backend. See [NAM_APP.md](NAM_APP.md).
+
+**Awaiting explicit requests:** commit(s), then a slot A install with `flash_install.py`; no
+commits, flash writes, or pushes have been made. Current local prepared image:
+`/tmp/nam-a-reverb-retune.bin`, SHA256
+`fdb43950805a308421eb8354e89ab881fa0d9adfb000a6e8b507582cb8a09588`.
+The earlier `nam-a-hall-live.bin` is superseded. Installed firmware remains the version
+recorded in [FLASH_INSTALL_PLAN.md](FLASH_INSTALL_PLAN.md). After an approved install,
+verify a power cycle restores settings and update that installed hash. The desk kit's
+**Start NAM** still loads its older ELF; connect to the current RAM session for this trial.
+
+**Still to implement:** Part B Phase 2 native Tauri app in `app/`, live control first, then
+capture upload with Python byte-vector conformance, then calibration; Mac availability needs
+checking before its attended test. Python app remains supported. NAM Full and delay stay shelved.
+
 # Next steps (written 2026-11-30)
 
 State today: the pedal powers up as NAM from flash with your saved stereo amps. The knobs,

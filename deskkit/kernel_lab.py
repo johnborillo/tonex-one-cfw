@@ -40,6 +40,10 @@ def main():
     ap.add_argument('--output-dir', type=Path, required=True)
     ap.add_argument('--seconds', type=float, default=4.0, help='live measurement per mask and mode')
     ap.add_argument('--skip-baseline', action='store_true')
+    ap.add_argument('--effects-only', action='store_true', help='hall/spring regression and maximum settings, live CPU and CRCs with production kernel mask 0x7f')
+    ap.add_argument('--expect-hall-crc', help='host hall CRC (hex) to require during effects acceptance')
+    ap.add_argument('--expect-spring-crc', help='host spring CRC (hex) to require during effects acceptance')
+    ap.add_argument('--no-load', action='store_true', help='use an already RAM-loaded lab image')
     a = ap.parse_args()
     a.output_dir.mkdir(parents=True, exist_ok=False)
     log, result = [], {'elf': a.elf, 'deadline_cycles': DEADLINE, 'live': {}, 'bench': {}, 'probes': None}
@@ -75,7 +79,8 @@ def main():
         save()
 
     # 2. lab image
-    loader.load(a.elf)
+    if not a.no_load:
+        loader.load(a.elf)
     s = open_port()
     try:
         send(s, 'O0', '~48', wait=2.5)
@@ -86,6 +91,57 @@ def main():
         if not m or m.group(1) != 'ok':
             raise SystemExit('needs your capture bank in flash: ' + bank[-200:])
         stereo_ok = m.group(3) == '2'
+        if a.effects_only:
+            if not stereo_ok:
+                raise SystemExit('effects acceptance needs captures in both A and B')
+            send(s, 'sO7f', 'sA2S', 'r0', 'm1', 'sCT1', '#200001', '#280001', '#300001', '#350000', wait=1.5)
+            cases = (
+                ('hall_neutral', 0, 0, 10, 25, 6, -8),
+                ('hall_mod100', 0, 100, 10, 25, 6, -8),
+                ('hall_max', 0, 100, 20, 100, 20, 0),
+                ('spring', 1, 100, 20, 25, 4, -8),
+                ('spring_max', 1, 100, 20, 100, 20, 0),
+            )
+            for name, kind, mod, low, decay, tone, mix in cases:
+                send(s, f'#35{kind:04x}', f'#36{mod:04x}', '#37001e', f'#38{low:04x}',
+                     f'#32{decay:04x}', f'#33{tone:04x}', f'#31{mix & 0xffff:04x}', '#340027', 'i000', wait=a.seconds)
+                text = send(s, 'sVST', wait=0.5) + send(s, 'Q', wait=1.0)
+                ks = re.findall(r'^KS [^\r\n]+', text, re.M)
+                if not ks:
+                    raise SystemExit('no KS line during effects test')
+                f = fields(ks[-1])
+                rec = {k: int(f[k]) for k in ('blocks', 'proc_avg', 'proc_max', 'isr_avg', 'isr_max', 'late', 'guard')}
+                errors = re.findall(r'err rx=(\d+) tx=(\d+)', text)
+                rec['audio_errors'] = [int(v) for v in errors[-1]] if errors else None
+                rec['opts'] = f['opts']
+                rec['max_percent'] = 100 * rec['proc_max'] / DEADLINE
+                result.setdefault('effects_on', {})[name] = rec
+                print(name, json.dumps(rec), flush=True)
+                save()
+            check = send(s, 'sVRV', wait=2.0)
+            crc = re.search(r'RVCHK frames=(\d+) mod=50 rate=10 low=15 crc=([0-9a-f]+)', check)
+            result['reverb_check'] = {'frames': int(crc[1]), 'crc': crc[2]} if crc else None
+            check = send(s, 'sVSP', wait=2.0)
+            sp = re.search(r'SPCHK frames=(\d+) decay=25 tone=5000 crc=([0-9a-f]+)', check)
+            result['spring_check'] = {'frames': int(sp[1]), 'crc': sp[2]} if sp else None
+            crc_ok = bool(crc and sp)
+            for expected, record in ((a.expect_hall_crc, result['reverb_check']),
+                                     (a.expect_spring_crc, result['spring_check'])):
+                if expected:
+                    crc_ok &= bool(record) and int(record['crc'], 16) == int(expected, 16)
+            # Start the attended audition on the moderate wider hall; output stays muted.
+            send(s, '#350000', '#36003c', '#37000f', '#38000a', '#320019', '#330006',
+                 '#31fff8', '#34000f', 'sMT1', wait=0.3)
+            print('hall CRC:', result['reverb_check'], 'spring CRC:', result['spring_check'], flush=True)
+            result['effects_passed'] = crc_ok and all(
+                r['max_percent'] <= 70 and not r['late'] and not r['guard'] and r['audio_errors'] == [0, 0]
+                for r in result['effects_on'].values())
+            save()
+            print('EFFECTS ACCEPTANCE:', 'PASS' if result['effects_passed'] else 'FAIL', flush=True)
+            print('Saved:', a.output_dir / 'summary.json', flush=True)
+            if not result['effects_passed']:
+                raise SystemExit(1)
+            return
         for mode in (('stereo', ['sA2S', 'r0', 'm1']) if stereo_ok else None, ('mono', ['sU0S', 'sA2L', 'r0', 'm1'])):
             if not mode:
                 continue
@@ -144,7 +200,7 @@ def main():
         save()
     finally:
         try:
-            send(s, 'sO00', 'O0', wait=0.3)
+            send(s, 'sO7f' if a.effects_only else 'sO00', 'O0', wait=0.3)
         except Exception:
             pass
         s.close()

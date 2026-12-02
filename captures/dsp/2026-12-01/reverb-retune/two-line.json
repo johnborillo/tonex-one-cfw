@@ -1,0 +1,100 @@
+{
+  "elf": "reverb-retune-two.elf",
+  "deadline_cycles": 400000,
+  "live": {},
+  "bench": {},
+  "probes": null,
+  "effects_on": {
+    "hall_neutral": {
+      "blocks": 12039,
+      "proc_avg": 265624,
+      "proc_max": 269090,
+      "isr_avg": 3396,
+      "isr_max": 3494,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 67.2725
+    },
+    "hall_mod100": {
+      "blocks": 11960,
+      "proc_avg": 269141,
+      "proc_max": 272465,
+      "isr_avg": 3405,
+      "isr_max": 3498,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 68.11625
+    },
+    "hall_max": {
+      "blocks": 11902,
+      "proc_avg": 271690,
+      "proc_max": 275051,
+      "isr_avg": 3418,
+      "isr_max": 3514,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 68.76275
+    },
+    "spring": {
+      "blocks": 11875,
+      "proc_avg": 265054,
+      "proc_max": 268219,
+      "isr_avg": 3421,
+      "isr_max": 3542,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 67.05475
+    },
+    "spring_max": {
+      "blocks": 11960,
+      "proc_avg": 265050,
+      "proc_max": 268336,
+      "isr_avg": 3421,
+      "isr_max": 3518,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 67.084
+    }
+  },
+  "reverb_check": {
+    "frames": 24000,
+    "crc": "64bb0357"
+  },
+  "spring_check": {
+    "frames": 24000,
+    "crc": "24ad455c"
+  },
+  "effects_passed": true,
+  "elf_sha256": "e7746fc54211aca20ff25aeed6ea5fef3fb064483f34dd13dce885547438a98f",
+  "modulated_lines": 2,
+  "depth_max_samples": 48,
+  "physical_controls_active": true,
+  "host_hall_crc": "64bb0357",
+  "host_spring_crc": "24ad455c",
+  "flash_written": false
+}

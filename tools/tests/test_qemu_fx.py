@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 @unittest.skipUnless(shutil.which('qemu-system-arm') and shutil.which('arm-none-eabi-gcc'), 'needs qemu-system-arm + arm-none-eabi-gcc')
 class QemuFx(unittest.TestCase):
     def test_effects_bit_identical_on_m7(self):
-        for fx in ('reverb', 'spring', 'gate', 'comp'):
-            r = subprocess.run([sys.executable, str(ROOT / 'tools/qemu_a2/fx_cost.py'), fx, '--frames', '9600'],
+        for fx in ('reverb', 'reverb_mod', 'reverb_wide', 'spring', 'spring_candidate', 'gate', 'comp'):
+            r = subprocess.run([sys.executable, str(ROOT / 'tools/qemu_a2/fx_cost.py'), fx, '--frames', '24000' if fx in ('reverb_mod', 'reverb_wide', 'spring_candidate') else '9600'],
                                capture_output=True, text=True, timeout=600)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(r.stdout.count('bit-identical to x86: yes'), 2, r.stdout)

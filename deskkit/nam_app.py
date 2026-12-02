@@ -117,6 +117,8 @@ def apply_line(state, line):
             m['gr'] = int(f['gr']) / 10                                # compressor gain reduction, dB (<= 0)
         if f.get('gate', '').lstrip('-').isdigit():
             m['gate'] = int(f['gate'])                                 # 1 open, 0 closed, -1 off
+        if f.get('chg', '').isdigit() and int(f['chg']) <= 0xFFFFFFFF:
+            m['chg'] = int(f['chg'])
         state['calibration']['peak'] = max(state['calibration'].get('peak', -120.0), m['in'])
         return True
     if line.startswith('DSP '):
@@ -333,6 +335,8 @@ class Pedal:
         self.state = new_state()
         self.state_lock = threading.Lock()
         self.jobs = queue.Queue()
+        self.live_jobs = queue.Queue()
+        self.refresh_requested = False
         self.serial = None
         self.pending = b''
         self.stop = threading.Event()
@@ -350,9 +354,13 @@ class Pedal:
         s['runtime'] = bool(s['slots'])          # runtime-slot firmware answers A2SLOT
         return s
 
-    def submit(self, name, fn, *args):
+    def submit(self, name, fn, *args, live=False):
         future = concurrent.futures.Future()
-        self.jobs.put((name, fn, args, future))
+        with self.state_lock:
+            if live and self.state.get('live_blocked'):
+                future.set_exception(ValueError('Busy uploading or reconnecting; try again when it finishes'))
+                return future
+            (self.live_jobs if live else self.jobs).put((name, fn, args, future))
         return future
 
     # --- worker internals
@@ -366,7 +374,10 @@ class Pedal:
 
     def _line(self, line):
         with self.state_lock:
+            old = self.state['meters'].get('chg')
             apply_line(self.state, line)
+            if line.startswith('MTR ') and self.state['meters'].get('chg') != old:
+                self.refresh_requested = True
 
     def _send(self, *tokens):
         if not self.serial:
@@ -382,12 +393,14 @@ class Pedal:
         raise TimeoutError('pedal did not confirm the change')
 
     def _readline(self):
-        part = self.serial.readline()
-        self.pending += part
-        if not self.pending.endswith(b'\n'):
+        if b'\n' not in self.pending:
+            # pyserial's inherited readline reads one byte at a time on Windows. Drain
+            # available bytes in one operation and retain any complete following lines.
+            self.pending += self.serial.read(min(4096, max(1, self.serial.in_waiting)))
+        if b'\n' not in self.pending:
             return None
-        line = self.pending.decode('ascii', errors='replace').strip()
-        self.pending = b''
+        raw, self.pending = self.pending.split(b'\n', 1)
+        line = raw.decode('ascii', errors='replace').strip()
         if line:
             self._line(line)
         return line or None
@@ -400,6 +413,9 @@ class Pedal:
                 pass
         self.serial = None
         self.pending = b''
+        self.refresh_requested = False
+        with self.state_lock:
+            self.state['meters'].pop('chg', None)
 
     def _open(self):
         import serial
@@ -407,7 +423,7 @@ class Pedal:
         port = desk_load.port_for(0xcafe)
         if not port:
             return False
-        self.serial = serial.Serial(port, 115200, timeout=0.05, write_timeout=5)
+        self.serial = serial.Serial(port, 115200, timeout=0.01, write_timeout=5)
         self.serial.dtr = True
         return True
 
@@ -427,20 +443,36 @@ class Pedal:
             self._close()
             self._set(device='absent', message=f'USB: {error}')
 
+    def _refresh_state(self):
+        # Called only at a console boundary on the serial worker, never inside an upload.
+        if self.serial and (self.refresh_requested or (self.state.get('params')
+                and 'chg' not in self.state['meters'] and time.monotonic() - self.last_prm > 1.0)):
+            self.refresh_requested = False
+            self.last_prm = time.monotonic()
+            self._send('sPRM', 'sCTS')
+
     def _run(self):
         last_detect = 0.0
         while not self.stop.is_set():
+            if self.refresh_requested:
+                try:
+                    self._refresh_state()
+                except Exception:
+                    self._close()
+                    self._set(device='absent', message='Pedal disconnected')
             try:
-                name, fn, args, future = self.jobs.get(timeout=0.02)
+                try:
+                    name, fn, args, future = self.live_jobs.get_nowait()
+                except queue.Empty:
+                    name, fn, args, future = self.jobs.get(timeout=0.005)
             except queue.Empty:
                 if self.serial:
                     try:
                         for _ in range(40):
-                            if self._readline() is None and not self.serial.in_waiting:
+                            self._readline()
+                            self._refresh_state()
+                            if b'\n' not in self.pending and not self.serial.in_waiting:
                                 break
-                        if self.state.get('params') and time.monotonic() - self.last_prm > 1.0:
-                            self.last_prm = time.monotonic()
-                            self._send('sPRM', 'sCTS')  # pick up tweaks made with the pedal's knobs (amp + master)
                     except Exception:
                         self._close()
                         self._set(device='absent', message='Pedal disconnected')
@@ -448,14 +480,25 @@ class Pedal:
                     last_detect = time.monotonic()
                     self._detect()
                 continue
-            self._set(busy=name, error=None)
+            exclusive = fn.__name__ in {'job_load_slot', 'job_rename', 'job_remove_slot',
+                                        'job_start_nam', 'job_back_to_tonex', 'job_save_to_pedal'}
+            self._set(busy=name, error=None, live_blocked=exclusive)
+            if exclusive:
+                # The worker is the sole serial owner. Reject queued live edits before a
+                # binary frame starts; tokens can never enter a !U/!u payload.
+                while True:
+                    try:
+                        _, _, _, waiting = self.live_jobs.get_nowait()
+                    except queue.Empty:
+                        break
+                    waiting.set_exception(ValueError('Busy uploading or reconnecting; try again when it finishes'))
             try:
                 future.set_result(fn(*args))
             except Exception as error:
                 self._set(error=str(error))
                 future.set_exception(error)
             finally:
-                self._set(busy=None)
+                self._set(busy=None, live_blocked=False)
 
     # --- jobs (worker thread only)
     def job_start_nam(self):
@@ -660,7 +703,8 @@ class Pedal:
         import pedal_settings as ps
         if not self._params_ok():
             raise ValueError('this firmware has no effects')
-        want = {pid: d[3] for pid, d in ps.PARAMS.items() if 0x20 <= pid <= 0x3F}
+        want = {pid: d[3] for pid, d in ps.PARAMS.items()
+                if 0x20 <= pid <= 0x3F and d[0] in self.state['params']}
         self._send(*[ps.set_token(pid, v) for pid, v in sorted(want.items())])
         self._wait_params(want)
         return self.state['params']
@@ -851,7 +895,7 @@ def make_handler(pedal, page):
                     while True:
                         self.wfile.write(b'data: ' + json.dumps(pedal.snapshot()).encode() + b'\n\n')
                         self.wfile.flush()
-                        time.sleep(0.1)
+                        time.sleep(0.05)
                 except (BrokenPipeError, ConnectionResetError, OSError):
                     return
             else:
@@ -901,7 +945,9 @@ def make_handler(pedal, page):
                 if self.path not in routes:
                     return self._json(404, {'error': 'not found'})
                 label, fn, fn_args, timeout = routes[self.path]
-                result = pedal.submit(label, fn, *fn_args).result(timeout=timeout)
+                result = pedal.submit(label, fn, *fn_args, live=self.path in {
+                    '/api/param', '/api/amp', '/api/mode', '/api/bypass', '/api/mute', '/api/output', '/api/trim'
+                }).result(timeout=timeout)
                 return self._json(200, {'ok': True, 'result': result})
             except concurrent.futures.TimeoutError:
                 return self._json(504, {'error': 'pedal did not answer in time'})

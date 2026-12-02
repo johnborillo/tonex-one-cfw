@@ -31,6 +31,7 @@ static void dsp_led_tick(uint32_t now) {
 }
 
 static void dsp_ctl_start(void) {
+  g_control_chg++;
   IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B0_05_GPIO1_IO05, 0U);           /* control supply, as IK's bootloader */
   GPIO1->DR |= 1u << 5; GPIO1->GDIR |= 1u << 5;
   IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B0_04_GPIO1_IO04, 0U); IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B0_04_GPIO1_IO04, 0x20B0u);
@@ -57,6 +58,7 @@ static void dsp_ctl_start(void) {
   dsp_led_tick(now);
 }
 static void dsp_ctl_stop(void) {
+  g_control_chg++;
   g_ctl_on = false; g_vol_gain = 1.0f; g_eq_on = false; g_bass_hd = g_treble_hd = 0; g_a2_trim_hd = 0;
   g_amp_bass_t[0] = g_amp_bass_t[1] = g_amp_treble_t[0] = g_amp_treble_t[1] = 0; g_layer = PC_LAYER_NORMAL;
   g_frozen = false;
@@ -84,6 +86,7 @@ static void dsp_ctl_tick(uint32_t now) {
   float t = g_vol_target_db < -60.0f ? -60.0f : g_vol_target_db, c = g_vol_cur_db;
   if (c < t) c = c + 0.5f > t ? t : c + 0.5f;          /* ramp <= 0.5 dB per 5 ms */
   else if (c > t) c = c - 0.5f < t ? t : c - 0.5f;
+  if ((int)(c * 10.0f) != (int)(g_vol_cur_db * 10.0f)) g_control_chg++;
   g_vol_cur_db = c;
   g_vol_gain = (g_vol_target_db <= PC_MUTE_DB && c <= -60.0f) ? 0.0f : pc_db_to_gain(c);
   dsp_led_tick(now);

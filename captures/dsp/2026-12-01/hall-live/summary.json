@@ -1,0 +1,63 @@
+{
+  "elf": "hall-live.elf",
+  "deadline_cycles": 400000,
+  "live": {},
+  "bench": {},
+  "probes": null,
+  "effects_on": {
+    "hall_neutral": {
+      "blocks": 12058,
+      "proc_avg": 262963,
+      "proc_max": 266595,
+      "isr_avg": 3400,
+      "isr_max": 3526,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 66.64875
+    },
+    "hall_mod100": {
+      "blocks": 12006,
+      "proc_avg": 270308,
+      "proc_max": 273847,
+      "isr_avg": 3409,
+      "isr_max": 3534,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 68.46175
+    },
+    "hall_max": {
+      "blocks": 11925,
+      "proc_avg": 272852,
+      "proc_max": 276510,
+      "isr_avg": 3421,
+      "isr_max": 3550,
+      "late": 0,
+      "guard": 0,
+      "audio_errors": [
+        0,
+        0
+      ],
+      "opts": "7f",
+      "max_percent": 69.1275
+    }
+  },
+  "reverb_check": {
+    "frames": 24000,
+    "crc": "d751f7ff"
+  },
+  "effects_passed": true,
+  "elf_sha256": "9ec8a0fed34aeb327a47608978d6d85f4ae7710983fe5b9171e24b6af29e81e1",
+  "image_a_sha256": "157ca53128160b0c619d86c37a2ccf41900e2aba0aed9ec6b40d4fb643f1f5c4",
+  "host_reverb_crc": "d751f7ff",
+  "flash_written": false
+}

@@ -23,6 +23,7 @@ enum {
   PP_GATE_ON = 0x20, PP_GATE_THR = 0x21, PP_GATE_RANGE = 0x22,
   PP_COMP_ON = 0x28, PP_COMP_THR = 0x29, PP_COMP_RATIO = 0x2A, PP_COMP_MAKEUP = 0x2B,
   PP_REV_ON = 0x30, PP_REV_MIX = 0x31, PP_REV_DECAY = 0x32, PP_REV_TONE = 0x33, PP_REV_PRE = 0x34, PP_REV_TYPE = 0x35,
+  PP_REV_MOD = 0x36, PP_REV_MOD_RATE = 0x37, PP_REV_LOW = 0x38,
 };
 typedef struct { uint8_t id; int16_t min, max, def; const char *name; } pp_def;
 static const pp_def pp_defs[] = {
@@ -33,6 +34,7 @@ static const pp_def pp_defs[] = {
   {PP_COMP_ON, 0, 1, 0, "comp_on"}, {PP_COMP_THR, -60, 0, -24, "comp_threshold"}, {PP_COMP_RATIO, 1, 20, 4, "comp_ratio"},
   {PP_COMP_MAKEUP, 0, 24, 0, "comp_makeup"},
   {PP_REV_ON, 0, 1, 0, "rev_on"}, {PP_REV_MIX, -40, 0, -12, "rev_mix"}, {PP_REV_DECAY, 2, 100, 18, "rev_decay"},
+  {PP_REV_MOD, 0, 100, 30, "rev_mod"}, {PP_REV_MOD_RATE, 1, 30, 10, "rev_mod_rate"}, {PP_REV_LOW, 5, 20, 10, "rev_low"},
   {PP_REV_TONE, 1, 20, 6, "rev_tone"}, {PP_REV_PRE, 0, 39, 10, "rev_predelay"}, {PP_REV_TYPE, 0, 1, 0, "rev_type"},
 };
 #define PP_COUNT (sizeof pp_defs / sizeof pp_defs[0])

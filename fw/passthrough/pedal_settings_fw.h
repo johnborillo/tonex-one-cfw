@@ -44,12 +44,16 @@ static bool dsp_param_get(unsigned id, int *v) {
     case PP_REV_MIX: *v = g_rev_mix; return true;
     case PP_REV_DECAY: *v = g_rev_decay; return true;
     case PP_REV_TONE: *v = g_rev_tone; return true;
+    case PP_REV_MOD: *v = g_rev_mod; return true;
+    case PP_REV_MOD_RATE: *v = g_rev_mod_rate; return true;
+    case PP_REV_LOW: *v = g_rev_low; return true;
     case PP_REV_PRE: *v = g_rev_pre; return true;
     default: return false;
   }
 }
 static bool dsp_param_set(unsigned id, int v) {
   if (!pp_valid(id, v)) return false;
+  int old = 0; bool had = dsp_param_get(id, &old);
   unsigned amp = (id & 0x08u) ? 1u : 0u;
   switch (id) {
     case PP_MODE:
@@ -73,9 +77,13 @@ static bool dsp_param_set(unsigned id, int v) {
     case PP_REV_MIX: g_rev_mix = (int8_t)v; dsp_fx_update(); break;
     case PP_REV_DECAY: g_rev_decay = (int8_t)v; dsp_fx_update(); break;
     case PP_REV_TONE: g_rev_tone = (int8_t)v; dsp_fx_update(); break;
+    case PP_REV_MOD: g_rev_mod = (int8_t)v; dsp_fx_update(); break;
+    case PP_REV_MOD_RATE: g_rev_mod_rate = (int8_t)v; dsp_fx_update(); break;
+    case PP_REV_LOW: g_rev_low = (int8_t)v; dsp_fx_update(); break;
     case PP_REV_PRE: g_rev_pre = (int8_t)v; dsp_fx_update(); break;
     default: return false;
   }
+  if (!had || old != v) g_control_chg++;
   if (g_layer != PC_LAYER_NORMAL) dsp_ctl_set_layer(g_layer);    /* knobs pick up the new values */
   return true;
 }
@@ -99,10 +107,10 @@ static bool dsp_ps_apply(const uint8_t *area) {
   ps_settings st;
   if (g_bank_result != A2_BANK_OK || !ps_load(area, g_bank_crc, &st)) return false;
   for (unsigned pass = 0; pass < 2; pass++)          /* values first, then the effect switches; the mode last */
-    for (unsigned i = 0; i < st.count; i++) {
-      unsigned id = st.id[i];
+    for (unsigned i = 0; i < PP_COUNT; i++) {
+      unsigned id = pp_defs[i].id;
       bool sw = id == PP_GATE_ON || id == PP_COMP_ON || id == PP_REV_ON;
-      int v = st.version == 2u && pp_is_amp_db(id) ? 5 * st.val[i] : st.val[i];   /* v2: half-dB */
+      int v = ps_param_value(&st, &pp_defs[i]);
       if (id != PP_MODE && id != PP_BYPASS && sw == (pass == 1u)) (void)dsp_param_set(id, v);
     }
   int16_t m;

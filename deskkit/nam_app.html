@@ -11,6 +11,7 @@
     --meter-lo: #4cc38a; --meter-mid: #f0c43a; --meter-hi: #e5534b;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
   header { display: flex; align-items: center; gap: 12px; padding: 14px 20px;
@@ -217,6 +218,9 @@
           <div class="row"><label>Mix</label><input type="range" data-param="rev_mix" min="-40" max="0" step="1" data-unit=" dB"><span class="val"></span></div>
           <div class="row"><label>Decay</label><input type="range" data-param="rev_decay" min="0.2" max="10" step="0.1" data-unit=" s"><span class="val"></span></div>
           <div class="row"><label>Tone</label><input type="range" data-param="rev_tone" min="1" max="20" step="1" data-unit=" kHz"><span class="val"></span></div>
+          <div class="row" data-hall><label>Mod</label><input type="range" data-param="rev_mod" min="0" max="100" step="1" data-unit="%"><span class="val"></span></div>
+          <div class="row" data-hall><label>Rate</label><input type="range" data-param="rev_mod_rate" min="0.1" max="3" step="0.1" data-unit="×"><span class="val"></span></div>
+          <div class="row" data-hall><label>Low decay</label><input type="range" data-param="rev_low" min="0.5" max="2" step="0.1" data-unit="×"><span class="val"></span></div>
           <div class="row"><label>Pre-delay</label><input type="range" data-param="rev_predelay" min="0" max="39" step="1" data-unit=" ms"><span class="val"></span></div>
           <div class="note">After the amp. Wide stereo even with one amp.</div></div>
       </div>
@@ -308,7 +312,8 @@ function render() {
   $('mute').className = ui.muted ? 'muted' : 'on';
   $('bypass').textContent = ui.bypass ? 'Bypass on' : 'Bypass off';
   $('bypass').className = ui.bypass ? 'on' : '';
-  for (const id of ['mute', 'bypass', 'out', 'calibrate']) $(id).disabled = !live || busy;
+  for (const id of ['mute', 'bypass', 'out']) $(id).disabled = !live || !!S.live_blocked;
+  $('calibrate').disabled = !live || busy;
   $('bypass').disabled = $('bypass').disabled || !ui.mode;
   if (document.activeElement !== $('out')) $('out').value = ui.output_db || 0;
   renderMaster(S.master || {}, live);
@@ -319,7 +324,7 @@ function render() {
   for (const b of document.querySelectorAll('#modes button')) {
     const m = b.dataset.mode, s = S.slots || {};
     const ok = m === 'stereo' ? (s[0] && s[0].valid && s[1] && s[1].valid) : (s[m === 'a' ? 0 : 1] || {}).valid;
-    b.disabled = !live || busy || !ok;
+    b.disabled = !live || !!S.live_blocked || !ok;
     b.className = ui.mode === m ? 'active' : '';
   }
   for (const i of [0, 1]) renderSlot(i);
@@ -341,15 +346,18 @@ function renderFx() {
   if (!has) return;
   for (const b of document.querySelectorAll('[data-toggle]')) {
     const on = !!P[b.dataset.toggle];
-    b.textContent = on ? 'On' : 'Off'; b.className = on ? 'on' : ''; b.disabled = !!S.busy;
+    b.textContent = on ? 'On' : 'Off'; b.className = on ? 'on' : ''; b.disabled = !!S.live_blocked;
   }
   for (const r of document.querySelectorAll('[data-param]')) {
     if (P[r.dataset.param] !== undefined && document.activeElement !== r) r.value = P[r.dataset.param];
     r.nextElementSibling.textContent = Number(r.value) + r.dataset.unit;
-    r.disabled = !!S.busy || (r.dataset.param === 'rev_predelay' && P.rev_type === 1);   /* springs have no pre-delay */
+    r.disabled = !!S.live_blocked || (r.dataset.param === 'rev_predelay' && P.rev_type === 1);   /* springs have no pre-delay */
   }
   for (const b of document.querySelectorAll('[data-revtype]')) {
-    b.className = Number(b.dataset.revtype) === (P.rev_type || 0) ? 'active' : ''; b.disabled = !!S.busy;
+    b.className = Number(b.dataset.revtype) === (P.rev_type || 0) ? 'active' : ''; b.disabled = !!S.live_blocked;
+  }
+  for (const row of document.querySelectorAll('[data-hall]')) {
+    row.hidden = P.rev_type === 1 || P[row.querySelector('[data-param]').dataset.param] === undefined;
   }
   $('fxreset').disabled = !!S.busy;
   drawComp();
@@ -407,7 +415,7 @@ function renderSlot(i) {
     const v = live[r.dataset.kind] !== undefined ? live[r.dataset.kind] : (cap && cap[r.dataset.kind] !== undefined ? cap[r.dataset.kind] : 0);
     if (document.activeElement !== r) r.value = v;
     r.nextElementSibling.textContent = fmtDb(Number(r.value), 1);
-    r.disabled = !usable || !!S.busy;
+    r.disabled = !usable || !!S.live_blocked;
   }
   const acts = el.querySelector('.acts');
   acts.innerHTML = '';
@@ -505,7 +513,7 @@ function renderMaster(m, live) {
 let outTimer = null;
 $('out').oninput = () => {
   $('out-v').textContent = fmtDb(Number($('out').value), 1);
-  clearTimeout(outTimer); outTimer = setTimeout(() => api('/api/output', { db: Number($('out').value) }), 120);
+  clearTimeout(outTimer); outTimer = setTimeout(() => api('/api/output', { db: Number($('out').value) }), 40);
 };
 const ampTimers = {};
 for (const r of document.querySelectorAll('.amp input')) {
@@ -513,7 +521,7 @@ for (const r of document.querySelectorAll('.amp input')) {
     r.nextElementSibling.textContent = fmtDb(Number(r.value), 1);
     const key = r.dataset.slot + r.dataset.kind;
     clearTimeout(ampTimers[key]);
-    ampTimers[key] = setTimeout(() => api('/api/amp', { slot: Number(r.dataset.slot), [r.dataset.kind]: Number(r.value) }), 150);
+    ampTimers[key] = setTimeout(() => api('/api/amp', { slot: Number(r.dataset.slot), [r.dataset.kind]: Number(r.value) }), 40);
   };
 }
 const fxTimers = {};
@@ -521,7 +529,7 @@ for (const r of document.querySelectorAll('[data-param]')) {
   r.oninput = () => {
     r.nextElementSibling.textContent = Number(r.value) + r.dataset.unit;
     clearTimeout(fxTimers[r.dataset.param]);
-    fxTimers[r.dataset.param] = setTimeout(() => api('/api/param', { name: r.dataset.param, value: Number(r.value) }), 120);
+    fxTimers[r.dataset.param] = setTimeout(() => api('/api/param', { name: r.dataset.param, value: Number(r.value) }), 40);
   };
 }
 $('fxreset').onclick = () => { if (confirm('Reset gate, compressor and reverb to their defaults (all off)?')) api('/api/fx/reset'); };

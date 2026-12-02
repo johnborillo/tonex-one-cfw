@@ -24,6 +24,7 @@ __attribute__((section(".itcm_bss"), aligned(8))) static sp_state g_spr_s;   /* 
 static volatile unsigned g_rev_type;     /* 0 hall (reverb.h), 1 spring (spring.h) */
 static int8_t g_gate_thr = -60, g_gate_range = -40, g_comp_thr = -24, g_comp_ratio = 4, g_comp_makeup = 0;
 static int8_t g_rev_mix = -12, g_rev_decay = 18, g_rev_tone = 6, g_rev_pre = 10;
+static int8_t g_rev_mod = 30, g_rev_mod_rate = 10, g_rev_low = 10;
 static float g_fx_in[DSP_BLOCK_FRAMES];
 static volatile int g_fx_wide;           /* SAI: right word from the second output channel */
 static unsigned g_fx_wide_count;         /* PendSV: consecutive blocks with the second channel written */
@@ -38,7 +39,7 @@ static void dsp_fx_update(void) {
   dyn_comp_set(&g_comp_p[n], (float)g_comp_thr, (float)g_comp_ratio, 6.0f, 5.0f, 120.0f, (float)g_comp_makeup, fs);
   __DSB(); g_comp_cur = n;
   n = g_rev_cur ^ 1u;
-  rv_set(&g_rev_p[n], 0.1f * (float)g_rev_decay, 1000.0f * (float)g_rev_tone, (float)g_rev_mix, (float)g_rev_pre, fs);
+  rv_set_hall(&g_rev_p[n], 0.1f * (float)g_rev_decay, 1000.0f * (float)g_rev_tone, (float)g_rev_mix, (float)g_rev_pre, fs, (float)g_rev_mod, 0.1f * (float)g_rev_mod_rate, 0.1f * (float)g_rev_low);
   __DSB(); g_rev_cur = n;
   n = g_spr_cur ^ 1u;
   sp_set(&g_spr_p[n], 0.1f * (float)g_rev_decay, 1000.0f * (float)g_rev_tone, (float)g_rev_mix, fs);

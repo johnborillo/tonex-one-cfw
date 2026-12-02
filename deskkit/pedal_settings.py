@@ -18,11 +18,12 @@ PARAMS = {
     0x20: ('gate_on', 0, 1, 0), 0x21: ('gate_threshold', -90, -20, -60), 0x22: ('gate_range', -80, -6, -40),
     0x28: ('comp_on', 0, 1, 0), 0x29: ('comp_threshold', -60, 0, -24), 0x2A: ('comp_ratio', 1, 20, 4), 0x2B: ('comp_makeup', 0, 24, 0),
     0x30: ('rev_on', 0, 1, 0), 0x31: ('rev_mix', -40, 0, -12), 0x32: ('rev_decay', 2, 100, 18), 0x33: ('rev_tone', 1, 20, 6),
+    0x36: ('rev_mod', 0, 100, 30), 0x37: ('rev_mod_rate', 1, 30, 10), 0x38: ('rev_low', 5, 20, 10),
     0x34: ('rev_predelay', 0, 39, 10), 0x35: ('rev_type', 0, 1, 0),
 }
 BY_NAME = {v[0]: k for k, v in PARAMS.items()}
 AMP_DB = {0x10, 0x11, 0x12, 0x13, 0x18, 0x19, 0x1A, 0x1B}          # per-amp dB: 0.1 dB units (half-dB in v2 records)
-TENTHS = AMP_DB | {0x32}                                            # 0.1 units (dB, or s for the reverb decay)
+TENTHS = AMP_DB | {0x32, 0x37, 0x38}                                            # 0.1 units (dB, or s for the reverb decay)
 # the rest are plain integers: on/off, mode, whole dB, ratio, kHz, ms
 MODES = {'a': 1, 'b': 2, 'stereo': 3}
 

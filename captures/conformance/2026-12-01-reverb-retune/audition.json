@@ -1,0 +1,77 @@
+{
+  "source": "backups/a2-runtime-2026-11-30/runtime-match-a.nam",
+  "common_listening_gain": 12.339191366569533,
+  "loudest_peak_dbfs": -3,
+  "clips": {
+    "hall-current-max": [
+      "--reverb",
+      "2.5:-8:6000:15",
+      "--reverb-mod",
+      "100",
+      "--reverb-rate",
+      "3",
+      "--reverb-depth-max",
+      "12",
+      "--reverb-lines",
+      "4"
+    ],
+    "hall-wide-musical": [
+      "--reverb",
+      "2.5:-8:6000:15",
+      "--reverb-depth-max",
+      "48",
+      "--reverb-mod",
+      "60",
+      "--reverb-rate",
+      "1.5",
+      "--reverb-lines",
+      "4"
+    ],
+    "hall-wide-max": [
+      "--reverb",
+      "2.5:-8:6000:15",
+      "--reverb-depth-max",
+      "48",
+      "--reverb-mod",
+      "100",
+      "--reverb-rate",
+      "3",
+      "--reverb-lines",
+      "4"
+    ],
+    "spring-current": [
+      "--spring",
+      "2.5:-8:4000",
+      "--spring-original"
+    ],
+    "spring-coupled": [
+      "--spring",
+      "2.5:-8:4000",
+      "--spring-candidate"
+    ],
+    "hall-ram-two-lines": [
+      "--reverb",
+      "2.5:-8:6000:15",
+      "--reverb-depth-max",
+      "48",
+      "--reverb-lines",
+      "2",
+      "--reverb-mod",
+      "60",
+      "--reverb-rate",
+      "1.5"
+    ]
+  },
+  "pedal_changed": false,
+  "flash_written": false,
+  "spring_candidate": {
+    "stages": 12,
+    "stretch_samples": [
+      3,
+      2
+    ],
+    "coupled_feedback": "orthogonal Hadamard",
+    "output_rotation_degrees": 30,
+    "wet_tone": true
+  }
+}

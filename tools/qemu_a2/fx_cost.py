@@ -14,6 +14,15 @@ EFFECTS = {
     'reverb': ('#include "reverb.h"\nstatic rv_params P; static rv_state S;\n'
                '#define FX_INIT() do { rv_set(&P, 2.5f, 6000.0f, -8.0f, 15.0f, 48000.0f); rv_reset(&S); } while (0)\n'
                '#define FX_PROCESS(l, r, n) rv_process(&P, &S, l, r, n)\n'),
+    'reverb_mod': ('#include "reverb.h"\nstatic rv_params P; static rv_state S;\n'
+               '#define FX_INIT() do { rv_set_hall(&P, 2.5f, 6000.0f, -8.0f, 15.0f, 48000.0f, 50.0f, 1.0f, 1.5f); rv_reset(&S); } while (0)\n'
+               '#define FX_PROCESS(l, r, n) rv_process(&P, &S, l, r, n)\n'),
+    'reverb_wide': ('#define RV_MOD_MAX 48u\n#include "reverb.h"\nstatic rv_params P; static rv_state S;\n'
+               '#define FX_INIT() do { rv_set_hall(&P, 2.5f, 6000.0f, -8.0f, 15.0f, 48000.0f, 100.0f, 3.0f, 2.0f); rv_reset(&S); } while (0)\n'
+               '#define FX_PROCESS(l, r, n) rv_process(&P, &S, l, r, n)\n'),
+    'spring_candidate': ('#include "spring_candidate.h"\nstatic sp_params P; static sp_state S;\n'
+               '#define FX_INIT() do { sp_set(&P, 2.5f, 5000.0f, -8.0f, 48000.0f); sp_reset(&S); } while (0)\n'
+               '#define FX_PROCESS(l, r, n) sp_process(&P, &S, l, r, n)\n'),
     'spring': ('#include "spring.h"\nstatic sp_params P; static sp_state S;\n'
                '#define FX_INIT() do { sp_set(&P, 2.5f, 5000.0f, -8.0f, 48000.0f); sp_reset(&S); } while (0)\n'
                '#define FX_PROCESS(l, r, n) sp_process(&P, &S, l, r, n)\n'),
@@ -49,14 +58,14 @@ def main():
             xs += [r.uniform(-amp, amp), r.uniform(-amp, amp)]
         (D / 'input.bin').write_bytes(struct.pack(f'<{len(xs)}f', *xs))
         (D / 'x86.c').write_text(X86)
-        subprocess.run(['cc', '-std=gnu11', '-O2', '-ffp-contract=fast', '-mfma', '-I', str(D), '-I', str(ROOT / 'fw/dsp'),
+        subprocess.run(['cc', '-std=gnu11', '-O2', '-ffp-contract=fast', '-mfma', '-I', str(D), '-I', str(ROOT / 'fw/dsp'), '-I', str(ROOT / 'tools/tests'),
                         str(D / 'x86.c'), '-o', str(D / 'x86'), '-lm'], check=True)
         subprocess.run([str(D / 'x86')], cwd=d, check=True)
         ref = (D / 'x86.bin').read_bytes()
         ok = True
         for o3 in (False, True):
             elf = D / 'fx.elf'
-            subprocess.run(['arm-none-eabi-gcc', *run.CFLAGS, *(['-DFX_O3'] if o3 else []), '-I', str(D), '-I', str(ROOT / 'fw/dsp'),
+            subprocess.run(['arm-none-eabi-gcc', *run.CFLAGS, *(['-O3', '-DFX_O3'] if o3 else []), '-I', str(D), '-I', str(ROOT / 'fw/dsp'), '-I', str(ROOT / 'tools/tests'),
                             '-T', str(HERE / 'link.ld'), str(HERE / 'start.c'), str(HERE / 'fx_main.c'), '-o', str(elf), '-lm'], check=True)
             env = dict(os.environ)
             cmd = ['qemu-system-arm', '-M', 'mps2-an500', '-cpu', 'cortex-m7', '-nographic', '-monitor', 'none',

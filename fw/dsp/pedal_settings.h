@@ -27,6 +27,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include "pedal_params.h"
 
 #define PS_MAGIC 0x3253504Eu          /* "NPS2" */
 #define PS_VERSION 3u
@@ -69,6 +70,14 @@ static inline bool ps_valid_values(const ps_settings *s) {
 static inline bool ps_get(const ps_settings *s, uint8_t id, int16_t *v) {
   for (unsigned i = 0; i < s->count; i++) if (s->id[i] == id) { *v = s->val[i]; return true; }
   return false;
+}
+/* Restore a known parameter in today's units. Older records omit newer IDs; a missing
+ * or out-of-range value takes the registry default, including when reloading mid-session. */
+static inline int ps_param_value(const ps_settings *s, const pp_def *d) {
+  int16_t stored;
+  if (!ps_get(s, d->id, &stored)) return d->def;
+  int v = s->version == 2u && pp_is_amp_db(d->id) ? 5 * stored : stored;
+  return pp_valid(d->id, v) ? v : d->def;
 }
 /* set (or add) an id's value; false if full */
 static inline bool ps_put(ps_settings *s, uint8_t id, int16_t v) {

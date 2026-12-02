@@ -32,6 +32,7 @@ static const struct { uint32_t mux, pad; GPIO_Type *g; uint8_t bit; } DSP_RC_PAD
 /* ---- pedal controls (pedal mode, or !sCT1 for tests) ---- */
 static void dsp_boot_command(char op);
 static void dsp_cdc_room(uint32_t need);
+static uint32_t g_control_chg;               /* published in the 20 Hz meter stream */
 static bool g_ctl_on;
 static uint32_t g_knob[4];                       /* held raw ADC: big, left, middle, right */
 static pc_footswitch g_fs;
@@ -82,22 +83,29 @@ static void dsp_ctl_apply(unsigned k, bool arm_only) {
   }
   if (arm_only) { pc_pickup_arm(&g_pick[k]); (void)pc_pickup_step(&g_pick[k], knob, cur, eps); return; }
   if (!pc_pickup_step(&g_pick[k], knob, cur, eps)) return;
-  if (g_layer == PC_LAYER_NORMAL && k == 0) { g_vol_target_db = knob; return; }
+  if (g_layer == PC_LAYER_NORMAL && k == 0) {
+    if (knob < g_vol_target_db || knob > g_vol_target_db) { g_vol_target_db = knob; g_control_chg++; }
+    return;
+  }
   int v = (int)knob;
   if (g_layer != PC_LAYER_NORMAL && k < 2) {                       /* per-amp level / drive */
+    int old = k == 0 ? g_slot_out_t[amp] : g_slot_in_t[amp];
+    if (old != 5 * v) g_control_chg++;
     if (k == 0) g_slot_out_t[amp] = (int16_t)(5 * v); else g_slot_in_t[amp] = (int16_t)(5 * v);
     return;
   }
   if (*target == v * scale) return;
-  *target = v * scale;
+  *target = v * scale; g_control_chg++;
   if (k >= 2) dsp_ctl_eq();
 }
 static void dsp_ctl_set_layer(unsigned layer) {
+  if (g_layer != layer) g_control_chg++;
   g_layer = layer;
   for (unsigned k = 0; k < 4; k++) dsp_ctl_apply(k, true);       /* no jumps: pickup per knob */
 }
 static void dsp_ctl_freeze(bool on, uint32_t now) {
   if (on == g_frozen) return;
+  g_control_chg++;
   if (on) {
     if (g_layer != PC_LAYER_NORMAL) g_layer = PC_LAYER_NORMAL;   /* nothing to edit while frozen */
     for (unsigned k = 0; k < 4; k++) g_freeze_ref[k] = g_knob[k];
@@ -120,6 +128,7 @@ static void dsp_ctl_select(unsigned mode) {      /* 1 A, 2 B, 3 stereo */
 static void dsp_ctl_cycle(void) {
   unsigned next = pc_next_mode(g_bank_mode, g_a2_slots.slots[0].valid, g_a2_slots.slots[1].valid);
   if (!next || (next == g_bank_mode && !g_ctl_bypass)) return;
+  g_control_chg++;
   g_ctl_bypass = false;
   g_bank_mode = next;
   dsp_ctl_select(next);
@@ -127,7 +136,7 @@ static void dsp_ctl_cycle(void) {
 }
 static void dsp_ctl_bypass(void) {
   if (!g_bank_mode) return;
-  g_ctl_bypass = !g_ctl_bypass;
+  g_ctl_bypass = !g_ctl_bypass; g_control_chg++;
   if (g_ctl_bypass) { g_proc_nam = 0; g_a2_listen = 0; __DSB(); }   /* clean signal at the same volume */
   else dsp_ctl_select(g_bank_mode);
 }
