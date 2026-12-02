@@ -229,6 +229,18 @@ class PureHelpersTest(unittest.TestCase):
         self.assertEqual(app.gain_from_register(0x22), 0)
         self.assertEqual(app.gain_from_register(0x42), 6)
 
+    def test_help_markdown(self):
+        html = app.markdown_html('## Title\n\nSome **bold** and `code` <script>x</script>\n\n| A | B |\n|---|---|\n| 1 | **2** |\n\n- one\n- two\n  wrapped\n1. first')
+        self.assertIn('<h3>Title</h3>', html)
+        self.assertIn('<b>bold</b>', html); self.assertIn('<code>code</code>', html)
+        self.assertNotIn('<script>', html); self.assertIn('&lt;script&gt;', html)          # escaped, never executed
+        self.assertIn('<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td><b>2</b></td></tr>', html)
+        self.assertIn('<ul><li>one</li><li>two wrapped</li></ul>', html)
+        self.assertIn('<ol><li>first</li></ol>', html)
+        real = app.help_html()                                                              # the repository's GESTURES.md
+        for words in ('Footswitch', 'ALT button', 'Normal layer', 'Amp layer', 'What gets saved', 'LED guide'):
+            self.assertIn(words, real)
+
     def test_status_parsing(self):
         s = app.new_state()
         self.assertTrue(app.apply_line(s, 'MTR in=400000 l=000000 r=7fffff clips=2'))
@@ -440,6 +452,8 @@ class AppWithFakePedalTest(unittest.TestCase):
             self.assertTrue(state['runtime'])
             self.assertEqual(state['library'][0]['name'], 'Web Amp')
             self.assertIn(b'NAM', urllib.request.urlopen(base + '/', timeout=5).read())
+            help_ = json.loads(urllib.request.urlopen(base + '/api/help', timeout=5).read())
+            self.assertIn('Footswitch', help_['html'])
             evil = urllib.request.Request(base + '/api/mute', data=b'{"muted": false}', method='POST',
                                           headers={'Origin': 'https://evil.example', 'Content-Type': 'application/json'})
             with self.assertRaises(urllib.error.HTTPError) as ctx:

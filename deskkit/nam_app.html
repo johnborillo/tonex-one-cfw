@@ -110,6 +110,16 @@
   .modal p { color: var(--muted); }
   .modal .big { font-size: 28px; font-weight: 700; margin: 10px 0; font-variant-numeric: tabular-nums; }
   .modal .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  .modal.wide { width: min(900px, 94vw); max-height: 88vh; display: flex; flex-direction: column; padding: 0; }
+  .modal.wide .help-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  #helpbody { overflow: auto; padding: 4px 20px 20px; line-height: 1.45; }
+  #helpbody h2 { font-size: 20px; margin: 10px 0 4px; } #helpbody h3 { font-size: 15px; margin: 18px 0 6px; color: var(--accent); }
+  #helpbody h4 { font-size: 13px; margin: 14px 0 4px; }
+  #helpbody table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 13px; }
+  #helpbody th, #helpbody td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  #helpbody th { color: var(--muted); font-weight: 600; }
+  #helpbody p, #helpbody li { font-size: 13px; } #helpbody hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
+  #helpbody code { background: #111; padding: 1px 4px; border-radius: 4px; }
   .note { font-size: 12px; color: var(--muted); }
 </style>
 </head>
@@ -118,6 +128,7 @@
   <h1>ToneX One · <span>NAM</span></h1>
   <span id="device" class="pill">searching…</span>
   <span id="msg" class="msg"></span>
+  <button id="helpbtn" title="Footswitch, ALT, knobs, LEDs: what each does">Pedal controls</button>
   <button id="start" class="primary">Start NAM</button>
   <button id="tonex">Back to ToneX</button>
   <button id="savesettings" class="primary" title="The pedal stores its current settings itself: instant, no restart">Save settings</button>
@@ -208,6 +219,12 @@
 </main>
 <footer id="foot"></footer>
 
+<div class="modal-bg" id="help-bg">
+  <div class="modal wide">
+    <div class="help-head"><b>Pedal controls</b><button id="helpclose">Close</button></div>
+    <div id="helpbody">Loading…</div>
+  </div>
+</div>
 <div class="modal-bg" id="cal-bg">
   <div class="modal">
     <h3>Calibrate input</h3>
@@ -435,6 +452,16 @@ const es = new EventSource('/api/events');
 es.onmessage = (ev) => { S = JSON.parse(ev.data); render(); meters(); };
 es.onerror = () => { $('msg').textContent = 'Helper not reachable — is nam_app.py running?'; };
 
+async function showHelp() {
+  $('help-bg').style.display = 'flex';
+  try { $('helpbody').innerHTML = (await (await fetch('/api/help')).json()).html; }
+  catch (e) { $('helpbody').textContent = 'Could not load the cheatsheet: ' + e; }
+}
+function hideHelp() { $('help-bg').style.display = 'none'; }
+$('helpbtn').onclick = showHelp;
+$('helpclose').onclick = hideHelp;
+$('help-bg').onclick = (ev) => { if (ev.target === $('help-bg')) hideHelp(); };
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') hideHelp(); });
 $('start').onclick = () => api('/api/start');
 $('tonex').onclick = () => api('/api/tonex');
 $('savesettings').onclick = () => api('/api/pedal/save_settings');

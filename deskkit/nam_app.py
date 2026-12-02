@@ -744,6 +744,66 @@ class Pedal:
         return {'input_gain_db': int(gain_db), 'session_only': True}
 
 
+# ----------------------------------------------------------------------------- help (pedal cheatsheet)
+
+def _inline(text):
+    """Escaped text with **bold** and `code`."""
+    import html
+    out = html.escape(text, quote=False)
+    out = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', out)
+    return re.sub(r'`([^`]+)`', r'<code>\1</code>', out)
+
+
+def markdown_html(md):
+    """The small Markdown subset GESTURES.md uses: headings, rules, tables, lists, paragraphs."""
+    out, para, lines, i = [], [], md.splitlines(), 0
+    def flush():
+        if para:
+            out.append('<p>' + _inline(' '.join(para)) + '</p>'); para.clear()
+    while i < len(lines):
+        line = lines[i].rstrip()
+        if not line.strip():
+            flush(); i += 1; continue
+        m = re.match(r'^(#{1,3}) (.*)', line)
+        if m:
+            flush(); n = len(m.group(1)) + 1
+            out.append(f'<h{n}>{_inline(m.group(2))}</h{n}>'); i += 1; continue
+        if line.strip() == '---':
+            flush(); out.append('<hr>'); i += 1; continue
+        if line.startswith('|'):
+            flush(); rows = []
+            while i < len(lines) and lines[i].startswith('|'):
+                cells = [c.strip() for c in lines[i].strip().strip('|').split('|')]
+                if not all(re.fullmatch(r':?-{3,}:?', c) for c in cells):
+                    rows.append(cells)
+                i += 1
+            head, body = rows[0], rows[1:]
+            out.append('<table><thead><tr>' + ''.join(f'<th>{_inline(c)}</th>' for c in head) + '</tr></thead><tbody>' +
+                       ''.join('<tr>' + ''.join(f'<td>{_inline(c)}</td>' for c in r) + '</tr>' for r in body) + '</tbody></table>')
+            continue
+        m = re.match(r'^(- |\d+\. )(.*)', line)
+        if m:
+            flush(); tag = 'ol' if m.group(1)[0].isdigit() else 'ul'; items = []
+            marker = r'^\d+\. ' if tag == 'ol' else r'^- '                  # a change of list type starts a new list
+            while i < len(lines) and re.match(marker, lines[i]):
+                items.append(re.sub(r'^(- |\d+\. )', '', lines[i].rstrip())); i += 1
+                while i < len(lines) and lines[i].startswith('  ') and lines[i].strip():   # wrapped item
+                    items[-1] += ' ' + lines[i].strip(); i += 1
+            out.append(f'<{tag}>' + ''.join(f'<li>{_inline(t)}</li>' for t in items) + f'</{tag}>')
+            continue
+        para.append(line.strip()); i += 1
+    flush()
+    return '\n'.join(out)
+
+
+def help_html():
+    """The pedal cheatsheet: GESTURES.md next to this app (desk kit) or in the repository's docs."""
+    for path in (HERE / 'GESTURES.md', HERE.parent / 'docs' / 'GESTURES.md'):
+        if path.exists():
+            return markdown_html(path.read_text(encoding='utf-8'))
+    return '<p>GESTURES.md was not found next to nam_app.py.</p>'
+
+
 # ----------------------------------------------------------------------------- HTTP
 
 def make_handler(pedal, page):
@@ -767,6 +827,8 @@ def make_handler(pedal, page):
                 self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+            elif self.path == '/api/help':
+                self._json(200, {'html': help_html()})
             elif self.path == '/api/state':
                 self._json(200, pedal.snapshot())
             elif self.path == '/api/events':
