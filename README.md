@@ -199,5 +199,17 @@ read-back.
 See [CONTRIBUTING.md](CONTRIBUTING.md): the safety rules for flash-writing code, the determinism
 rules for audio, and how to report hardware testing. CI builds the firmware and runs the host tests on every PR.
 
+## Credit
+Forks, ports and derived firmware are welcome. If you build on this work, please:
+- keep the [LICENSE](LICENSE) file and its copyright line (the MIT license requires this in
+  copies and substantial portions);
+- say so in your README or release notes, with a link back, for example:
+  > Based on [tonex-one-cfw](https://github.com/johnborillo/tonex-one-cfw) by johnborillo.
+- for papers, videos or write-ups, use **Cite this repository** on the GitHub page
+  ([CITATION.cff](CITATION.cff)).
+
+The hardware findings in [FINDINGS.md](FINDINGS.md) took a teardown, a logic analyzer and a lot
+of probing. If they save you that work, a mention is appreciated.
+
 ## License
 MIT ([LICENSE](LICENSE)). NAM reference code attribution: [fw/dsp/NOTICE.md](fw/dsp/NOTICE.md).

@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you fork this project or build on it, please credit it as below and link back to the repository."
+title: "tonex-one-cfw: NAM firmware for the IK Multimedia ToneX One"
+type: software
+authors:
+  - alias: johnborillo
+repository-code: "https://github.com/johnborillo/tonex-one-cfw"
+url: "https://github.com/johnborillo/tonex-one-cfw"
+license: MIT
+date-released: 2026-12-02
+keywords:
+  - neural-amp-modeler
+  - nam
+  - tonex
+  - guitar-pedal
+  - custom-firmware
+  - imxrt1062
