@@ -98,5 +98,9 @@ Full procedure and the safety gates behind it: [docs/FLASH_INSTALL_PLAN.md](docs
 - [docs/OPTIMIZATION.md](docs/OPTIMIZATION.md) covers the NAM kernel work on the Cortex-M7.
 - [docs/RESEARCH_INDEX.md](docs/RESEARCH_INDEX.md) is the research index.
 
+## Contributing
+See [CONTRIBUTING.md](CONTRIBUTING.md): the safety rules for flash-writing code, the determinism
+rules for audio, and how to report hardware testing. CI builds the firmware and runs the host tests on every PR.
+
 ## License
 MIT ([LICENSE](LICENSE)). NAM reference code attribution: [fw/dsp/NOTICE.md](fw/dsp/NOTICE.md).

@@ -1,0 +1,60 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Tools (host C compiler, ARM GCC + QEMU for the bit-exactness tests)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
+          python -m pip install numpy
+      - name: Host tests
+        run: python -m unittest discover -s tools/tests -p 'test_*.py' -v
+
+  firmware:
+    runs-on: ubuntu-24.04
+    env:
+      TINYUSB_REV: 40b179720fc349e534452040b242c9c575a9a038   # see fw/BUILD.md
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: ARM toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi make
+          arm-none-eabi-gcc --version | head -1
+      - name: TinyUSB (pinned) + local patch + NXP dependencies
+        run: |
+          git clone --filter=blob:none https://github.com/hathach/tinyusb.git fw/tinyusb
+          git -C fw/tinyusb checkout "$TINYUSB_REV"
+          git -C fw/tinyusb apply --whitespace=nowarn ../patches/tinyusb-local.patch
+          (cd fw/tinyusb && python tools/get_deps.py imxrt)
+      - name: Build the pedal firmware (A2 runtime)
+        run: |
+          python tools/build_audio.py --dsp-a2 --output nam-a.elf 2>&1 | tee build.log
+          # our sources must build warning-free (one known TinyUSB-template redeclaration excepted)
+          if grep -E "examples/device/passthrough/src/.*warning" build.log | grep -v "redundant redeclaration of 'dsp_cdc_room'"; then
+            echo "::error::new compiler warnings in the firmware sources"; exit 1
+          fi
+          python tools/make_nam_image.py nam-a.elf nam-a.bin
+          sha256sum nam-a.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ github.sha }}
+          path: |
+            nam-a.elf
+            nam-a.bin

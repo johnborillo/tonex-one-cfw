@@ -84,7 +84,9 @@ def main():
         shutil.copyfile(source,example/'src'/source.name)
     # Copying main every time also forces recompilation after header/flag changes.
     # This TinyUSB make setup did not rebuild main on a header-only change.
-    flags='-DPROBE_SKIP_MPU'+(' -DTONEX_NAM_BENCH' if args.nam_bench else '')+(' -DTONEX_DSP' if args.dsp else '')+(' -DTONEX_DSP_NAM' if args.dsp_nam else '')\
+    # Strip the checkout location from __FILE__ (NXP driver asserts): same sources -> same image
+    # from any folder or machine (CI included).
+    flags=f'-ffile-prefix-map={ROOT}/= -DPROBE_SKIP_MPU'+(' -DTONEX_NAM_BENCH' if args.nam_bench else '')+(' -DTONEX_DSP' if args.dsp else '')+(' -DTONEX_DSP_NAM' if args.dsp_nam else '')\
          +(' -DTONEX_DSP_A2' if args.dsp_a2 or args.dsp_a2_full_synth else '')\
          +(' -DTONEX_A2_RUNTIME -I'+str(ROOT/'fw/tinyusb/hw/mcu/nxp/mcux-devices-rt/RT1060/MIMXRT1062/drivers/romapi') if runtime_a2 else '')\
          +(' -DTONEX_A2_SYNTH -DNAM_A2_C=8' if args.dsp_a2_full_synth else '')
