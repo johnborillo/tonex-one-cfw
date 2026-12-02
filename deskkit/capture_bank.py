@@ -13,6 +13,7 @@ MAGIC, VERSION, HDR = 0x3142434E, 1, 64
 ENTRY = 4 + META.size + WEIGHT_BYTES + 8
 REGION = 0x10000
 FLASH_ADDR = 0x60180000
+IR_OFFSET = 0x8000                     # cab IR block (fw/dsp/ir_store.h)
 MODES = {None: 0, 'a': 1, 'b': 2, 'stereo': 3}
 
 
@@ -68,7 +69,14 @@ def parse(blob):
             raise ValueError(f'bad entry {k}')
         entries.append(dict(slot=slot, input_db=ih / 2, output_db=oh / 2, **decode_metadata(p[4:4 + META.size])))
     rev = {v: k for k, v in MODES.items()}
-    return {'empty': False, 'mode': rev[mode], 'output_db': out_hd / 2, 'trim_db': trim_hd / 2, 'entries': entries}
+    out = {'empty': False, 'mode': rev[mode], 'output_db': out_hd / 2, 'trim_db': trim_hd / 2, 'entries': entries}
+    if len(blob) > IR_OFFSET and blob[IR_OFFSET:IR_OFFSET + 4] != b'\xff' * 4:   # cab IRs (ir_files.py)
+        import ir_files
+        if any(b != 0xFF for b in blob[HDR + count * ENTRY:IR_OFFSET]):
+            raise ValueError('bytes between the captures and the IR block')
+        irs = ir_files.parse_block(blob[IR_OFFSET:0xE000], struct.unpack('<I', blob[60:64])[0])
+        out['irs'] = {'ab'[k]: v for k, v in irs.items()}
+    return out
 
 
 def from_library(library, mode=None, output_db=0.0, trim_db=0.0):
