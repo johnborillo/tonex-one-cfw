@@ -119,24 +119,11 @@ static void dsp_lab_reverb(void) {
                    RV_CHECK_FRAMES, (unsigned long)crc);
   dsp_lab_send(line, n);
 }
-#include "spring_check.h"
-static void dsp_lab_spring(void) {
-  if (!g_a2_ok) return;
-  bool on = g_rev_on;
-  g_rev_on = false; __DSB();
-  uint32_t crc = sp_check(&g_spr_s);
-  sp_reset(&g_spr_s); __DSB(); g_rev_on = on;
-  char line[96];
-  int n = snprintf(line, sizeof line, "SPCHK frames=%u decay=25 tone=5000 crc=%08lx\r\n",
-                   SP_CHECK_FRAMES, (unsigned long)crc);
-  dsp_lab_send(line, n);
-}
 static void dsp_lab_command(const char *w) {          /* w = the 3 characters after !s */
   int v = dsp_hex2(w + 1);
   if (w[0] == 'O' && v >= 0) { nam_a2_opts = (uint32_t)v; dsp_lab_stats(); }
   else if (w[0] == 'Q' && v >= 0) dsp_lab_bench((uint32_t)v);
   else if (w[0] == 'V' && w[1] == 'S' && w[2] == 'T') dsp_lab_stats();
-  else if (w[0] == 'V' && w[1] == 'S' && w[2] == 'P') dsp_lab_spring();
   else if (w[0] == 'V' && w[1] == 'R' && w[2] == 'V') dsp_lab_reverb();
   else if (w[0] == 'V' && w[1] == 'P' && w[2] == 'R') dsp_lab_probe();
 }

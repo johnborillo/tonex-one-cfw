@@ -9,7 +9,9 @@
  *   0x20-0x22   gate: on (0/1), threshold (dBFS), range (dB)
  *   0x28-0x2B   compressor: on, threshold (dBFS), ratio (x:1), makeup (dB)
  *   0x30-0x34   reverb: on, mix (wet level dB), decay (0.1 s), tone (kHz, 20 = bright), pre-delay (ms)
- *   0x35        reverb type (0 hall, 1 spring) */
+ *   0x35        reserved: reverb type (was 0 hall, 1 spring; the spring was removed 2026-12-02).
+ *               Range 0..0, so a saved 1 restores the default (hall) and the rest of the record loads.
+ *               Not reported in !sPRM and not saved. */
 #ifndef TONEX_PEDAL_PARAMS_H
 #define TONEX_PEDAL_PARAMS_H
 #include <stdbool.h>
@@ -35,7 +37,7 @@ static const pp_def pp_defs[] = {
   {PP_COMP_MAKEUP, 0, 24, 0, "comp_makeup"},
   {PP_REV_ON, 0, 1, 0, "rev_on"}, {PP_REV_MIX, -40, 0, -12, "rev_mix"}, {PP_REV_DECAY, 2, 100, 18, "rev_decay"},
   {PP_REV_MOD, 0, 100, 30, "rev_mod"}, {PP_REV_MOD_RATE, 1, 30, 10, "rev_mod_rate"}, {PP_REV_LOW, 5, 20, 10, "rev_low"},
-  {PP_REV_TONE, 1, 20, 6, "rev_tone"}, {PP_REV_PRE, 0, 39, 10, "rev_predelay"}, {PP_REV_TYPE, 0, 1, 0, "rev_type"},
+  {PP_REV_TONE, 1, 20, 6, "rev_tone"}, {PP_REV_PRE, 0, 39, 10, "rev_predelay"}, {PP_REV_TYPE, 0, 0, 0, "rev_type"},
 };
 #define PP_COUNT (sizeof pp_defs / sizeof pp_defs[0])
 static inline const pp_def *pp_find(unsigned id) {

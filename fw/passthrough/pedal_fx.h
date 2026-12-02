@@ -12,16 +12,12 @@
  * back the same way, so it never plays a stale block. */
 #include "dynamics.h"
 #include "reverb.h"
-#include "spring.h"
 
 static volatile bool g_gate_on, g_comp_on, g_rev_on;
 static dyn_gate_params g_gate_p[2]; static dyn_comp_params g_comp_p[2]; static rv_params g_rev_p[2];
 static volatile unsigned g_gate_cur, g_comp_cur, g_rev_cur;
 static dyn_gate_state g_gate_s; static dyn_comp_state g_comp_s;
 __attribute__((section(".itcm_bss"), aligned(8))) static rv_state g_rev_s;   /* 74 KB, FlexRAM-checked use */
-static sp_params g_spr_p[2]; static volatile unsigned g_spr_cur;
-__attribute__((section(".itcm_bss"), aligned(8))) static sp_state g_spr_s;   /* ~16 KB: spring reverb */
-static volatile unsigned g_rev_type;     /* 0 hall (reverb.h), 1 spring (spring.h) */
 static int8_t g_gate_thr = -60, g_gate_range = -40, g_comp_thr = -24, g_comp_ratio = 4, g_comp_makeup = 0;
 static int8_t g_rev_mix = -12, g_rev_decay = 18, g_rev_tone = 6, g_rev_pre = 10;
 static int8_t g_rev_mod = 30, g_rev_mod_rate = 10, g_rev_low = 10;
@@ -41,9 +37,6 @@ static void dsp_fx_update(void) {
   n = g_rev_cur ^ 1u;
   rv_set_hall(&g_rev_p[n], 0.1f * (float)g_rev_decay, 1000.0f * (float)g_rev_tone, (float)g_rev_mix, (float)g_rev_pre, fs, (float)g_rev_mod, 0.1f * (float)g_rev_mod_rate, 0.1f * (float)g_rev_low);
   __DSB(); g_rev_cur = n;
-  n = g_spr_cur ^ 1u;
-  sp_set(&g_spr_p[n], 0.1f * (float)g_rev_decay, 1000.0f * (float)g_rev_tone, (float)g_rev_mix, fs);
-  __DSB(); g_spr_cur = n;
 }
 /* thread mode: switch an effect on/off; its state starts clean when switched on */
 static void dsp_fx_enable(unsigned which, bool on) {
@@ -52,15 +45,8 @@ static void dsp_fx_enable(unsigned which, bool on) {
   else if (which == 1u) { if (on && !g_comp_on) dyn_comp_reset(&g_comp_s); g_comp_on = on; }
   else if (on && !g_rev_on) {
     if (!g_a2_ok) return;                                   /* reverb state lives in ITCM (FlexRAM-checked) */
-    rv_reset(&g_rev_s); sp_reset(&g_spr_s); __DSB(); g_rev_on = true;
+    rv_reset(&g_rev_s); __DSB(); g_rev_on = true;
   } else if (!on) g_rev_on = false;
-}
-
-/* thread mode: hall (0) or spring (1); the newly chosen one starts with a clean tail */
-static void dsp_fx_set_type(unsigned type) {
-  if (type > 1u || type == g_rev_type) return;
-  if (g_a2_ok) { if (type) sp_reset(&g_spr_s); else rv_reset(&g_rev_s); }
-  __DSB(); g_rev_type = type;
 }
 
 /* PendSV: the model's input block, or the original pointer when gate and compressor are off */
@@ -76,10 +62,7 @@ static void dsp_fx_output(unsigned idx) {
   const bool two_amps = g_a2_stereo;
   if (g_rev_on || (!two_amps && g_fx_wide_count)) {
     if (!two_amps) memcpy(g_ring.out2[idx], g_ring.out[idx], sizeof g_ring.out2[idx]);   /* mono amp -> both sides */
-    if (g_rev_on) {
-      if (g_rev_type) sp_process(&g_spr_p[g_spr_cur & 1u], &g_spr_s, g_ring.out[idx], g_ring.out2[idx], DSP_BLOCK_FRAMES);
-      else rv_process(&g_rev_p[g_rev_cur & 1u], &g_rev_s, g_ring.out[idx], g_ring.out2[idx], DSP_BLOCK_FRAMES);
-    }
+    if (g_rev_on) rv_process(&g_rev_p[g_rev_cur & 1u], &g_rev_s, g_ring.out[idx], g_ring.out2[idx], DSP_BLOCK_FRAMES);
   }
   if (two_amps) { g_fx_wide_count = 0; g_fx_wide = 0; return; }   /* stereo amps: always two channels already */
   if (g_rev_on) { if (g_fx_wide_count < 3u) g_fx_wide_count++; }

@@ -100,14 +100,12 @@ def main():
         time.sleep(2.0)                                # effects running on your amps (output muted)
         err_b = sai_errors()
         record('effects running: no new SAI errors', err_a is not None and err_a == err_b, before=err_a, after=err_b)
-        record('spring reverb selected', prm('#350001').get(0x35) == 1)
-        err_c = sai_errors()
-        time.sleep(2.0)                                # spring running
-        record('spring running: no new SAI errors', err_c is not None and err_c == sai_errors())
+        p = prm('#350001')                             # 0x35 is reserved (the spring was removed): refused
+        record('reverb type 1 (old spring) refused, hall keeps running', 0x35 not in p and p.get(0x30) == 1, prm=p)
         mtr = re.findall(r'^MTR [^\r\n]*', send('sMT1', wait=1.0), re.M)
         record('meter line carries compressor gain reduction', bool(mtr) and 'gr=' in mtr[-1] and 'gate=' in mtr[-1], line=mtr[-1] if mtr else None)
         send('sMT0', wait=0.2)
-        record('effects off again', all(prm(t).get(k) == 0 for t, k in (('#350000', 0x35), ('#300000', 0x30), ('#200000', 0x20), ('#280000', 0x28))))
+        record('effects off again', all(prm(t).get(k) == 0 for t, k in (('#300000', 0x30), ('#200000', 0x20), ('#280000', 0x28))))
 
         f = ps('S')
         flash0 = f['flash']                            # whatever real saves the pedal holds: must stay as is

@@ -156,5 +156,26 @@ class Settings(unittest.TestCase):
         self.assertEqual(ps.to_value('rev_mod_rate', 2.3), (0x37, 23))
         self.assertEqual(ps.to_value('rev_low', 1.5), (0x38, 15))
 
+    def test_spring_save_loads_as_hall(self):
+        """A record saved while the (removed) spring was selected: rev_type = 1 restores the hall (0)
+        and every other value in the record still loads."""
+        import struct, zlib
+        pairs = {0x01: 3, 0x30: 1, 0x31: -8, 0x32: 35, 0x33: 4, 0x35: 1, 0x12: 25}
+        body = struct.pack('<IIIBBH', 0x3253504E, 9, BANK, 3, len(pairs), 0)
+        body += b''.join(struct.pack('<Bh', k, v) for k, v in pairs.items())
+        body += bytes(124 - len(body)); rec = body + struct.pack('<I', zlib.crc32(body))
+        for i, b in enumerate(rec):
+            self.c.sim_area().contents[i] = b
+        self.assertEqual(self.c.restore_param(BANK, 0x35), 0)                       # clamped to the hall
+        for pid, value in pairs.items():
+            if pid != 0x35:
+                self.assertEqual(self.c.restore_param(BANK, pid), value, hex(pid))
+        s = ps.load(self.area(), BANK)                                               # Python reads it too
+        self.assertEqual(s.params[0x35], 1)
+        self.assertFalse(ps.valid(0x35, 1))
+        self.assertTrue(ps.valid(0x35, 0))
+        with self.assertRaises(ValueError):
+            ps.to_value('rev_type', 1)
+
 if __name__ == '__main__':
     unittest.main()

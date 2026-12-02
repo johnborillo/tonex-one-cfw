@@ -20,12 +20,6 @@ EFFECTS = {
     'reverb_wide': ('#define RV_MOD_MAX 48u\n#include "reverb.h"\nstatic rv_params P; static rv_state S;\n'
                '#define FX_INIT() do { rv_set_hall(&P, 2.5f, 6000.0f, -8.0f, 15.0f, 48000.0f, 100.0f, 3.0f, 2.0f); rv_reset(&S); } while (0)\n'
                '#define FX_PROCESS(l, r, n) rv_process(&P, &S, l, r, n)\n'),
-    'spring_candidate': ('#include "spring_candidate.h"\nstatic sp_params P; static sp_state S;\n'
-               '#define FX_INIT() do { sp_set(&P, 2.5f, 5000.0f, -8.0f, 48000.0f); sp_reset(&S); } while (0)\n'
-               '#define FX_PROCESS(l, r, n) sp_process(&P, &S, l, r, n)\n'),
-    'spring': ('#include "spring.h"\nstatic sp_params P; static sp_state S;\n'
-               '#define FX_INIT() do { sp_set(&P, 2.5f, 5000.0f, -8.0f, 48000.0f); sp_reset(&S); } while (0)\n'
-               '#define FX_PROCESS(l, r, n) sp_process(&P, &S, l, r, n)\n'),
     'gate': ('#include "dynamics.h"\nstatic dyn_gate_params P; static dyn_gate_state S;\n'
              '#define FX_INIT() do { dyn_gate_set(&P, -50.0f, 6.0f, 50.0f, 80.0f, -40.0f, 48000.0f); dyn_gate_reset(&S); } while (0)\n'
              '#define FX_PROCESS(l, r, n) dyn_gate_process(&P, &S, l, l, n)\n'),

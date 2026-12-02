@@ -1,6 +1,19 @@
 # Effects prototypes: stereo reverb, noise gate, compressor (2026-12-01)
 
-## Current RAM trial: stronger hall and less metallic spring (2026-12-01)
+## Spring reverb removed (2026-12-02)
+
+The owner chose to remove the spring to free ITCM for cab IRs
+([plan](2026-12-02-plan-eq-cab-ir.md)). Gone: `fw/dsp/spring.h`, `spring_check.h`, the
+`!sVSP` lab check, the host/QEMU spring tests, `render_fx.py --spring`, and the app's
+Hall / Spring selector. `.itcm_bss` drops from 232,964 to **217,388 bytes** (15,576 bytes
+freed, ~43.5 KB of ITCM now free); `.text` (DTCM) shrinks by 2,136 bytes.
+
+Parameter **0x35 `rev_type` stays reserved** with range 0..0. A saved record with
+`rev_type = 1` restores 0 (the hall) and the rest of the record loads as before
+(`test_spring_save_loads_as_hall`). The firmware no longer reports or saves 0x35, and a
+live `!#350001` is refused. The sections below still mention the spring as history.
+
+## RAM trial: stronger hall and less metallic spring (2026-12-01)
 
 The user requested a stronger hall modulation range and a less metallic spring, approved
 trying both on the pedal, and confirmed **"Both are better"** after the RAM trial. This is the
@@ -38,8 +51,6 @@ active, 8 seconds per case:
 | Hall: Mod 0, low 1× | 66.41% | 67.27% |
 | Hall: Mod 100, rate 3×, low 1× | 67.29% | 68.12% |
 | Hall: Mod 100, rate 3×, low 2×, maximum decay/tone/wet | 67.92% | **68.76%** |
-| Spring: 2.5 s, Tone 4 kHz | 66.26% | 67.05% |
-| Spring: maximum decay/tone/wet | 66.26% | **67.08%** |
 
 All cases had zero late blocks, guard failures, RX errors and TX errors. Evidence:
 `captures/dsp/2026-12-01/reverb-retune/{four-line,two-line}.json`.
@@ -143,7 +154,6 @@ pedal (kernel_lab.py measures them with all effects on).
 | Stereo reverb | `fw/dsp/reverb.h` | pre-delay (0-40 ms) -> 4 Schroeder all-passes -> 8-line FDN (21-61 ms, mutually prime), per-line damping + RT60 gains, fast Walsh-Hadamard; L/R from orthogonal sign rows (wide even from one amp); dry untouched, wet added | 9.1k instructions (~2.3%); state 74 KB (ITCM) |
 | Noise gate | `fw/dsp/dynamics.h` | peak follower, open/close thresholds with hysteresis, hold, 1 ms open / set release, floor (range) | 1.0k (~0.25%) |
 | Compressor | `fw/dsp/dynamics.h` | feed-forward, soft knee, attack/release smoothing on gain reduction, makeup | 2.7k (~0.7%) |
-| Spring reverb | `fw/dsp/spring.h` | two springs (L/R, 33 / 39 ms transit), each 16 stretched first-order allpasses (K = 3, a = -0.72: the dispersion "chirp", 8 ms low-vs-high arrival spread) in a feedback loop with tone lowpass and decay gain, output highpass; after Valimaki, Parker & Abel (JAES 2010), our own code | 13.9k (~3.5%); state ~16 KB (ITCM) |
 All three together ~3.2% of the block. Placement: gate and compressor on the guitar input before
 the amp; reverb after the amp(s), stereo by default.
 
@@ -172,10 +182,3 @@ pedal's kernel -> stereo WAV. 2026-12-01 renders (git-ignored): `captures/confor
 - Parameters double-buffered like the EQ; the reverb state (74 KB) in ITCM; saved with the
   settings (on/off included). Editor: Effects panel. Pedal checks: verify_pedal_settings.py
   (switching, no SAI errors), kernel_lab.py (CPU with effects on). Next: your listening.
-
-## Spring reverb (2026-12-01, later)
-Reverb type selector (parameter 0x35: 0 hall, 1 spring; mix / decay / tone shared, no pre-delay).
-Verified: float64 reference -123.6 dB, RT60 1.008 / 2.487 / 5.021 s for 1 / 2.5 / 5 s, dispersion
-(group delay 57 ms at 100-200 Hz vs 48 ms at 3-12 kHz), L/R decorrelated, stable at 10 s, bit-identical
-x86 / Cortex-M7. 16 stages at a = -0.72 give the same 8 ms chirp as 24 at -0.62 for a third less CPU.
-On the pedal (RAM test): stereo + gate + compressor + spring 68.5% avg / 69.4% max, 0 late, 0 SAI errors.

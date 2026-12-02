@@ -50,7 +50,6 @@
   .fxcard .row input[type=range] { min-width: 0; width: 100%; }
   .fxcard .row .val { width: 54px; flex: none; white-space: nowrap; }
   .seg.small button { padding: 4px 10px; font-size: 12px; }
-  #revtype { margin-bottom: 4px; }
   .compviz { display: flex; gap: 8px; align-items: stretch; margin: 6px 0; }
   #compsvg { flex: 1; min-width: 0; background: #111; border-radius: 6px; }
   .grbox { width: 34px; display: flex; flex-direction: column; align-items: center; }
@@ -214,7 +213,6 @@
             <div class="grbox"><div class="grbar"><div id="grfill"></div></div><div class="mval" id="grval">0.0</div><div class="mlabel">GR dB</div></div></div>
           <div class="note">Before the amp, like a compressor pedal. Curve: in → out; dot = your level.</div></div>
         <div class="fxcard"><div class="fxhead"><span>Reverb (stereo)</span><button data-toggle="rev_on">Off</button></div>
-          <div class="seg small" id="revtype"><button data-revtype="0">Hall</button><button data-revtype="1">Spring</button></div>
           <div class="row"><label>Mix</label><input type="range" data-param="rev_mix" min="-40" max="0" step="1" data-unit=" dB"><span class="val"></span></div>
           <div class="row"><label>Decay</label><input type="range" data-param="rev_decay" min="0.2" max="10" step="0.1" data-unit=" s"><span class="val"></span></div>
           <div class="row"><label>Tone</label><input type="range" data-param="rev_tone" min="1" max="20" step="1" data-unit=" kHz"><span class="val"></span></div>
@@ -351,13 +349,10 @@ function renderFx() {
   for (const r of document.querySelectorAll('[data-param]')) {
     if (P[r.dataset.param] !== undefined && document.activeElement !== r) r.value = P[r.dataset.param];
     r.nextElementSibling.textContent = Number(r.value) + r.dataset.unit;
-    r.disabled = !!S.live_blocked || (r.dataset.param === 'rev_predelay' && P.rev_type === 1);   /* springs have no pre-delay */
-  }
-  for (const b of document.querySelectorAll('[data-revtype]')) {
-    b.className = Number(b.dataset.revtype) === (P.rev_type || 0) ? 'active' : ''; b.disabled = !!S.live_blocked;
+    r.disabled = !!S.live_blocked;
   }
   for (const row of document.querySelectorAll('[data-hall]')) {
-    row.hidden = P.rev_type === 1 || P[row.querySelector('[data-param]').dataset.param] === undefined;
+    row.hidden = P[row.querySelector('[data-param]').dataset.param] === undefined;
   }
   $('fxreset').disabled = !!S.busy;
   drawComp();
@@ -533,7 +528,6 @@ for (const r of document.querySelectorAll('[data-param]')) {
   };
 }
 $('fxreset').onclick = () => { if (confirm('Reset gate, compressor and reverb to their defaults (all off)?')) api('/api/fx/reset'); };
-for (const b of document.querySelectorAll('[data-revtype]')) b.onclick = () => api('/api/param', { name: 'rev_type', value: Number(b.dataset.revtype) });
 for (const r of ['comp_threshold', 'comp_ratio', 'comp_makeup']) document.querySelector(`[data-param="${r}"]`).addEventListener('input', drawComp);
 for (const b of document.querySelectorAll('[data-toggle]'))
   b.onclick = () => api('/api/param', { name: b.dataset.toggle, value: (S.params || {})[b.dataset.toggle] ? 0 : 1 });

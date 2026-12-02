@@ -28,7 +28,6 @@ static bool dsp_param_get(unsigned id, int *v) {
   switch (id) {
     case PP_MODE: *v = (int)g_bank_mode; return g_bank_mode >= 1u && g_bank_mode <= 3u;
     case PP_BYPASS: *v = g_ctl_bypass ? 1 : 0; return g_bank_mode >= 1u && g_bank_mode <= 3u;
-    case PP_REV_TYPE: *v = g_rev_type; return true;
     case PP_A_LEVEL: case PP_B_LEVEL: *v = g_slot_out_t[amp]; return true;          /* 0.1 dB */
     case PP_A_DRIVE: case PP_B_DRIVE: *v = g_slot_in_t[amp]; return true;
     case PP_A_BASS: case PP_B_BASS: *v = dsp_clamp_hd(g_amp_bass_t[amp], 120); return true;
@@ -65,7 +64,7 @@ static bool dsp_param_set(unsigned id, int v) {
     case PP_A_BASS: case PP_B_BASS: g_amp_bass_t[amp] = v; dsp_ctl_eq(); break;
     case PP_A_TREBLE: case PP_B_TREBLE: g_amp_treble_t[amp] = v; dsp_ctl_eq(); break;
     case PP_BYPASS: if ((v != 0) != g_ctl_bypass) dsp_ctl_bypass(); if ((v != 0) != g_ctl_bypass) return false; break;
-    case PP_REV_TYPE: dsp_fx_set_type((unsigned)v); break;
+    case PP_REV_TYPE: return true;             /* reserved (was the spring): only 0 is valid, nothing to do */
     case PP_GATE_ON: dsp_fx_enable(0u, v != 0); break;
     case PP_COMP_ON: dsp_fx_enable(1u, v != 0); break;
     case PP_REV_ON: dsp_fx_enable(2u, v != 0); if (v && !g_rev_on) return false; break;

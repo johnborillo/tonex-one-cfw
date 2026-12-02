@@ -128,5 +128,5 @@ bypassed; the volume fades in briefly.
 ---
 
 ## Not on the pedal (app only)
-Loading and removing captures, the gate / compressor / reverb (hall or spring), input
+Loading and removing captures, the gate / compressor / reverb (hall), input
 calibration, and **Save amps to pedal**.

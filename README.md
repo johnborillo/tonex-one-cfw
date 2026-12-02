@@ -22,7 +22,7 @@ design goal is that nothing here can brick the pedal (see Recovery), but there i
 
 **Effects** (our own, all optional and off by default)
 - Noise gate and compressor before the amp.
-- After the amp, stereo reverb: a modulated **hall** with separate low decay, or a **spring**.
+- After the amp, stereo reverb: a modulated **hall** with separate low decay.
 - See [docs/EFFECTS.md](docs/EFFECTS.md).
 
 **On the pedal**
@@ -188,7 +188,7 @@ verified on the pedal before anything touched flash:
   data are never written. See [docs/FLASH_INSTALL_PLAN.md](docs/FLASH_INSTALL_PLAN.md).
 - **The pedal's controls**, from the pin map: knob ADCs, LEDs, footswitch and ALT.
   There's also a **settings log** in flash that survives power cuts at any byte.
-- **Our own effects** (gate, compressor, modulated hall, spring), bit-exact between host and pedal.
+- **Our own effects** (gate, compressor, modulated hall), bit-exact between host and pedal.
 - **A desktop editor:** live editing, instant saves, a capture library.
 
 Throughout, the pedal stayed on a desk PC and was driven remotely from a build server, with the

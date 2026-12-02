@@ -553,7 +553,9 @@ class AppWithFakePedalTest(unittest.TestCase):
         self.assertEqual((self.fake.registry[0x11], self.fake.registry[0x10]), (13, -27))
         self.assertEqual(self.lib.get(a['id'])['output_db'], -2.7)
         # reset all effects
-        self.pedal.job_param('rev_on', 1); self.pedal.job_param('rev_type', 1); self.pedal.job_param('comp_ratio', 8)
+        self.pedal.job_param('rev_on', 1); self.pedal.job_param('comp_ratio', 8)
+        with self.assertRaises(ValueError):                         # 0x35 is reserved: the spring is gone
+            self.pedal.job_param('rev_type', 1)
         self.pedal.job_param('rev_mod', 60); self.pedal.job_param('rev_mod_rate', 2.3); self.pedal.job_param('rev_low', 1.5)
         self.assertEqual((self.fake.registry[0x36], self.fake.registry[0x37], self.fake.registry[0x38]), (60, 23, 15))
         self.pedal.job_fx_reset()
