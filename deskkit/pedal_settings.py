@@ -20,10 +20,17 @@ PARAMS = {
     0x30: ('rev_on', 0, 1, 0), 0x31: ('rev_mix', -40, 0, -12), 0x32: ('rev_decay', 2, 100, 18), 0x33: ('rev_tone', 1, 20, 6),
     0x36: ('rev_mod', 0, 100, 30), 0x37: ('rev_mod_rate', 1, 30, 10), 0x38: ('rev_low', 5, 20, 10),
     0x34: ('rev_predelay', 0, 39, 10), 0x35: ('rev_type', 0, 0, 0),   # reserved: was the spring (1)
+    # EQ (fw/dsp/geq.h): position 0 pre (guitar input), 1 post (outputs); low cut in Hz, high cut in 100 Hz
+    0x40: ('eq_on', 0, 1, 0), 0x41: ('eq_position', 0, 1, 1), 0x42: ('eq_lowcut_on', 0, 1, 0), 0x43: ('eq_lowcut_hz', 20, 300, 80),
+    0x44: ('eq_highcut_on', 0, 1, 0), 0x45: ('eq_highcut', 20, 200, 80),
+    0x48: ('eq_31', -120, 120, 0), 0x49: ('eq_62', -120, 120, 0), 0x4A: ('eq_125', -120, 120, 0), 0x4B: ('eq_250', -120, 120, 0),
+    0x4C: ('eq_500', -120, 120, 0), 0x4D: ('eq_1k', -120, 120, 0), 0x4E: ('eq_2k', -120, 120, 0), 0x4F: ('eq_4k', -120, 120, 0),
+    0x50: ('eq_8k', -120, 120, 0), 0x51: ('eq_16k', -120, 120, 0),
 }
+EQ_BANDS = tuple(range(0x48, 0x52))
 BY_NAME = {v[0]: k for k, v in PARAMS.items()}
 AMP_DB = {0x10, 0x11, 0x12, 0x13, 0x18, 0x19, 0x1A, 0x1B}          # per-amp dB: 0.1 dB units (half-dB in v2 records)
-TENTHS = AMP_DB | {0x32, 0x37, 0x38}                                            # 0.1 units (dB, or s for the reverb decay)
+TENTHS = AMP_DB | {0x32, 0x37, 0x38, 0x45} | set(EQ_BANDS)                    # 0.1 units (dB, s, Hz, x; the high cut in kHz)
 # the rest are plain integers: on/off, mode, whole dB, ratio, kHz, ms
 MODES = {'a': 1, 'b': 2, 'stereo': 3}
 

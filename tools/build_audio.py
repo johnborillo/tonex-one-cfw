@@ -73,7 +73,7 @@ def main():
         sources += [ROOT/'fw/dsp/nam_lstm.h',ROOT/'fw/dsp/nam_synth.h',ROOT/'fw/dsp/_build/nam_fixture.h']
     runtime_a2 = args.dsp_a2 == Path('runtime')
     if runtime_a2:
-        sources += [ROOT/'fw/dsp/nam_a2.h',ROOT/'fw/dsp/a2_upload.h',ROOT/'fw/dsp/a2_bank.h',ROOT/'fw/dsp/pedal_controls.h',ROOT/'fw/dsp/pedal_settings.h',ROOT/'fw/dsp/pedal_params.h',ROOT/'fw/dsp/dynamics.h',ROOT/'fw/dsp/reverb.h',ROOT/'fw/dsp/reverb_check.h',ROOT/'fw/dsp/fx_math.h',ROOT/'fw/passthrough/a2_runtime.h']
+        sources += [ROOT/'fw/dsp/nam_a2.h',ROOT/'fw/dsp/a2_upload.h',ROOT/'fw/dsp/a2_bank.h',ROOT/'fw/dsp/pedal_controls.h',ROOT/'fw/dsp/pedal_settings.h',ROOT/'fw/dsp/pedal_params.h',ROOT/'fw/dsp/dynamics.h',ROOT/'fw/dsp/geq.h',ROOT/'fw/dsp/geq_check.h',ROOT/'fw/dsp/reverb.h',ROOT/'fw/dsp/reverb_check.h',ROOT/'fw/dsp/fx_math.h',ROOT/'fw/passthrough/a2_runtime.h']
     elif args.dsp_a2:
         if args.dsp_a2.name!='nam_a2_model.h':parser.error('--dsp-a2 expects a nam_a2_model.h')
         sources += [ROOT/'fw/dsp/nam_a2.h',args.dsp_a2.resolve()]

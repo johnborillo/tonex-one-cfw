@@ -1,4 +1,4 @@
-/* Pedal parameters (editor) and saved settings (fw/dsp/pedal_params.h, fw/dsp/pedal_settings.h v2).
+/* Pedal parameters (editor) and saved settings (fw/dsp/pedal_params.h, fw/dsp/pedal_settings.h v4).
  * Part of dsp_transport.h: included once, inside its TONEX_A2_RUNTIME section; relies on everything
  * declared before it.
  *
@@ -47,7 +47,15 @@ static bool dsp_param_get(unsigned id, int *v) {
     case PP_REV_MOD_RATE: *v = g_rev_mod_rate; return true;
     case PP_REV_LOW: *v = g_rev_low; return true;
     case PP_REV_PRE: *v = g_rev_pre; return true;
-    default: return false;
+    case PP_EQ_ON: *v = g_geq_on; return true;
+    case PP_EQ_POS: *v = (int)g_geq_pos; return true;
+    case PP_EQ_LC_ON: *v = g_geq_lc_on; return true;
+    case PP_EQ_LC_HZ: *v = g_geq_lc_hz; return true;
+    case PP_EQ_HC_ON: *v = g_geq_hc_on; return true;
+    case PP_EQ_HC: *v = g_geq_hc; return true;
+    default:
+      if (id >= PP_EQ_B31 && id <= PP_EQ_B16K) { *v = g_geq_gain[id - PP_EQ_B31]; return true; }
+      return false;
   }
 }
 static bool dsp_param_set(unsigned id, int v) {
@@ -80,14 +88,22 @@ static bool dsp_param_set(unsigned id, int v) {
     case PP_REV_MOD_RATE: g_rev_mod_rate = (int8_t)v; dsp_fx_update(); break;
     case PP_REV_LOW: g_rev_low = (int8_t)v; dsp_fx_update(); break;
     case PP_REV_PRE: g_rev_pre = (int8_t)v; dsp_fx_update(); break;
-    default: return false;
+    case PP_EQ_ON: dsp_geq_switch(v != 0, g_geq_pos); break;
+    case PP_EQ_POS: dsp_geq_switch(g_geq_on, (unsigned)v); break;
+    case PP_EQ_LC_ON: g_geq_lc_on = v != 0; dsp_fx_update(); break;
+    case PP_EQ_LC_HZ: g_geq_lc_hz = (int16_t)v; dsp_fx_update(); break;
+    case PP_EQ_HC_ON: g_geq_hc_on = v != 0; dsp_fx_update(); break;
+    case PP_EQ_HC: g_geq_hc = (int16_t)v; dsp_fx_update(); break;
+    default:
+      if (id >= PP_EQ_B31 && id <= PP_EQ_B16K) { g_geq_gain[id - PP_EQ_B31] = (int16_t)v; dsp_fx_update(); break; }
+      return false;
   }
   if (!had || old != v) g_control_chg++;
   if (g_layer != PC_LAYER_NORMAL) dsp_ctl_set_layer(g_layer);    /* knobs pick up the new values */
   return true;
 }
 static void dsp_param_report(void) {
-  char line[320]; int n = snprintf(line, sizeof line, "PRM");
+  char line[512]; int n = snprintf(line, sizeof line, "PRM");     /* ~40 params x up to 9 chars */
   for (size_t i = 0; i < PP_COUNT; i++) {
     int v;
     if (dsp_param_get(pp_defs[i].id, &v)) n += snprintf(line + n, sizeof line - (size_t)n, " %02x=%d", pp_defs[i].id, v);
@@ -108,7 +124,7 @@ static bool dsp_ps_apply(const uint8_t *area) {
   for (unsigned pass = 0; pass < 2; pass++)          /* values first, then the effect switches; the mode last */
     for (unsigned i = 0; i < PP_COUNT; i++) {
       unsigned id = pp_defs[i].id;
-      bool sw = id == PP_GATE_ON || id == PP_COMP_ON || id == PP_REV_ON;
+      bool sw = id == PP_GATE_ON || id == PP_COMP_ON || id == PP_REV_ON || id == PP_EQ_ON;
       int v = ps_param_value(&st, &pp_defs[i]);
       if (id != PP_MODE && id != PP_BYPASS && sw == (pass == 1u)) (void)dsp_param_set(id, v);
     }

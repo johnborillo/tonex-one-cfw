@@ -1,5 +1,6 @@
 """Desktop NAM app (deskkit/nam_app.py) against a simulated runtime-slot pedal."""
 import json
+import re
 from pathlib import Path
 import struct
 import sys
@@ -558,9 +559,32 @@ class AppWithFakePedalTest(unittest.TestCase):
             self.pedal.job_param('rev_type', 1)
         self.pedal.job_param('rev_mod', 60); self.pedal.job_param('rev_mod_rate', 2.3); self.pedal.job_param('rev_low', 1.5)
         self.assertEqual((self.fake.registry[0x36], self.fake.registry[0x37], self.fake.registry[0x38]), (60, 23, 15))
+        # EQ (0x40-0x51): UI units (dB, Hz, kHz) to registry values
+        self.pedal.job_param('eq_on', 1); self.pedal.job_param('eq_position', 0)
+        self.pedal.job_param('eq_1k', -3.5); self.pedal.job_param('eq_16k', 12)
+        self.pedal.job_param('eq_lowcut_on', 1); self.pedal.job_param('eq_lowcut_hz', 120)
+        self.pedal.job_param('eq_highcut_on', 1); self.pedal.job_param('eq_highcut', 6.5)
+        self.assertEqual([self.fake.registry[k] for k in (0x40, 0x41, 0x4D, 0x51, 0x42, 0x43, 0x44, 0x45)], [1, 0, -35, 120, 1, 120, 1, 65])
+        self.assertEqual((self.pedal.state['params']['eq_highcut'], self.pedal.state['params']['eq_1k']), (6.5, -3.5))
+        for name, bad in (('eq_1k', 12.1), ('eq_1k', 0.05), ('eq_lowcut_hz', 19), ('eq_lowcut_hz', 301), ('eq_highcut', 1.9), ('eq_position', 2)):
+            with self.assertRaises(ValueError, msg=(name, bad)):
+                self.pedal.job_param(name, bad)
         self.pedal.job_fx_reset()
         import pedal_settings as ps
-        self.assertTrue(all(self.fake.registry[k] == d[3] for k, d in ps.PARAMS.items() if 0x20 <= k <= 0x3F))
+        self.assertTrue(all(self.fake.registry[k] == d[3] for k, d in ps.PARAMS.items() if 0x20 <= k <= 0x51))
+        self.assertEqual(self.fake.registry[0x41], 1)                     # default position: post
+
+    def test_html_has_every_eq_control(self):
+        import pedal_settings as ps
+        html = (ROOT / 'deskkit/nam_app.html').read_text()
+        for pid in range(0x40, 0x52):
+            if pid in ps.PARAMS:
+                name = ps.PARAMS[pid][0]
+                self.assertRegex(html, f'data-(param|toggle|choice)="{name}"', name)
+        for m in re.finditer(r'data-param="(eq_\w+)" (?:data-zero )?min="([\d.-]+)" max="([\d.-]+)" step="([\d.]+)"', html):
+            pid = ps.BY_NAME[m[1]]
+            lo, hi = ps.to_value(m[1], float(m[2]))[1], ps.to_value(m[1], float(m[3]))[1]
+            self.assertEqual((lo, hi), ps.PARAMS[pid][1:3], m[1])                # slider range = registry range
 
     def test_older_firmware_without_registry(self):
         a = self.lib.add(a2_capture('Amp A'), 'a.nam')

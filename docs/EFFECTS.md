@@ -1,4 +1,4 @@
-# Effects prototypes: stereo reverb, noise gate, compressor (2026-12-01)
+# Effects: stereo reverb, noise gate, compressor (2026-12-01), EQ (2026-12-02)
 
 ## Spring reverb removed (2026-12-02)
 
@@ -12,6 +12,42 @@ Parameter **0x35 `rev_type` stays reserved** with range 0..0. A saved record wit
 `rev_type = 1` restores 0 (the hall) and the rest of the record loads as before
 (`test_spring_save_loads_as_hall`). The firmware no longer reports or saves 0x35, and a
 live `!#350001` is refused. The sections below still mention the spring as history.
+
+## EQ module (2026-12-02)
+
+`fw/dsp/geq.h`, one module: **low cut** (high-pass, 20-300 Hz), **10 bands** (ISO octaves 31 Hz to
+16 kHz, ±12 dB in 0.1 dB) and **high cut** (low-pass, 2-20 kHz), each cut 12 dB/oct with its own
+on/off. RBJ biquads in transposed direct form II: Butterworth cuts (Q 0.7071), peaking bands with
+Q 1.414 (about one octave). The 16 kHz band is a high shelf with its half-gain point at 11.3 kHz,
+because a 16 kHz peak at 48 kHz is squeezed against Nyquist by the bilinear transform: +12 dB on
+the slider gives +10.9 dB at 16 kHz, +11.9 dB at 20 kHz and +2.0 dB at 8 kHz. Coefficients are
+computed in thread mode with plain float math (`fx_sincos` added to `fx_math.h`; no libm) and
+double-buffered like the other effects.
+
+- **Position** (0x41): **pre** = mono, on the guitar input after gate/compressor, before both amps;
+  **post** (default) = per output channel after the amp(s) and their bass/treble, before the reverb
+  (one amp: one channel; the cab IR goes in front of it in phase 3). Switching position or turning
+  the EQ on starts its filters from a clean state.
+- **Off = no code**, the block is untouched bit for bit; stages that are off or at 0 dB are skipped.
+  A stage switched in mid-stream starts clean.
+- Parameters: 0x40 on, 0x41 position, 0x42/0x43 low cut on/Hz, 0x44/0x45 high cut on/x100 Hz,
+  0x48-0x51 bands (0.1 dB). Saved with the other settings (settings records v4, EDITOR.md).
+
+| Check | Result |
+|---|---|
+| Response vs float64 reference (40 random settings + extremes, 20 Hz-20 kHz) | within 0.1 dB (where above -40 dB) |
+| Band centres 62 Hz-8 kHz at ±0.1/±6/±12 dB | within 0.05 dB (31 Hz: 0.1 dB) |
+| Cut corners at 20/80/300 Hz and 2/8/20 kHz | -3.01 dB ±0.1 |
+| Measured sine, 1 kHz band +6 dB | 6.00 ±0.05 dB |
+| Stability, all bands ±12 dB + both cuts at the ends | finite, rings down below 1e-6 within 2 s |
+| QEMU Cortex-M7, firmware flags -Os / -O3 | bit-identical to x86 |
+| Cost on QEMU, every stage on, two channels (post, stereo) | ~10,000 instructions/block (~2.5%) |
+| `!sVEQ` diagnostic CRC (host, any -O / FMA) | `c3676c76` (pedal: pending) |
+
+Pedal checks still to run (desk PC offline 2026-12-02): `kernel_lab.py --effects-only` (adds the
+`hall_max_eq_post` / `hall_max_eq_pre` cases and requires the EQ CRC) and
+`verify_pedal_settings.py` (EQ live edits, pre/post on your amps, save/restore through a v4
+record; RAM only).
 
 ## RAM trial: stronger hall and less metallic spring (2026-12-01)
 

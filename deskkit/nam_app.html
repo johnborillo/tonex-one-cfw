@@ -49,6 +49,15 @@
   .fxcard .row label { width: 64px; flex: none; white-space: nowrap; }
   .fxcard .row input[type=range] { min-width: 0; width: 100%; }
   .fxcard .row .val { width: 54px; flex: none; white-space: nowrap; }
+  .fxcard.wide { grid-column: 1 / -1; }
+  .fxhead .btns { display: flex; gap: 6px; }
+  .eqbands { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px; margin: 4px 0 2px; }
+  .eqbands .band { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+  .eqbands input[type=range] { writing-mode: vertical-lr; direction: rtl; height: 120px; width: 22px; accent-color: var(--accent); }
+  .eqbands .val { font-size: 11px; font-variant-numeric: tabular-nums; order: -1; height: 15px; }
+  .eqbands label { font-size: 11px; color: var(--muted); }
+  #eqsvg { width: 100%; height: 90px; display: block; }
+  .fxcard .row button[data-toggle] { flex: none; min-width: 44px; }
   .seg.small button { padding: 4px 10px; font-size: 12px; }
   .compviz { display: flex; gap: 8px; align-items: stretch; margin: 6px 0; }
   #compsvg { flex: 1; min-width: 0; background: #111; border-radius: 6px; }
@@ -221,6 +230,26 @@
           <div class="row" data-hall><label>Low decay</label><input type="range" data-param="rev_low" min="0.5" max="2" step="0.1" data-unit="×"><span class="val"></span></div>
           <div class="row"><label>Pre-delay</label><input type="range" data-param="rev_predelay" min="0" max="39" step="1" data-unit=" ms"><span class="val"></span></div>
           <div class="note">After the amp. Wide stereo even with one amp.</div></div>
+        <div class="fxcard wide" data-needs="eq_on"><div class="fxhead"><span>EQ</span><span class="btns">
+            <button data-choice="eq_position" data-v="0" title="On the guitar input, before the amp(s), after gate and compressor">Pre</button>
+            <button data-choice="eq_position" data-v="1" title="On the output(s), after the amp(s), before the reverb">Post</button>
+            <button data-toggle="eq_on">Off</button></span></div>
+          <svg id="eqsvg" viewBox="0 0 400 90" preserveAspectRatio="none" aria-label="EQ response"></svg>
+          <div class="eqbands">
+            <div class="band"><input type="range" data-param="eq_31" data-zero min="-12" max="12" step="0.1" data-unit=" dB" aria-label="31 Hz"><span class="val"></span><label>31</label></div>
+            <div class="band"><input type="range" data-param="eq_62" data-zero min="-12" max="12" step="0.1" data-unit=" dB" aria-label="62 Hz"><span class="val"></span><label>62</label></div>
+            <div class="band"><input type="range" data-param="eq_125" data-zero min="-12" max="12" step="0.1" data-unit=" dB" aria-label="125 Hz"><span class="val"></span><label>125</label></div>
+            <div class="band"><input type="range" data-param="eq_250" data-zero min="-12" max="12" step="0.1" data-unit=" dB" aria-label="250 Hz"><span class="val"></span><label>250</label></div>
+            <div class="band"><input type="range" data-param="eq_500" data-zero min="-12" max="12" step="0.1" data-unit=" dB" aria-label="500 Hz"><span class="val"></span><label>500</label></div>
+            <div class="band"><input type="range" data-param="eq_1k" data-zero min="-12" max="12" step="0.1" data-unit=" dB" aria-label="1k Hz"><span class="val"></span><label>1k</label></div>
+            <div class="band"><input type="range" data-param="eq_2k" data-zero min="-12" max="12" step="0.1" data-unit=" dB" aria-label="2k Hz"><span class="val"></span><label>2k</label></div>
+            <div class="band"><input type="range" data-param="eq_4k" data-zero min="-12" max="12" step="0.1" data-unit=" dB" aria-label="4k Hz"><span class="val"></span><label>4k</label></div>
+            <div class="band"><input type="range" data-param="eq_8k" data-zero min="-12" max="12" step="0.1" data-unit=" dB" aria-label="8k Hz"><span class="val"></span><label>8k</label></div>
+            <div class="band"><input type="range" data-param="eq_16k" data-zero min="-12" max="12" step="0.1" data-unit=" dB" aria-label="16k Hz"><span class="val"></span><label>16k</label></div>
+          </div>
+          <div class="row"><button data-toggle="eq_lowcut_on">Off</button><label>Low cut</label><input type="range" data-param="eq_lowcut_hz" min="20" max="300" step="1" data-unit=" Hz"><span class="val"></span></div>
+          <div class="row"><button data-toggle="eq_highcut_on">Off</button><label>High cut</label><input type="range" data-param="eq_highcut" min="2" max="20" step="0.1" data-unit=" kHz"><span class="val"></span></div>
+          <div class="note">10 bands ±12 dB (double-click a band: 0 dB), 12 dB/oct cuts. Pre: before the amp(s), shapes what they hear. Post: after them, before the reverb.</div></div>
       </div>
     </section>
     <section>
@@ -354,8 +383,54 @@ function renderFx() {
   for (const row of document.querySelectorAll('[data-hall]')) {
     row.hidden = P[row.querySelector('[data-param]').dataset.param] === undefined;
   }
+  for (const el of document.querySelectorAll('[data-needs]')) el.hidden = P[el.dataset.needs] === undefined;
+  for (const b of document.querySelectorAll('[data-choice]')) {
+    b.className = P[b.dataset.choice] === Number(b.dataset.v) ? 'on' : ''; b.disabled = !!S.live_blocked;
+  }
   $('fxreset').disabled = !!S.busy;
   drawComp();
+  drawEq();
+}
+
+/* EQ response (same RBJ designs as fw/dsp/geq.h; float64 here, the pedal's float32 is within 0.1 dB) */
+const EQ_BANDS = [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000], EQ_NAMES = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
+function eqStages() {
+  const fs = 48000, val = (n) => Number(document.querySelector(`[data-param="${n}"]`).value), P = S.params || {}, out = [];
+  const norm = (b0, b1, b2, a0, a1, a2) => [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
+  const cut = (lp, hz) => { const w = 2 * Math.PI * hz / fs, c = Math.cos(w), al = Math.sin(w) / Math.SQRT2;
+    return lp ? norm((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al) : norm((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al); };
+  if (P.eq_lowcut_on) out.push(cut(false, val('eq_lowcut_hz')));
+  EQ_NAMES.forEach((n, b) => {
+    const db = val('eq_' + n); if (!db) return;
+    const A = 10 ** (db / 40);
+    if (b === 9) { const w = 2 * Math.PI * Math.sqrt(8000 * 16000) / fs, c = Math.cos(w), sa = 2 * Math.sqrt(A) * Math.sin(w) / Math.SQRT2;
+      out.push(norm(A * ((A + 1) + (A - 1) * c + sa), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sa),
+                    (A + 1) - (A - 1) * c + sa, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sa)); }
+    else { const w = 2 * Math.PI * EQ_BANDS[b] / fs, c = Math.cos(w), al = Math.sin(w) / (2 * 1.414);
+      out.push(norm(1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A)); }
+  });
+  if (P.eq_highcut_on) out.push(cut(true, 1000 * val('eq_highcut')));
+  return out;
+}
+function eqDb(st, hz) {
+  const w = 2 * Math.PI * hz / 48000, zr = Math.cos(w), zi = -Math.sin(w), z2r = zr * zr - zi * zi, z2i = 2 * zr * zi;
+  let mag = 1;
+  for (const [b0, b1, b2, a1, a2] of st) {
+    const nr = b0 + b1 * zr + b2 * z2r, ni = b1 * zi + b2 * z2i, dr = 1 + a1 * zr + a2 * z2r, di = a1 * zi + a2 * z2i;
+    mag *= Math.hypot(nr, ni) / Math.hypot(dr, di);
+  }
+  return 20 * Math.log10(mag);
+}
+function drawEq() {
+  const svg = $('eqsvg'); if (!svg) return;
+  const W = 400, H = 90, st = eqStages(), on = !!(S.params || {}).eq_on;
+  const X = (hz) => Math.log(hz / 20) / Math.log(1000) * W, Y = (db) => H / 2 - Math.max(-15, Math.min(15, db)) / 15 * (H / 2 - 4);
+  let path = '';
+  for (let i = 0; i <= 200; i++) { const hz = 20 * 1000 ** (i / 200); path += (i ? 'L' : 'M') + X(hz).toFixed(1) + ' ' + Y(eqDb(st, hz)).toFixed(1); }
+  let grid = `<line x1="0" y1="${Y(0)}" x2="${W}" y2="${Y(0)}" stroke="#333"/>`;
+  for (const db of [-12, -6, 6, 12]) grid += `<line x1="0" y1="${Y(db)}" x2="${W}" y2="${Y(db)}" stroke="#262626"/>`;
+  for (const hz of [100, 1000, 10000]) grid += `<line x1="${X(hz)}" y1="0" x2="${X(hz)}" y2="${H}" stroke="#262626"/>`;
+  svg.innerHTML = grid + `<path d="${path}" fill="none" stroke="${on ? 'var(--accent)' : '#666'}" stroke-width="2"/>`;
 }
 
 /* Compressor transfer curve (same formula as fw/dsp/dynamics.h: soft knee 6 dB), threshold line,
@@ -527,7 +602,12 @@ for (const r of document.querySelectorAll('[data-param]')) {
     fxTimers[r.dataset.param] = setTimeout(() => api('/api/param', { name: r.dataset.param, value: Number(r.value) }), 40);
   };
 }
-$('fxreset').onclick = () => { if (confirm('Reset gate, compressor and reverb to their defaults (all off)?')) api('/api/fx/reset'); };
+$('fxreset').onclick = () => { if (confirm('Reset gate, compressor, reverb and EQ to their defaults (all off)?')) api('/api/fx/reset'); };
+for (const r of document.querySelectorAll('[data-param^="eq_"]')) r.addEventListener('input', drawEq);
+for (const r of document.querySelectorAll('[data-zero]'))
+  r.ondblclick = () => { r.value = 0; r.oninput(); drawEq(); };
+for (const b of document.querySelectorAll('[data-choice]'))
+  b.onclick = () => api('/api/param', { name: b.dataset.choice, value: Number(b.dataset.v) });
 for (const r of ['comp_threshold', 'comp_ratio', 'comp_makeup']) document.querySelector(`[data-param="${r}"]`).addEventListener('input', drawComp);
 for (const b of document.querySelectorAll('[data-toggle]'))
   b.onclick = () => api('/api/param', { name: b.dataset.toggle, value: (S.params || {})[b.dataset.toggle] ? 0 : 1 });

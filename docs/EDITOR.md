@@ -63,12 +63,6 @@ read-back, quick save RAM vs flash, refusal after capture upload, older firmware
   (checked on the pedal: save #2 restored as mode B, A bass +3.0 dB, A drive +5.5 dB). Exact 0.1 dB gain
   table equal bit for bit to the old half-dB table at every half-dB point. Knobs keep 0.5 dB detents.
   The bank keeps half-dB entries; the exact values ride in the settings record.
-- Settings records **v4** (2026-12-02): a v3 record holds at most 36 values and the EQ brings the
-  total to 40, so records are now 256 bytes (one NOR page, 16 per sector, up to 78 values). v2 and v3
-  records are still read: the first save after the update appends a v4 page after the newest v3 one.
-  Old (v3) firmware ignores v4 records (after a downgrade it starts from the defaults). Wear: one
-  sector erase per 32 saves (was 64). Host tests: v3 log then v4, a v3 in a sector's last slot, a
-  misaligned v4, the whole registry in one record, power cuts at every byte-step.
 - Reset effects button; compressor panel with the transfer curve, a live
   level dot and a gain-reduction meter (firmware meter line `gr=` 0.1 dB, `gate=` open/closed).
 - Levels panel: **Master** shows the pedal's normal-layer knobs live (volume, drive, bass, treble; the
@@ -86,3 +80,23 @@ The `MTR chg=` counter triggers immediate `sPRM` + `sCTS` reads instead of the 1
 old firmware still polls. Sliders debounce at 40 ms. Long binary uploads explicitly reject live
 edits while owning the console, preserving frame CRCs. The user approved the RAM session's
 sound and responsiveness. Details and measurements: [EFFECTS.md](EFFECTS.md), [NAM_APP.md](NAM_APP.md).
+
+## Update 2026-12-02: EQ panel, settings v4, `--lab` console
+- **EQ panel** (Effects): on/off, **Pre / Post**, 10 vertical band sliders (31 Hz-16 kHz, ±12 dB in
+  0.1 dB, double-click = 0 dB), low cut (20-300 Hz) and high cut (2-20 kHz), each with its own
+  on/off, and a response curve drawn from the same RBJ formulas as `fw/dsp/geq.h`. Live like the
+  other effects (`/api/param`, registry 0x40-0x45 and 0x48-0x51, read back through `!sPRM`).
+  Hidden on firmware without the EQ. **Reset effects** now resets the EQ too (position: post).
+- Settings records **v4**: a v3 record holds at most 36 values and the EQ brings the
+  total to 40, so records are now 256 bytes (one NOR page, 16 per sector, up to 78 values). v2 and v3
+  records are still read: the first save after the update appends a v4 page after the newest v3 one.
+  Old (v3) firmware ignores v4 records (after a downgrade it starts from the defaults). Wear: one
+  sector erase per 32 saves (was 64). Host tests: v3 log then v4, a v3 in a sector's last slot, a
+  misaligned v4, the whole registry in one record, power cuts at every byte-step.
+- **`nam_app.py --lab`** (off by default; used by `deskkit/cpu_soak.py`): `POST /api/lab/console`
+  sends allowlisted console tokens while the app keeps the COM port and polls as usual: status
+  (`Q`, `sVST`, `sBTS`, `sPRM`, `sCTS`), the load injector `iNNN`, kernel options, parameter
+  tokens `#IIVVVV`, bank read (`sNOR`, `sCBL`) and stereo start. Anything that writes flash,
+  uploads or resets is refused before a byte is sent (`test_cpu_soak.py`).
+- Not yet seen in a browser on the desk PC (desk PC offline): the page passes the app tests
+  and a JS parse only.

@@ -700,12 +700,12 @@ class Pedal:
         return self.state['params']
 
     def job_fx_reset(self):
-        """Every effect parameter (gate, compressor, reverb) back to its default; effects off."""
+        """Every effect parameter (gate, compressor, reverb, EQ) back to its default; effects off."""
         import pedal_settings as ps
         if not self._params_ok():
             raise ValueError('this firmware has no effects')
         want = {pid: d[3] for pid, d in ps.PARAMS.items()
-                if 0x20 <= pid <= 0x3F and d[0] in self.state['params']}
+                if 0x20 <= pid <= 0x51 and d[0] in self.state['params']}
         self._send(*[ps.set_token(pid, v) for pid, v in sorted(want.items())])
         self._wait_params(want)
         return self.state['params']

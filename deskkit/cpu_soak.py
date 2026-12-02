@@ -34,10 +34,14 @@ DEADLINE = 400000
 # worst real settings: (registry id, value); see fw/dsp/pedal_params.h
 WORST = [(0x20, 1), (0x21, -90), (0x28, 1), (0x29, -60), (0x2A, 20), (0x2B, 24),
          (0x36, 100), (0x37, 30), (0x38, 20), (0x32, 100), (0x33, 20), (0x31, 0), (0x34, 39), (0x30, 1),
-         (0x12, 120), (0x13, 120), (0x1A, 120), (0x1B, 120)]
+         (0x12, 120), (0x13, 120), (0x1A, 120), (0x1B, 120),
+         # EQ: every stage on, post (two channels), when the firmware has it (older images refuse the ids)
+         (0x42, 1), (0x43, 80), (0x44, 1), (0x45, 65), *[(0x48 + i, g) for i, g in enumerate((35, -60, 120, -120, 77, -5, 90, -110, 60, 120))],
+         (0x41, 1), (0x40, 1)]
 # edits during the edit run: (app name, two values near the worst case), cycled
 EDITS = [('rev_decay', (9.5, 10)), ('rev_tone', (19, 20)), ('rev_mix', (-1, 0)), ('rev_mod', (90, 100)),
-         ('comp_threshold', (-55, -60)), ('gate_threshold', (-85, -90)), ('a_bass', (11, 12)), ('b_treble', (11, 12))]
+         ('comp_threshold', (-55, -60)), ('gate_threshold', (-85, -90)), ('a_bass', (11, 12)), ('b_treble', (11, 12)),
+         ('eq_1k', (-11.9, 12)), ('eq_highcut', (6, 6.5))]
 
 
 def token(pid, value):

@@ -11,7 +11,12 @@
  *   0x30-0x34   reverb: on, mix (wet level dB), decay (0.1 s), tone (kHz, 20 = bright), pre-delay (ms)
  *   0x35        reserved: reverb type (was 0 hall, 1 spring; the spring was removed 2026-12-02).
  *               Range 0..0, so a saved 1 restores the default (hall) and the rest of the record loads.
- *               Not reported in !sPRM and not saved. */
+ *               Not reported in !sPRM and not saved.
+ *   0x36-0x38   reverb: modulation depth (%), modulation rate (0.1 Hz), low-frequency decay (0.1 x)
+ *   0x40-0x45   EQ (2026-12-02, fw/dsp/geq.h): on, position (0 pre = guitar input after gate/comp,
+ *               1 post = each output after the amp(s), before the reverb), low cut on, low cut (Hz),
+ *               high cut on, high cut (x100 Hz)
+ *   0x48-0x51   EQ bands 31 Hz, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k (0.1 dB) */
 #ifndef TONEX_PEDAL_PARAMS_H
 #define TONEX_PEDAL_PARAMS_H
 #include <stdbool.h>
@@ -26,7 +31,11 @@ enum {
   PP_COMP_ON = 0x28, PP_COMP_THR = 0x29, PP_COMP_RATIO = 0x2A, PP_COMP_MAKEUP = 0x2B,
   PP_REV_ON = 0x30, PP_REV_MIX = 0x31, PP_REV_DECAY = 0x32, PP_REV_TONE = 0x33, PP_REV_PRE = 0x34, PP_REV_TYPE = 0x35,
   PP_REV_MOD = 0x36, PP_REV_MOD_RATE = 0x37, PP_REV_LOW = 0x38,
+  PP_EQ_ON = 0x40, PP_EQ_POS = 0x41, PP_EQ_LC_ON = 0x42, PP_EQ_LC_HZ = 0x43, PP_EQ_HC_ON = 0x44, PP_EQ_HC = 0x45,
+  PP_EQ_B31 = 0x48, PP_EQ_B62 = 0x49, PP_EQ_B125 = 0x4A, PP_EQ_B250 = 0x4B, PP_EQ_B500 = 0x4C,
+  PP_EQ_B1K = 0x4D, PP_EQ_B2K = 0x4E, PP_EQ_B4K = 0x4F, PP_EQ_B8K = 0x50, PP_EQ_B16K = 0x51,
 };
+#define PP_EQ_BAND(b) (PP_EQ_B31 + (b))      /* b = 0..9 */
 typedef struct { uint8_t id; int16_t min, max, def; const char *name; } pp_def;
 static const pp_def pp_defs[] = {
   {PP_MODE, 1, 3, 3, "mode"}, {PP_BYPASS, 0, 1, 0, "bypass"},
@@ -38,6 +47,13 @@ static const pp_def pp_defs[] = {
   {PP_REV_ON, 0, 1, 0, "rev_on"}, {PP_REV_MIX, -40, 0, -12, "rev_mix"}, {PP_REV_DECAY, 2, 100, 18, "rev_decay"},
   {PP_REV_MOD, 0, 100, 30, "rev_mod"}, {PP_REV_MOD_RATE, 1, 30, 10, "rev_mod_rate"}, {PP_REV_LOW, 5, 20, 10, "rev_low"},
   {PP_REV_TONE, 1, 20, 6, "rev_tone"}, {PP_REV_PRE, 0, 39, 10, "rev_predelay"}, {PP_REV_TYPE, 0, 0, 0, "rev_type"},
+  {PP_EQ_ON, 0, 1, 0, "eq_on"}, {PP_EQ_POS, 0, 1, 1, "eq_position"},
+  {PP_EQ_LC_ON, 0, 1, 0, "eq_lowcut_on"}, {PP_EQ_LC_HZ, 20, 300, 80, "eq_lowcut_hz"},
+  {PP_EQ_HC_ON, 0, 1, 0, "eq_highcut_on"}, {PP_EQ_HC, 20, 200, 80, "eq_highcut"},
+  {PP_EQ_B31, -120, 120, 0, "eq_31"}, {PP_EQ_B62, -120, 120, 0, "eq_62"}, {PP_EQ_B125, -120, 120, 0, "eq_125"},
+  {PP_EQ_B250, -120, 120, 0, "eq_250"}, {PP_EQ_B500, -120, 120, 0, "eq_500"}, {PP_EQ_B1K, -120, 120, 0, "eq_1k"},
+  {PP_EQ_B2K, -120, 120, 0, "eq_2k"}, {PP_EQ_B4K, -120, 120, 0, "eq_4k"}, {PP_EQ_B8K, -120, 120, 0, "eq_8k"},
+  {PP_EQ_B16K, -120, 120, 0, "eq_16k"},
 };
 #define PP_COUNT (sizeof pp_defs / sizeof pp_defs[0])
 static inline const pp_def *pp_find(unsigned id) {

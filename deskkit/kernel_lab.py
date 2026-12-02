@@ -10,6 +10,8 @@ RAM only: nothing is written to flash. Unplug/replug afterwards returns to the i
    interrupts included) and an offline bench with output CRCs: every mask must give the same
    CRC (bit-identical audio) or it is rejected.
 3. The same with gate + compressor + reverb on (their real cost), then CPU pipeline probes.
+--effects-only: two amps (stereo), gate + compressor + hall at hard settings, then the same with the EQ
+(every stage on, pre and post); the hall and EQ CRCs from the chip must match the host's.
 Everything is saved to OUTPUT_DIR (summary.json, console.txt).
 A block has 400,000 cycles at 48 kHz (32 frames at 600 MHz).
 """
@@ -42,6 +44,8 @@ def main():
     ap.add_argument('--skip-baseline', action='store_true')
     ap.add_argument('--effects-only', action='store_true', help='hall regression and maximum settings, live CPU and the hall CRC with production kernel mask 0x7f')
     ap.add_argument('--expect-hall-crc', help='host hall CRC (hex) to require during effects acceptance')
+    ap.add_argument('--expect-eq-crc', default='c3676c76', help='host EQ CRC (hex, tools/tests/test_geq.py) to require')
+    ap.add_argument('--cap', type=float, default=70.0, help='CPU cap (max %% of a block) for effects acceptance (CONTRIBUTING.md)')
     ap.add_argument('--no-load', action='store_true', help='use an already RAM-loaded lab image')
     a = ap.parse_args()
     a.output_dir.mkdir(parents=True, exist_ok=False)
@@ -98,8 +102,14 @@ def main():
                 ('hall_neutral', 0, 10, 25, 6, -8),
                 ('hall_mod100', 100, 10, 25, 6, -8),
                 ('hall_max', 100, 20, 100, 20, 0),
+                ('hall_max_eq_post', 100, 20, 100, 20, 0),
+                ('hall_max_eq_pre', 100, 20, 100, 20, 0),
             )
+            eq_all = ['#420001', '#430050', '#440001', '#450041'] + [f'#{0x48 + b:02x}{g & 0xffff:04x}' for b, g in
+                                                                       enumerate((35, -60, 120, -120, 77, -5, 90, -110, 60, 120))]
             for name, mod, low, decay, tone, mix in cases:
+                eq = ['#400000'] if 'eq' not in name else eq_all + ['#410001' if name.endswith('post') else '#410000', '#400001']
+                send(s, *eq, wait=0.3)
                 send(s, f'#36{mod:04x}', '#37001e', f'#38{low:04x}',
                      f'#32{decay:04x}', f'#33{tone:04x}', f'#31{mix & 0xffff:04x}', '#340027', 'i000', wait=a.seconds)
                 text = send(s, 'sVST', wait=0.5) + send(s, 'Q', wait=1.0)
@@ -121,12 +131,18 @@ def main():
             crc_ok = bool(crc)
             if a.expect_hall_crc:
                 crc_ok &= int(crc[2], 16) == int(a.expect_hall_crc, 16)
+            send(s, '#400000', wait=0.3)
+            check = send(s, 'sVEQ', wait=2.0)
+            eqc = re.search(r'EQCHK frames=(\d+) crc=([0-9a-f]+)', check)
+            result['eq_check'] = {'frames': int(eqc[1]), 'crc': eqc[2], 'expected': a.expect_eq_crc} if eqc else None
+            crc_ok &= bool(eqc) and int(eqc[2], 16) == int(a.expect_eq_crc, 16)
+            print('EQ CRC:', result['eq_check'], flush=True)
             # Start the attended audition on the moderate wider hall; output stays muted.
             send(s, '#36003c', '#37000f', '#38000a', '#320019', '#330006',
                  '#31fff8', '#34000f', 'sMT1', wait=0.3)
             print('hall CRC:', result['reverb_check'], flush=True)
             result['effects_passed'] = crc_ok and all(
-                r['max_percent'] <= 70 and not r['late'] and not r['guard'] and r['audio_errors'] == [0, 0]
+                r['max_percent'] <= a.cap and not r['late'] and not r['guard'] and r['audio_errors'] == [0, 0]
                 for r in result['effects_on'].values())
             save()
             print('EFFECTS ACCEPTANCE:', 'PASS' if result['effects_passed'] else 'FAIL', flush=True)

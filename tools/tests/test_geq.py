@@ -136,6 +136,11 @@ class Geq(unittest.TestCase):
             self.assertLess(max(abs(y) for y in ys), 40.0)
             self.assertLess(max(abs(y) for y in ys[-4800:]), 1e-6, gains)   # rings down after 2 s of silence
 
+    def test_check_crc(self):
+        """fw/dsp/geq_check.h, the pedal's !sVEQ: the RT1062 must print this CRC (kernel_lab.py --effects-only)."""
+        self.c.eq_check_crc.restype = ctypes.c_uint
+        self.assertEqual(self.c.eq_check_crc(), 0xc3676c76)
+
     def test_stage_switched_in_starts_clean(self):
         gains = [0] * 10; gains[2] = 90
         self.init(gains)
