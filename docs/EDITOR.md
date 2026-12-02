@@ -100,3 +100,18 @@ sound and responsiveness. Details and measurements: [EFFECTS.md](EFFECTS.md), [N
   uploads or resets is refused before a byte is sent (`test_cpu_soak.py`).
 - Not yet seen in a browser on the desk PC (desk PC offline): the page passes the app tests
   and a JS parse only.
+
+## Update 2026-12-02 (later): cab IRs
+- **Cab IR card** (Effects): on/off, Mix (% wet), IR A / IR B level (-24..+12 dB, double-click =
+  0 dB), what each pedal slot holds (name, mono/stereo, length, playing) with **Clear**, and an IR
+  library on this PC: **Add IR…** (.wav), Load A / Load B, Rename, Delete. Registry 0x58-0x5B,
+  live through `/api/param` like the other effects. Hidden on firmware without IRs.
+- The library stores each IR already prepared (`<id>.nir`, the exact upload payload; the name is
+  re-applied on upload, so a rename re-uploads an IR that is loaded). **Start NAM** restores the
+  assigned IRs after the captures. **Save amps to pedal** writes them with the captures (the IR
+  block at bank +0x8000, CAPTURE_BANK.md). **Reset effects** also resets the IR settings; the IRs
+  stay loaded.
+- Firmware: `!Ua` / `!Ub` uploads, `!sUaA` / `!sUbA` commit, `!sUaX` / `!sUbX` clear, `IRSLOT`
+  lines in `!sULS`, `!sVIR` lab check (EFFECTS.md). The app refuses IR jobs on firmware without
+  IRs before sending anything (`test_nam_app.py`).
+- Not yet seen in a browser on the desk PC: app tests and a JS parse only.

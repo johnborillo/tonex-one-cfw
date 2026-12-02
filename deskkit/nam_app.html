@@ -50,6 +50,8 @@
   .fxcard .row input[type=range] { min-width: 0; width: 100%; }
   .fxcard .row .val { width: 54px; flex: none; white-space: nowrap; }
   .fxcard.wide { grid-column: 1 / -1; }
+  .irslots { display: flex; gap: 12px; flex-wrap: wrap; margin: 6px 0; }
+  .irslots .irs { display: flex; gap: 6px; align-items: center; }
   .fxhead .btns { display: flex; gap: 6px; }
   .eqbands { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px; margin: 4px 0 2px; }
   .eqbands .band { display: flex; flex-direction: column; align-items: center; min-width: 0; }
@@ -250,6 +252,15 @@
           <div class="row"><button data-toggle="eq_lowcut_on">Off</button><label>Low cut</label><input type="range" data-param="eq_lowcut_hz" min="20" max="300" step="1" data-unit=" Hz"><span class="val"></span></div>
           <div class="row"><button data-toggle="eq_highcut_on">Off</button><label>High cut</label><input type="range" data-param="eq_highcut" min="2" max="20" step="0.1" data-unit=" kHz"><span class="val"></span></div>
           <div class="note">10 bands ±12 dB (double-click a band: 0 dB), 12 dB/oct cuts. Pre: before the amp(s), shapes what they hear. Post: after them, before the reverb.</div></div>
+        <div class="fxcard wide" data-needs="ir_on"><div class="fxhead"><span>Cab IR</span><span class="btns">
+            <input id="irfile" type="file" accept=".wav" multiple hidden><button id="iradd" title="Add cabinet IRs (.wav) to the library on this PC">Add IR…</button>
+            <button data-toggle="ir_on">Off</button></span></div>
+          <div class="row"><label>Mix</label><input type="range" data-param="ir_mix" min="0" max="100" step="1" data-unit="%"><span class="val"></span></div>
+          <div class="row"><label>IR A level</label><input type="range" data-param="ir_a_level" data-zero min="-24" max="12" step="0.1" data-unit=" dB"><span class="val"></span></div>
+          <div class="row"><label>IR B level</label><input type="range" data-param="ir_b_level" data-zero min="-24" max="12" step="0.1" data-unit=" dB"><span class="val"></span></div>
+          <div id="irslots" class="irslots"></div>
+          <table><tbody id="irlib"></tbody></table>
+          <div class="note">Cabinet impulse responses (.wav): up to 1024 taps (21 ms) at 48 kHz; longer ones are trimmed, other rates resampled, all set to the same loudness. Two amps: IR A after amp A (left), IR B after amp B (right). One amp: its IR; a stereo IR makes the output stereo. Mix 100% = the cab only; lower blends in the amp without a cab. After the amp(s), before the post EQ. <b>Save amps to pedal</b> keeps the IRs.</div></div>
       </div>
     </section>
     <section>
@@ -258,7 +269,7 @@
         <span><input id="file" type="file" accept=".nam" multiple hidden><button id="add">Add capture…</button></span>
       </div>
       <table><tbody id="lib"></tbody></table>
-      <div class="note">NAM A2 captures (A2-Lite runs on the pedal). <b>Save amps to pedal</b> stores the A/B captures in the pedal so it powers up with them; loading one here is live only until then.</div>
+      <div class="note">NAM A2 captures (A2-Lite runs on the pedal). <b>Save amps to pedal</b> stores the A/B captures (and cab IRs) in the pedal so it powers up with them; loading one here is live only until then.</div>
     </section>
   </div>
 </main>
@@ -390,6 +401,43 @@ function renderFx() {
   $('fxreset').disabled = !!S.busy;
   drawComp();
   drawEq();
+  renderIr();
+}
+
+let irKey = '';
+function irDesc(ch, taps) { return (ch === 2 ? 'stereo' : 'mono') + ', ' + (taps / 48).toFixed(1) + ' ms'; }
+function renderIr() {
+  const key = JSON.stringify([S.ir_library, S.ir_assigned, S.irs, nam(), !!S.busy]);
+  if (key === irKey) return;
+  irKey = key;
+  const slots = $('irslots'); slots.innerHTML = '';
+  for (const i of [0, 1]) {
+    const v = (S.irs || {})[i] || {}, div = document.createElement('div'); div.className = 'irs';
+    const label = document.createElement('span');
+    label.textContent = 'AB'[i] + ': ' + (v.valid ? v.name + ' (' + irDesc(v.channels, v.taps) + ')' + (v.active ? ' · playing' : '') : 'no IR (amp only)');
+    div.appendChild(label);
+    if (v.valid) {
+      const b = document.createElement('button'); b.textContent = 'Clear'; b.disabled = !nam() || !!S.busy;
+      b.onclick = () => api('/api/ir/remove', { slot: i }); div.appendChild(b);
+    }
+    slots.appendChild(div);
+  }
+  const tb = $('irlib'); tb.innerHTML = '';
+  if (!(S.ir_library || []).length) { tb.innerHTML = '<tr><td class="empty">No IRs yet. Click “Add IR…” and pick cabinet .wav files.</td></tr>'; return; }
+  for (const c of S.ir_library) {
+    const tr = document.createElement('tr');
+    const inA = (S.ir_assigned || {})['0'] === c.id, inB = (S.ir_assigned || {})['1'] === c.id;
+    tr.innerHTML = '<td class="name"></td><td class="meta"></td><td class="acts"></td>';
+    tr.children[0].textContent = c.name;
+    tr.children[1].textContent = [inA ? 'in A' : '', inB ? 'in B' : '', irDesc(c.channels, c.taps)].filter(Boolean).join(' · ');
+    const acts = tr.children[2];
+    const mk = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; b.disabled = !!S.busy; acts.appendChild(b); return b; };
+    mk('Load A', () => api('/api/ir/load', { slot: 0, id: c.id })).disabled = !nam() || !!S.busy;
+    mk('Load B', () => api('/api/ir/load', { slot: 1, id: c.id })).disabled = !nam() || !!S.busy;
+    mk('Rename', () => { const n = prompt('New name (up to 32 characters):', c.name); if (n) api('/api/ir/rename', { id: c.id, name: n }); });
+    mk('Delete', () => { if (confirm('Delete “' + c.name + '” from the IR library on this PC?')) api('/api/ir/delete', { id: c.id }); }, 'danger');
+    tb.appendChild(tr);
+  }
 }
 
 /* EQ response (same RBJ designs as fw/dsp/geq.h; float64 here, the pedal's float32 is within 0.1 dB) */
@@ -602,7 +650,7 @@ for (const r of document.querySelectorAll('[data-param]')) {
     fxTimers[r.dataset.param] = setTimeout(() => api('/api/param', { name: r.dataset.param, value: Number(r.value) }), 40);
   };
 }
-$('fxreset').onclick = () => { if (confirm('Reset gate, compressor, reverb and EQ to their defaults (all off)?')) api('/api/fx/reset'); };
+$('fxreset').onclick = () => { if (confirm('Reset gate, compressor, reverb, EQ and cab IR settings to their defaults (all off)? The IRs stay loaded.')) api('/api/fx/reset'); };
 for (const r of document.querySelectorAll('[data-param^="eq_"]')) r.addEventListener('input', drawEq);
 for (const r of document.querySelectorAll('[data-zero]'))
   r.ondblclick = () => { r.value = 0; r.oninput(); drawEq(); };
@@ -611,6 +659,14 @@ for (const b of document.querySelectorAll('[data-choice]'))
 for (const r of ['comp_threshold', 'comp_ratio', 'comp_makeup']) document.querySelector(`[data-param="${r}"]`).addEventListener('input', drawComp);
 for (const b of document.querySelectorAll('[data-toggle]'))
   b.onclick = () => api('/api/param', { name: b.dataset.toggle, value: (S.params || {})[b.dataset.toggle] ? 0 : 1 });
+$('iradd').onclick = () => $('irfile').click();
+$('irfile').onchange = async () => {
+  for (const f of $('irfile').files) {
+    try { await api('/api/ir/add', f, { 'X-Filename': f.name }); }
+    catch (e) { /* error already shown */ }
+  }
+  $('irfile').value = '';
+};
 $('add').onclick = () => $('file').click();
 $('file').onchange = async () => {
   for (const f of $('file').files) {

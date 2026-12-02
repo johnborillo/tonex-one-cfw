@@ -13,6 +13,7 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'deskkit'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import nam_app as app  # noqa: E402
 from a2_model import weight_count  # noqa: E402
 from http.server import ThreadingHTTPServer  # noqa: E402
@@ -57,6 +58,8 @@ class FakePedal:
         self.ps_seq = 0
         self.pedal_mode = False
         self.ctl = {'on': 1, 'vol': 0, 'drive': 0, 'bass': 0, 'treble': 0, 'frozen': 0}   # master knobs (vol 0.1 dB, rest half-dB)
+        self.irs = None               # None = firmware without cab IRs; else {0: payload|None, 1: ...}
+        self.ir_staged = None
 
     # pyserial surface
     @property
@@ -114,6 +117,22 @@ class FakePedal:
 
     def _process(self):
         while self.inbuf:
+            if self.frame and self.frame[0] == 'IR':
+                _, slot, length, crc = self.frame
+                if len(self.inbuf) < length:
+                    return
+                payload, self.inbuf[:] = bytes(self.inbuf[:length]), self.inbuf[length:]
+                self.frame = None
+                verdict = 'ok' if zlib.crc32(payload) == crc else 'crc'
+                if verdict == 'ok':
+                    import ir_files
+                    try:
+                        ir_files.decode(payload)
+                        self.ir_staged = (slot, payload)
+                    except ValueError:
+                        verdict = 'metadata'
+                self._emit(f'IRUPLOAD slot={"ab"[slot]} {verdict} crc={zlib.crc32(payload):08x}')
+                continue
             if self.frame:
                 kind, slot, length, crc = self.frame
                 if len(self.inbuf) < length:
@@ -127,6 +146,15 @@ class FakePedal:
                 continue
             if self.inbuf[:1] != b'!':
                 self.inbuf[:] = self.inbuf[1:]
+                continue
+            if self.irs is not None and self.inbuf[1:2] == b'U' and self.inbuf[2:3] in (b'a', b'b'):
+                if len(self.inbuf) < 11:
+                    return
+                slot = b'ab'.index(self.inbuf[2:3])
+                length, crc = struct.unpack('<II', self.inbuf[3:11])
+                self.inbuf[:] = self.inbuf[11:]
+                self.frame = ('IR', slot, length, crc)
+                self._emit(f'IRUPLOAD slot={"ab"[slot]} ready crc=00000000')
                 continue
             if self.inbuf[1:2] in (b'U', b'u'):
                 if len(self.inbuf) < 11:
@@ -185,6 +213,26 @@ class FakePedal:
             self._emit(f'A2 a2_models=2 a2_stereo={int(getattr(self, "stereo", False))} amp_in=0/0 amp_out=0/0')
         if t == 'sULS':
             self._slot_line(0); self._slot_line(1)
+            if self.irs is not None:
+                import ir_files
+                for i in (0, 1):
+                    d = ir_files.decode(self.irs[i]) if self.irs[i] else None
+                    self._emit('IRSLOT ' + json.dumps({'slot': 'ab'[i], 'valid': bool(d), 'active': False,
+                                                       'channels': d['channels'] if d else 0, 'taps': d['taps'] if d else 0,
+                                                       'name': d['name'] if d else '', 'crc32': '00000000'}))
+        elif self.irs is not None and t[:2] == 'sU' and len(t) == 4 and t[2] in 'ab':
+            slot, action = 'ab'.index(t[2]), t[3]
+            verdict = 'ok'
+            if action == 'A':
+                if self.ir_staged and self.ir_staged[0] == slot:
+                    self.irs[slot] = self.ir_staged[1]; self.ir_staged = None
+                else:
+                    verdict = 'not_staged'
+            elif action == 'X':
+                self.irs[slot] = None
+            else:
+                verdict = 'action'
+            self._emit(f'IRSLOT slot={t[2]} action={action} {verdict}')
         elif t.startswith('sU') and len(t) == 4:
             slot, action = int(t[2]), t[3]
             ok = True
@@ -585,6 +633,100 @@ class AppWithFakePedalTest(unittest.TestCase):
             pid = ps.BY_NAME[m[1]]
             lo, hi = ps.to_value(m[1], float(m[2]))[1], ps.to_value(m[1], float(m[3]))[1]
             self.assertEqual((lo, hi), ps.PARAMS[pid][1:3], m[1])                # slider range = registry range
+
+    def _irs(self):
+        from test_ir_store import wav_bytes
+        import math as m
+        mono = wav_bytes([[m.exp(-i / 40) * m.cos(i * 0.3) for i in range(3000)]], 44100)
+        stereo = wav_bytes([[m.exp(-i / 30) for i in range(500)], [m.exp(-i / 60) * (-1) ** i for i in range(500)]], 48000, 'pcm24')
+        return mono, stereo
+
+    def test_ir_library(self):
+        import ir_files
+        mono, stereo = self._irs()
+        a = self.lib.add_ir(mono, 'Greenback 4x12.wav')
+        b = self.lib.add_ir(stereo, 'Wide.wav')
+        self.assertEqual((a['name'], a['channels'], a['taps']), ('Greenback 4x12', 1, 1024))   # 44.1k resampled, trimmed
+        self.assertEqual((b['channels'], b['taps']), (2, 500 - 2 + 2))
+        self.assertEqual(self.lib.add_ir(mono, 'copy.wav')['id'], a['id'])                   # dedupe
+        self.lib.rename_ir(a['id'], 'GB')
+        self.assertEqual(ir_files.decode(self.lib.ir_payload(a['id']))['name'], 'GB')        # the name rides in the payload
+        for bad in (b'RIFF', b'not a wav at all' * 10):
+            with self.assertRaises(ValueError):
+                self.lib.add_ir(bad, 'bad.wav')
+        with self.assertRaises(ValueError):
+            self.lib.rename_ir(a['id'], 'x' * 33)
+        self.lib.assign_ir(0, a['id'])
+        self.lib.remove_ir(a['id'])
+        self.assertEqual(self.lib.assigned_irs(), {})
+        self.assertEqual([c['id'] for c in self.lib.list_irs()], [b['id']])
+
+    def test_ir_load_rename_remove(self):
+        import ir_files
+        self.fake.irs = {0: None, 1: None}
+        mono, stereo = self._irs()
+        a, b = self.lib.add_ir(mono, 'a.wav'), self.lib.add_ir(stereo, 'b.wav')
+        self.pedal._send('sULS')
+        self.pedal._wait(lambda l: l.startswith('IRSLOT {"slot": "b"'))
+        self.pedal.job_ir_load(0, a['id'])
+        self.pedal.job_ir_load(1, b['id'])
+        self.assertEqual(self.fake.irs[0], self.lib.ir_payload(a['id']))
+        self.assertEqual(self.lib.assigned_irs(), {0: a['id'], 1: b['id']})
+        self.pedal._wait(lambda l: l.startswith('IRSLOT {"slot": "b"') and '"valid": true' in l)
+        self.assertEqual((self.pedal.state['irs'][1]['channels'], self.pedal.state['irs'][0]['name']), (2, 'a'))
+        self.pedal.job_ir_rename(a['id'], 'Renamed')                                  # re-uploaded with the new name
+        self.assertEqual(ir_files.decode(self.fake.irs[0])['name'], 'Renamed')
+        self.pedal.job_ir_remove(1)
+        self.assertIsNone(self.fake.irs[1])
+        self.assertEqual(self.lib.assigned_irs(), {0: a['id']})
+        with self.assertRaises(ValueError):
+            self.pedal.job_ir_load(2, a['id'])
+
+    def test_ir_needs_firmware_with_irs(self):
+        mono, _ = self._irs()
+        a = self.lib.add_ir(mono, 'a.wav')
+        with self.assertRaisesRegex(ValueError, 'no cab IRs'):
+            self.pedal.job_ir_load(0, a['id'])
+        self.assertFalse(any(w.startswith(b'!Ua') for w in self.fake.writes))        # nothing sent to an older pedal
+        self.assertEqual(self.lib.assigned_irs(), {})
+
+    def test_bank_image_carries_irs_and_ir_params(self):
+        import capture_bank
+        import ir_files
+        import pedal_settings as ps
+        self.fake.enable_registry()
+        self.fake.irs = {0: None, 1: None}
+        self.pedal._send('sPRM'); self.pedal._wait(lambda l: l.startswith('PRM'))
+        cap = self.lib.add(a2_capture('Amp A'), 'a.nam')
+        self.pedal.job_load_slot(0, cap['id'])
+        bank, summary = self.pedal.bank_image()
+        self.assertNotIn('irs', summary)                                              # no IRs yet: no IR block
+        self.assertTrue(len(bank) <= ir_files.BLOCK_OFFSET or bank[ir_files.BLOCK_OFFSET:ir_files.BLOCK_OFFSET + 4] == b'\xff' * 4)
+        mono, stereo = self._irs()
+        a, b = self.lib.add_ir(mono, 'a.wav'), self.lib.add_ir(stereo, 'b.wav')
+        self.pedal._send('sULS'); self.pedal._wait(lambda l: l.startswith('IRSLOT {"slot": "b"'))
+        self.pedal.job_ir_load(0, a['id']); self.pedal.job_ir_load(1, b['id'])
+        self.pedal.job_param('ir_on', 1); self.pedal.job_param('ir_mix', 70); self.pedal.job_param('ir_b_level', -3.5)
+        bank, summary = self.pedal.bank_image()
+        crc = struct.unpack('<I', bank[60:64])[0]
+        irs = ir_files.parse_block(bank[ir_files.BLOCK_OFFSET:ps.BANK_OFFSET], crc)
+        self.assertEqual(sorted(irs), [0, 1])
+        self.assertEqual(capture_bank.parse(bank[:ps.BANK_OFFSET])['irs'], summary['irs'])
+        st = ps.decode(bank[ps.BANK_OFFSET:ps.BANK_OFFSET + ps.REC])
+        self.assertEqual((st.params[0x58], st.params[0x59], st.params[0x5B]), (1, 70, -35))
+        self.pedal.job_fx_reset()                                                     # IR settings back to defaults too
+        self.assertEqual((self.fake.registry[0x58], self.fake.registry[0x59], self.fake.registry[0x5B]), (0, 100, 0))
+
+    def test_html_has_every_ir_control(self):
+        import pedal_settings as ps
+        html = (ROOT / 'deskkit/nam_app.html').read_text()
+        for pid in range(0x58, 0x5C):
+            self.assertRegex(html, f'data-(param|toggle)="{ps.PARAMS[pid][0]}"')
+        for m in re.finditer(r'data-param="(ir_\w+)" (?:data-zero )?min="([\d.-]+)" max="([\d.-]+)" step="([\d.]+)"', html):
+            lo, hi = ps.to_value(m[1], float(m[2]))[1], ps.to_value(m[1], float(m[3]))[1]
+            self.assertEqual((lo, hi), ps.PARAMS[ps.BY_NAME[m[1]]][1:3], m[1])
+        for route in ('/api/ir/add', '/api/ir/load', '/api/ir/remove', '/api/ir/rename', '/api/ir/delete'):
+            self.assertIn(route, html)
 
     def test_older_firmware_without_registry(self):
         a = self.lib.add(a2_capture('Amp A'), 'a.nam')

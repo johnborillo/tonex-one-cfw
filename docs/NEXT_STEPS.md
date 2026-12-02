@@ -1,7 +1,10 @@
 **Work in progress (2026-12-02, branch `eq-cab-ir`, [plan](2026-12-02-plan-eq-cab-ir.md)):**
 spring removed; CPU soak tooling (`deskkit/cpu_soak.py`) ready, the soak itself waits for the
 desk PC; settings records v4 (256 B, room for 78 values); EQ module (pre/post, low/high cut,
-10 bands) in the firmware and the app, host + QEMU verified, pedal checks pending. Next: cab IRs.
+10 bands) in the firmware and the app, host + QEMU verified, pedal checks pending; cab IRs
+(1024 taps, A/B or one amp with a stereo IR, saved in the bank's IR block) in the firmware and the
+app, host + QEMU verified, pedal checks pending. CPU: the IRs cost ~9% in two-amp mode (plan
+estimate ~3%), so the soak decides between the full 1024 taps and the fallbacks (EFFECTS.md).
 
 **Handed to Codex (2026-12-01):** reverb upgrades + faster/native app: 2026-12-01-codex-handoff-reverb-app.md (private working notes, not published).
 
@@ -163,6 +166,8 @@ IK's effects can't be ported: their firmware is encrypted, and copying it would 
 infringement and block a public release. Writing our own is fine (standard DSP).
 Budget per 48 kHz block: stereo A2 ~77 %, mono A2 ~36 %.
 - **EQ**: done 2026-12-02 (10 bands + low/high cut, pre or post; [EFFECTS.md](EFFECTS.md)).
+- **Cab IRs**: built 2026-12-02 (up to 1024 taps, no latency; [EFFECTS.md](EFFECTS.md)); pedal checks
+  and the CPU soak pending.
 - **Noise gate / compressor:** envelope follower + gain computer, about 1-3 %. A gate
   pre-amp (before NAM) is the most useful for high gain.
 - **Reverb:** a small Schroeder/FDN reverb fits in mono mode; in stereo there is ~20 % left,

@@ -11,7 +11,8 @@ RAM only: nothing is written to flash. Unplug/replug afterwards returns to the i
    CRC (bit-identical audio) or it is rejected.
 3. The same with gate + compressor + reverb on (their real cost), then CPU pipeline probes.
 --effects-only: two amps (stereo), gate + compressor + hall at hard settings, then the same with the EQ
-(every stage on, pre and post); the hall and EQ CRCs from the chip must match the host's.
+(every stage on, pre and post), then with two 1024-tap cab IRs (stereo amps, and one amp with a stereo
+IR); the hall, EQ and IR CRCs from the chip must match the host's. The IRs are RAM uploads only.
 Everything is saved to OUTPUT_DIR (summary.json, console.txt).
 A block has 400,000 cycles at 48 kHz (32 frames at 600 MHz).
 """
@@ -34,6 +35,40 @@ def fields(line):
     return dict(re.findall(r'(\w+)=(\S+)', line))
 
 
+def lab_ir_payload(slot, chans):
+    """A 1024-tap decaying noise IR (fixed generator, |x| < 1) for the CPU measurement."""
+    import ir_files
+    r, out = 12345 + slot, []
+    for c in range(chans):
+        h = []
+        for i in range(ir_files.MAX_TAPS):
+            r = (r * 1664525 + 1013904223) & 0xFFFFFFFF
+            h.append(((r >> 8) / (1 << 23) - 1.0) * (1.0 - i / ir_files.MAX_TAPS))
+        out.append(h)
+    return ir_files.encode(f'lab {"AB"[slot]}', out)
+
+
+def upload_ir(s, slot, payload):
+    """RAM upload of a cab IR into pedal slot A/B (!Ua/!Ub), then commit (!sUaA/!sUbA)."""
+    import desk_load as loader
+    import ir_files
+    side = 'ab'[slot]
+    s.reset_input_buffer()
+    s.write(ir_files.frame_header(slot, payload))
+    text = loader.read_for(s, 0.5)
+    if f'IRUPLOAD slot={side} ready' not in text:
+        raise SystemExit('IR upload refused: ' + text[-200:])
+    for off in range(0, len(payload), 256):
+        s.write(payload[off:off + 256])
+    text = loader.read_for(s, 1.5)
+    if f'IRUPLOAD slot={side} ok' not in text:
+        raise SystemExit('IR upload failed: ' + text[-200:])
+    s.write(f'!sU{side}A'.encode())
+    text = loader.read_for(s, 0.5)
+    if f'IRSLOT slot={side} action=A ok' not in text:
+        raise SystemExit('IR not taken: ' + text[-200:])
+
+
 def main():
     import serial
     import desk_load as loader
@@ -45,6 +80,7 @@ def main():
     ap.add_argument('--effects-only', action='store_true', help='hall regression and maximum settings, live CPU and the hall CRC with production kernel mask 0x7f')
     ap.add_argument('--expect-hall-crc', help='host hall CRC (hex) to require during effects acceptance')
     ap.add_argument('--expect-eq-crc', default='c3676c76', help='host EQ CRC (hex, tools/tests/test_geq.py) to require')
+    ap.add_argument('--expect-ir-crc', default='e70fa0fc', help='host cab IR CRC (hex, tools/tests/test_ir_conv.py) to require')
     ap.add_argument('--cap', type=float, default=70.0, help='CPU cap (max %% of a block) for effects acceptance (CONTRIBUTING.md)')
     ap.add_argument('--no-load', action='store_true', help='use an already RAM-loaded lab image')
     a = ap.parse_args()
@@ -107,11 +143,7 @@ def main():
             )
             eq_all = ['#420001', '#430050', '#440001', '#450041'] + [f'#{0x48 + b:02x}{g & 0xffff:04x}' for b, g in
                                                                        enumerate((35, -60, 120, -120, 77, -5, 90, -110, 60, 120))]
-            for name, mod, low, decay, tone, mix in cases:
-                eq = ['#400000'] if 'eq' not in name else eq_all + ['#410001' if name.endswith('post') else '#410000', '#400001']
-                send(s, *eq, wait=0.3)
-                send(s, f'#36{mod:04x}', '#37001e', f'#38{low:04x}',
-                     f'#32{decay:04x}', f'#33{tone:04x}', f'#31{mix & 0xffff:04x}', '#340027', 'i000', wait=a.seconds)
+            def measure(name):
                 text = send(s, 'sVST', wait=0.5) + send(s, 'Q', wait=1.0)
                 ks = re.findall(r'^KS [^\r\n]+', text, re.M)
                 if not ks:
@@ -125,6 +157,24 @@ def main():
                 result.setdefault('effects_on', {})[name] = rec
                 print(name, json.dumps(rec), flush=True)
                 save()
+
+            for name, mod, low, decay, tone, mix in cases:
+                eq = ['#400000'] if 'eq' not in name else eq_all + ['#410001' if name.endswith('post') else '#410000', '#400001']
+                send(s, *eq, wait=0.3)
+                send(s, f'#36{mod:04x}', '#37001e', f'#38{low:04x}',
+                     f'#32{decay:04x}', f'#33{tone:04x}', f'#31{mix & 0xffff:04x}', '#340027', 'i000', wait=a.seconds)
+                measure(name)
+            # cab IRs at the full 1024 taps, at 80% wet (both the convolution and the dry share), on top of
+            # the hardest settings above (post EQ): two amps = two convolutions; one amp + stereo IR = two.
+            for slot, chans in ((0, 2), (1, 1)):
+                upload_ir(s, slot, lab_ir_payload(slot, chans))
+            send(s, *(eq_all + ['#410001', '#400001', '#590050', '#580001']), wait=0.5)
+            send(s, 'i000', wait=a.seconds)
+            measure('hall_max_eq_post_ir_stereo')
+            send(s, 'sU0S', 'sA2L', 'r0', 'm1', wait=1.5)        # amp A alone: its stereo IR widens the output
+            send(s, 'i000', wait=a.seconds)
+            measure('hall_max_eq_post_ir_mono_amp_stereo_ir')
+            send(s, 'sA2S', 'r0', 'm1', '#580000', wait=1.5)
             check = send(s, 'sVRV', wait=2.0)
             crc = re.search(r'RVCHK frames=(\d+) mod=50 rate=10 low=15 crc=([0-9a-f]+)', check)
             result['reverb_check'] = {'frames': int(crc[1]), 'crc': crc[2]} if crc else None
@@ -137,6 +187,11 @@ def main():
             result['eq_check'] = {'frames': int(eqc[1]), 'crc': eqc[2], 'expected': a.expect_eq_crc} if eqc else None
             crc_ok &= bool(eqc) and int(eqc[2], 16) == int(a.expect_eq_crc, 16)
             print('EQ CRC:', result['eq_check'], flush=True)
+            check = send(s, 'sVIR', wait=2.0)
+            irc = re.search(r'IRCHK frames=(\d+) crc=([0-9a-f]+)', check)
+            result['ir_check'] = {'frames': int(irc[1]), 'crc': irc[2], 'expected': a.expect_ir_crc} if irc else None
+            crc_ok &= bool(irc) and int(irc[2], 16) == int(a.expect_ir_crc, 16)
+            print('IR CRC:', result['ir_check'], flush=True)
             # Start the attended audition on the moderate wider hall; output stays muted.
             send(s, '#36003c', '#37000f', '#38000a', '#320019', '#330006',
                  '#31fff8', '#34000f', 'sMT1', wait=0.3)

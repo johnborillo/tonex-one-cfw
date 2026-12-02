@@ -252,5 +252,50 @@ class IrStoreC(unittest.TestCase):
             irf.with_irs(bytes(0x8001), {0: big})
 
 
+class LabHelpers(unittest.TestCase):
+    """deskkit/kernel_lab.py: the 1024-tap IRs the CPU tests upload, and the upload handshake."""
+
+    def test_lab_payload(self):
+        import kernel_lab
+        for slot, ch in ((0, 2), (1, 1)):
+            d = irf.decode(kernel_lab.lab_ir_payload(slot, ch))
+            self.assertEqual((d['channels'], d['taps']), (ch, 1024))
+            self.assertTrue(all(abs(x) < 1.0 for c in d['data'] for x in c))
+        self.assertNotEqual(kernel_lab.lab_ir_payload(0, 1), kernel_lab.lab_ir_payload(1, 1))
+
+    def test_upload_handshake(self):
+        import kernel_lab
+        payload = kernel_lab.lab_ir_payload(1, 1)
+
+        class Port:
+            """Answers like the pedal: after the header, after the whole payload, after the commit."""
+            def __init__(self, answers):
+                self.answers, self.sent, self.out = list(answers), b'', b''
+
+            def reset_input_buffer(self):
+                self.out = b''
+
+            def write(self, b):
+                self.sent += b
+                hdr = len(irf.frame_header(1, payload))
+                if b.startswith(b'!U') or b.startswith(b'!sU') or len(self.sent) == hdr + len(payload):
+                    self.out += self.answers.pop(0).encode() if self.answers else b''
+                return len(b)
+
+            def read(self, n):
+                part, self.out = self.out, b''
+                return part
+
+        good = ['IRUPLOAD slot=b ready crc=ffffffff\r\n', f'IRUPLOAD slot=b ok crc={zlib.crc32(payload):08x}\r\n',
+                'IRSLOT slot=b action=A ok\r\n']
+        port = Port(good)
+        kernel_lab.upload_ir(port, 1, payload)
+        self.assertEqual(port.sent, irf.frame_header(1, payload) + payload + b'!sUbA')
+        for bad in (['UPLOAD slot=255 kind=U slot crc=0\r\n'], good[:1] + ['IRUPLOAD slot=b crc crc=0\r\n'],
+                    good[:2] + ['IRSLOT slot=b action=A not_staged\r\n']):
+            with self.assertRaises(SystemExit):
+                kernel_lab.upload_ir(Port(bad), 1, payload)
+
+
 if __name__ == '__main__':
     unittest.main()

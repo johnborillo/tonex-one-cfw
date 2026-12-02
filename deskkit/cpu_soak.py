@@ -8,7 +8,8 @@ both A and B of the flash bank. Unplug/replug afterwards returns to the installe
 
 1. Loads the ELF into RAM, plays your two amps in stereo with the worst real settings: gate,
    compressor, hall at maximum (mod 100, rate 3x, low 2x, decay 10 s, tone 20 kHz, wet 0 dB,
-   pre-delay 39 ms), per-amp bass/treble on; production kernel mask 0x7f; output muted.
+   pre-delay 39 ms), per-amp bass/treble on, the EQ with every stage on (post), two 1024-tap cab IRs
+   (RAM uploads, 80% wet); production kernel mask 0x7f; output muted.
 2. Starts the desktop app (nam_app.py --lab, test-memory saves) and reads its event stream as an
    open browser page does, so the app polls the pedal the whole time.
 3. Measures the real worst block cost, then adds busy cycles (!iNNN) to reach each LEVEL % of the
@@ -37,11 +38,13 @@ WORST = [(0x20, 1), (0x21, -90), (0x28, 1), (0x29, -60), (0x2A, 20), (0x2B, 24),
          (0x12, 120), (0x13, 120), (0x1A, 120), (0x1B, 120),
          # EQ: every stage on, post (two channels), when the firmware has it (older images refuse the ids)
          (0x42, 1), (0x43, 80), (0x44, 1), (0x45, 65), *[(0x48 + i, g) for i, g in enumerate((35, -60, 120, -120, 77, -5, 90, -110, 60, 120))],
-         (0x41, 1), (0x40, 1)]
+         (0x41, 1), (0x40, 1),
+         # cab IRs: two 1024-tap IRs uploaded during set-up (RAM), 80% wet so the dry share runs too
+         (0x59, 80), (0x5A, 0), (0x5B, 0), (0x58, 1)]
 # edits during the edit run: (app name, two values near the worst case), cycled
 EDITS = [('rev_decay', (9.5, 10)), ('rev_tone', (19, 20)), ('rev_mix', (-1, 0)), ('rev_mod', (90, 100)),
          ('comp_threshold', (-55, -60)), ('gate_threshold', (-85, -90)), ('a_bass', (11, 12)), ('b_treble', (11, 12)),
-         ('eq_1k', (-11.9, 12)), ('eq_highcut', (6, 6.5))]
+         ('eq_1k', (-11.9, 12)), ('eq_highcut', (6, 6.5)), ('ir_mix', (79, 80)), ('ir_b_level', (-0.5, 0))]
 
 
 def token(pid, value):
@@ -198,6 +201,11 @@ def main():
         if not m or m[1] != 'ok' or m[3] != '2':
             raise SystemExit('needs captures in both A and B of the flash bank: ' + bank[-200:])
         send('sO7f', 'sA2S', 'r0', 'm1', wait=1.5)
+        if 'IRSLOT {' in send('sULS', wait=0.8):               # firmware with cab IRs: the two longest
+            from kernel_lab import lab_ir_payload, upload_ir
+            for slot in (0, 1):
+                upload_ir(s, slot, lab_ir_payload(slot, 1))
+            result['irs'] = True
         send(*[token(p, v) for p, v in WORST], wait=1.0)
         result['bank_crc_ok'] = True
 

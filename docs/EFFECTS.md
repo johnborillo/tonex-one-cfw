@@ -1,4 +1,4 @@
-# Effects: stereo reverb, noise gate, compressor (2026-12-01), EQ (2026-12-02)
+# Effects: stereo reverb, noise gate, compressor (2026-12-01), EQ and cab IRs (2026-12-02)
 
 ## Spring reverb removed (2026-12-02)
 
@@ -26,7 +26,7 @@ double-buffered like the other effects.
 
 - **Position** (0x41): **pre** = mono, on the guitar input after gate/compressor, before both amps;
   **post** (default) = per output channel after the amp(s) and their bass/treble, before the reverb
-  (one amp: one channel; the cab IR goes in front of it in phase 3). Switching position or turning
+  (one amp: one channel; the cab IR goes in front of it). Switching position or turning
   the EQ on starts its filters from a clean state.
 - **Off = no code**, the block is untouched bit for bit; stages that are off or at 0 dB are skipped.
   A stage switched in mid-stream starts clean.
@@ -48,6 +48,59 @@ Pedal checks still to run (desk PC offline 2026-12-02): `kernel_lab.py --effects
 `hall_max_eq_post` / `hall_max_eq_pre` cases and requires the EQ CRC) and
 `verify_pedal_settings.py` (EQ live edits, pre/post on your amps, save/restore through a v4
 record; RAM only).
+
+## Cab IRs (2026-12-02)
+
+`fw/dsp/ir_conv.h`: uniformly partitioned FFT convolution, **no added latency**. Up to **1024 taps**
+(21.3 ms at 48 kHz) = 32 partitions of 32 samples; each block does one 64-point real FFT (our own
+radix-2 code, interleaved twiddles, symmetric split; no CMSIS-DSP, no GPL), the spectral
+multiply-accumulate over the partitions, one inverse FFT and an overlap-add. Output =
+`dry × in + wet × IR(in)`. The IR spectra are built in thread mode (`irc_set`, scaled by 1/32 so the
+inverse FFT needs no extra pass).
+
+- **Routing** (`fw/passthrough/pedal_fx.h`): after the amp(s) and their bass/treble, before the
+  post EQ and the reverb. Two amps: IR A on the left (amp A), IR B on the right (amp B; the right
+  channel of a stereo IR). One amp: that amp's IR; a **stereo IR** makes the output stereo (the
+  same `g_fx_wide` switch-over as the reverb). An amp without an IR passes through unchanged.
+- **Changes are glitch-free in the safe direction:** when the amps, the mode or an IR change,
+  `dsp_ir_tick` (main loop) rebuilds the spectra while PendSV plays only the dry share (silence
+  at 100% wet) for those few blocks, then starts the convolution from a clean state.
+- **Parameters:** 0x58 on, 0x59 mix (% wet, default 100), 0x5A / 0x5B IR A / B level (0.1 dB,
+  -24..+12 dB). Saved with the other settings. Off = no code.
+- **Memory:** filters + states for two channels in ITCM, 34,064 bytes (`.itcm_bss` now 251,452 of 261,888
+  bytes, ~10 KB free). Time-domain IRs and the upload staging in OCRAM (thread mode only).
+- **Files** (`deskkit/ir_files.py`): WAV PCM 16/24/32-bit, float32, extensible; mono or stereo; any
+  rate (Kaiser-windowed resampler to 48 kHz). Leading silence trimmed (2 samples before the first
+  sample above -60 dB of the peak), cut to 1024 taps with a 64-sample fade-out, normalised to unit
+  energy (stereo: by the mean of both): one fixed level for every IR, no loudness matching beyond
+  that (the NAM native-level rule). Payload `NIR1`: 40-byte header (channels, taps, name) +
+  float32 taps (finite, |x| ≤ 8).
+- **Upload** (`fw/dsp/ir_store.h`): `!Ua` / `!Ub` + length + CRC-32 + payload (the byte after `U`
+  is a letter, so amp uploads with their digit are unaffected); reply `IRUPLOAD slot=a ready|ok|…`.
+  `!sUaA` / `!sUbA` commit, `!sUaX` / `!sUbX` clear; `!sULS` adds `IRSLOT {json}` lines. Every
+  refusal path tested, plus an ASan/UBSan fuzz run of the byte parser.
+- **Flash:** an IR block at bank offset +0x8000 (CAPTURE_BANK.md); the bank format itself is
+  unchanged, so v1 banks and older firmware keep working.
+
+| Check | Result |
+|---|---|
+| Partitioned vs direct FIR, float64 reference, 1024 taps | -133 dB error |
+| Impulse in | the IR out, from the first sample (no latency) |
+| QEMU Cortex-M7 vs x86 | bit-identical (`test_qemu_fx.py`, effect `ir`) |
+| Cost on QEMU, two channels at 1024 taps | **36,363 instructions/block (~9.1%)**; one partition ~16.2k |
+| `!sVIR` diagnostic CRC (host) | `e70fa0fc` (pedal: pending) |
+
+**CPU, the open question.** The plan estimated ~1.5% per channel; the real engine costs about
+4.5% per channel at 1024 taps (the per-block FFT pair and the 32-partition multiply-accumulate
+dominate; it went from 53k to 36.4k instructions while optimising). Two amps + every effect at its
+worst + both IRs is therefore about **69% + 2.5% (EQ) + 9% (IRs) ≈ 80%** on instruction counts, so
+the soak decides: a cap of 80% (85% passing) covers it; otherwise the plan's fallbacks apply
+(512 taps in two-amp mode ≈ 6.5%, or IRs in one-amp mode only, ~36% + 9%). One amp has lots of room.
+
+Pedal checks still to run (desk PC offline): `kernel_lab.py --effects-only` (adds
+`hall_max_eq_post_ir_stereo` and `hall_max_eq_post_ir_mono_amp_stereo_ir` with two 1024-tap IRs at
+80% wet, and requires the IR CRC), the CPU soak (now with both IRs), listening, and a bank with IRs
+loaded from RAM (`!sCBR`) before any flash write.
 
 ## RAM trial: stronger hall and less metallic spring (2026-12-01)
 
