@@ -21,14 +21,9 @@ were Mod 60%, rate 1.5×, low 1×; registry defaults remain 30%, 1×, 1×. Nothi
 the new firmware. Knobs/sliders were confirmed prompt; change-counter readback measured
 54.7 ms average / 94 ms maximum at the backend. See [NAM_APP.md](NAM_APP.md).
 
-**Awaiting explicit requests:** commit(s), then a slot A install with `flash_install.py`; no
-commits, flash writes, or pushes have been made. Current local prepared image:
-`/tmp/nam-a-reverb-retune.bin`, SHA256
-`fdb43950805a308421eb8354e89ab881fa0d9adfb000a6e8b507582cb8a09588`.
-The earlier `nam-a-hall-live.bin` is superseded. Installed firmware remains the version
-recorded in [FLASH_INSTALL_PLAN.md](FLASH_INSTALL_PLAN.md). After an approved install,
-verify a power cycle restores settings and update that installed hash. The desk kit's
-**Start NAM** still loads its older ELF; connect to the current RAM session for this trial.
+**Installed:** slot A = `fdb43950…` (hall modulation + low decay, app change counter), installed
+2026-12-01 and verified on power-up; see [FLASH_INSTALL_PLAN.md](FLASH_INSTALL_PLAN.md). The EQ and
+cab IR work above is RAM-tested only until its pedal checks pass and the owner approves an install.
 
 **Still to implement:** Part B Phase 2 native Tauri app in `app/`, live control first, then
 capture upload with Python byte-vector conformance, then calibration; Mac availability needs
