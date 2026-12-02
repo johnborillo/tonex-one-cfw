@@ -58,6 +58,8 @@ def fields(line):
 def padding_kcycles(level_percent, real_max_cycles):
     """Busy kcycles so that real worst + padding reaches the level (the injector spins first)."""
     k = round((level_percent / 100 * DEADLINE - real_max_cycles) / 1000)
+    if -4 <= k < 0:
+        return 0              # the real load is already up to 1 point above the level: run it unpadded
     if not 0 <= k <= 600:
         raise ValueError(f'level {level_percent}% needs {k} kcycles of padding (0..600)')
     return k

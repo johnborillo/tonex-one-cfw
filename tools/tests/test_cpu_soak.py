@@ -25,6 +25,9 @@ class Soak(unittest.TestCase):
         self.assertEqual(soak.padding_kcycles(85, 276000), 64)
         with self.assertRaises(ValueError):
             soak.padding_kcycles(60, 276000)                         # already above the level
+        self.assertEqual(soak.padding_kcycles(85, 340700), 0)        # 85.17% real: 85 runs unpadded
+        with self.assertRaises(ValueError):
+            soak.padding_kcycles(85, 345000)                         # more than 1 point above
 
     def test_status_parsing(self):
         s = soak.status([
