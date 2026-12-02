@@ -17,7 +17,8 @@ fi = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fi)
 
 BUILD = ROOT / 'fw/boot_selector/_build'
-STOCK = (ROOT / 'backups/flash-readonly-20261130.bin').read_bytes()[0x1000:0x2000]
+_BACKUP = ROOT / 'backups/flash-readonly-20261130.bin'   # your own read-only flash backup (git-ignored)
+STOCK = _BACKUP.read_bytes()[0x1000:0x2000] if _BACKUP.exists() else None
 
 
 class Guard(unittest.TestCase):
@@ -52,6 +53,10 @@ class Mismatch(unittest.TestCase):
 
 
 class Sector(unittest.TestCase):
+    def setUp(self):
+        if STOCK is None or not (BUILD / 'boot-sector-nam-tonex-default.bin').exists():
+            self.skipTest('needs a local flash backup (backups/) and built boot sectors (tools/build_selector.py)')
+
     def sector(self, name):
         return bytearray((BUILD / f'boot-sector-nam-{name}.bin').read_bytes())
 
