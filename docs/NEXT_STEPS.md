@@ -1,4 +1,4 @@
-**Handed to Codex (2026-12-01):** reverb upgrades + faster/native app: [2026-12-01-codex-handoff-reverb-app.md](2026-12-01-codex-handoff-reverb-app.md).
+**Handed to Codex (2026-12-01):** reverb upgrades + faster/native app: 2026-12-01-codex-handoff-reverb-app.md (private working notes, not published).
 
 **Current focus: sound retune (2026-12-01).** The wider hall and less metallic spring are
 implemented and RAM-tested. The user confirmed **"Both are better"**. Hall depth is now
@@ -36,7 +36,7 @@ held 5 s). Recovery is always available: hold the footswitch while plugging in. 
 
 ## 1. Freeze mode (knob lock), like the ToneX One's safe mode
 **Status 2026-12-01: built and host-tested, waiting for a RAM test on the pedal**
-(`deskkit/verify_freeze.py`, see [2026-12-01-afk-progress.md](2026-12-01-afk-progress.md)).
+(`deskkit/verify_freeze.py`, see 2026-12-01-afk-progress.md (private working notes, not published)).
 Decisions taken as proposed below: footswitch keeps working, not kept over a power cycle;
 also ALT taps (layer changes) are ignored while frozen.
 

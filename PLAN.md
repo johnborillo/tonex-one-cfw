@@ -1,6 +1,6 @@
 # ToneX One CFW implementation plan
 
-> **Current entry point (2026-11-30): [Codex handoff and next-steps spec](docs/2026-11-30-codex-handoff.md).**
+> **Current entry point (2026-11-30): Codex handoff and next-steps spec (private working notes, not published).**
 
 Created 2026-11-30, after the user closed the case and confirmed clean stereo
 passthrough. Shared plan for Codex and Claude. This file defines upcoming work;
@@ -16,21 +16,21 @@ NAM model running in real time. Keep stock firmware recoverable throughout.
 - [x] Clean guitar confirmed in both Sony XM4 headphone channels.
 - [x] Correct runtime combination identified: TXFSE=0, input slot 1, DAC 0F/11 muted.
 - [x] EEPROM address window backed up twice, validated, copied to server/home-pc.
-- [x] [Detailed handoff](docs/2026-11-30-rail-audio-handoff.md) records evidence,
+- [x] Detailed handoff (private working notes, not published) records evidence,
   commands, checksums, old conclusions that were disproved, and open questions.
 
 At plan creation the working settings required manual console commands.
-Implementation has since started: see the [AFK progress log](docs/2026-11-30-afk-progress.md).
+Implementation has since started: see the AFK progress log (private working notes, not published).
 Five automatic stock-to-RAM loads and bounded-control/digital-capture checks
 passed. Two subsequent physical power cycles/fresh loads also passed, and the
 user confirmed "clean in both ears" after each; detailed playing/level checks
-remain open. See the [Claude handoff](docs/2026-11-30-claude-handoff.md).
+remain open. See the Claude handoff (private working notes, not published).
 Subsequent work delivered live 48 kHz A2-Lite mono and stereo models, heard by
 the user; runtime USB slots now add/edit/select/remove captures without rebuilding.
 AFK upload stress and numerical replay pass. Stereo processing was reduced from
 about 78.1% to 76.3% of its deadline, still above the 70% target. Runtime workflow
 listening and broader playing/latency checks remain open. See the
-[latest handoff](docs/2026-11-30-codex-handoff.md) and
+latest handoff (private working notes, not published) and
 [stress/headroom report](docs/2026-11-30-afk-stress-headroom.md).
 Development uses USB and normal audio connections; no new internal probing is
 required by these software stages.
@@ -121,7 +121,7 @@ late/skipped/FIFO errors; deferred processing absorbed a synthetic load of 98.8%
 the block deadline, inline only ~65k cycles (~15%). DMA is not needed for the
 measured budget. Still open for the completion check: **live guitar listening through
 the DSP path** (user) and stack high-water in DSP mode. See the
-[progress log](docs/2026-11-30-afk-progress.md#measured-mono-dsp-block-transport-claude-2026-11-30).
+progress log (private working notes, not published).
 
 At 44.1 kHz, 32 frames give about 0.726 ms per block, 64 about 1.451 ms. These
 are processing intervals, not total input-to-headphone latency. A design target
@@ -178,7 +178,7 @@ observed inference cost was 22.306% of its 48 kHz block deadline. This is a smal
 compatibility fixture, not a selected guitar amp/cab model or a live audio path.
 The combined tasks above remain open where model selection, recorded-guitar
 comparison, live sample rate and full scheduling are still unresolved. See
-[measured results](docs/2026-11-30-afk-progress.md).
+measured results (private working notes, not published).
 
 References checked while creating this plan:
 

@@ -81,7 +81,7 @@ into hardware recovery again. Details in the current G5 handoff.
 different hashes without erase/program/configuration/reset commands. Current
 flash readback is unstable; the original mismatch cannot yet establish what
 changed in storage. G5 remains stopped, with no boot tests or further writes.
-See the latest [G5 handoff update](2026-11-30-codex-handoff-flash-g5.md) and
+See the latest G5 handoff update (private working notes, not published) and
 `captures/flash/2026-11-30/g5-journal-recheck/summary.json`.
 
 **Current G5 state (Codex, later 2026-11-30): STOPPED, not passed.** User approved
@@ -89,7 +89,7 @@ G5; slot A and the ToneX-default boot sector were written/read back correctly,
 but full-flash verification found an unexpected 24-byte difference in IK journal
 sector `0x140000`. Installer stopped without reset; no further device work or
 flash writes followed. Pedal remains in the RAM flashloader. See
-[G5 stop report](2026-11-30-codex-handoff-flash-g5.md) and
+G5 stop report (private working notes, not published) and
 `captures/flash/2026-11-30/g5-stopped/result.json`. Wait for user direction;
 do not proceed with boot tests/G6 or silently waive this difference. The status
 and gate descriptions below retain the original pre-install context.

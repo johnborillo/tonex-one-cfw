@@ -16,7 +16,7 @@ clean CFW guitar audio in both ears through Sony XM4 headphones.**
   startup; five stock-to-RAM reloads passed machine checks. Physical power-cycle
   and new-build listening acceptance remain pending. Stock flash is unchanged.
   The diagnostic timeout defaults to 20 minutes and can be set explicitly.
-  See [implementation progress](docs/2026-11-30-afk-progress.md).
+  See implementation progress (private working notes, not published).
 - EEPROM `0x53` has now been backed up twice: identical CRC-checked 64 KiB
   address-window reads, repeating every 16 KiB. Only the 25-byte boot record is
   non-FF in that repeating region. It is not the rail fix or a model/preset dump.
@@ -26,7 +26,7 @@ rail could not be enabled in software, or that a hardware jumper/NAM pivot was
 necessary. The old TX FSE=1 recommendation also failed the powered-rail listening
 test. Historical notes are retained to explain what was actually tried.
 
-See [the detailed handoff](docs/2026-11-30-rail-audio-handoff.md) for measurements,
+See the detailed handoff (private working notes, not published) for measurements,
 component orientation, exact reproduction steps, research sources, limitations,
 and the EEPROM backup outcome. Do not resume the old rail hunt from its conclusions.
 
@@ -156,7 +156,7 @@ us running our own plaintext code.
   external QSPI NOR flash (plaintext FlexSPI config block in IK's image — reusable).
 
 ## NAM feasibility (first-order)
-> **Measured 2026-11-30 (see docs/2026-11-30-afk-progress.md, "NAM A2"):** A2-Lite runs on
+> **Measured 2026-11-30 (private working notes):** A2-Lite runs on
 > the pedal at 36% of the 48 kHz block budget (first 54.8%) with exact host-replay agreement;
 > two A2-Lites run in stereo at ≈77%, user-confirmed.
 > A2-Full measured 348% of budget (1.39M cycles per 32 frames); infeasible at 48 kHz on
@@ -567,7 +567,7 @@ sound disappear; keeping TX FSE=0 and muting DAC regs 0F/11 restored clean guita
 in both ears. The user explicitly confirmed this through wired Sony XM4s.
 
 Complete working state and remaining integration work:
-[2026-11-30 rail/audio handoff](docs/2026-11-30-rail-audio-handoff.md).
+2026-11-30 rail/audio handoff (private working notes, not published).
 
 After the user requested documentation and an EEPROM backup, the only functional
 source addition was the read-only `!h` dump command and its host capture tool.
@@ -593,7 +593,7 @@ errors or resets. Subsequently, two physical power cycles/fresh loads of the
 final normal build passed verification; the user confirmed "clean in both ears"
 after each. Detailed playing/level and startup-pop observations were not
 separately reported. See the
-[Claude continuation handoff](docs/2026-11-30-claude-handoff.md).
+Claude continuation handoff (private working notes, not published).
 
 A small upstream NAM LSTM fixture matched the host reference and the Cortex-M7
 kernel outputs. Its maximum observed isolated 32-sample inference cost was
@@ -602,4 +602,4 @@ live NAM: audio remains 44.1 kHz, and block scheduling/sample rate still need
 implementation and validation. A 4 KiB minimum stack replaces the EVK's 2 KiB
 request; the benchmark observed 2,484 bytes used. Stock flash/EEPROM remain
 unchanged. Exact image hashes, source archives, limitations and next steps:
-[AFK implementation progress](docs/2026-11-30-afk-progress.md).
+AFK implementation progress (private working notes, not published).

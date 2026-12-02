@@ -3,7 +3,7 @@
 ## Current reference — 2026-11-30
 
 Clean rail/audio runtime settings and the verified EEPROM capture are documented
-in [the current handoff](../docs/2026-11-30-rail-audio-handoff.md). The milestone
+in the current handoff (private working notes, not published). The milestone
 notes below are historical; several of their initial unknowns are resolved.
 
 The tracked passthrough sources live in `fw/passthrough/`; TinyUSB's ignored
@@ -38,7 +38,7 @@ rules to prepend that root again. The ELF is
 `_build/mimxrt1060_evk/passthrough.elf`. Firmware initializes/verifies the clean
 board profile and starts with samples muted. The updated desk loader verifies
 codec/GPIO/status and uses `!O1` to enable output; manual GPIO/timing commands are
-no longer needed. See the [AFK implementation log](../docs/2026-11-30-afk-progress.md)
+no longer needed. See the AFK implementation log (private working notes, not published)
 for which build hashes passed machine tests versus user listening/power cycling.
 
 The RAM linker now enforces a minimum 4 KiB stack despite the EVK make default

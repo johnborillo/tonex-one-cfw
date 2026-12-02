@@ -41,7 +41,7 @@ synthetic load of 430k/435k cycles per 32-frame block; inline processing in the
 FIFO ISR failed (TX underrun) at 70k cycles. The EDMA design below is therefore not
 required for the currently measured budget; keep it as an option if larger blocks,
 lower latency or CPU for USB/control demand it. Details and reports:
-[progress log](2026-11-30-afk-progress.md#measured-mono-dsp-block-transport-claude-2026-11-30).
+progress log (private working notes, not published).
 
 ## Candidate block transport (DMA alternative, not implemented)
 
