@@ -642,6 +642,7 @@ static void dsp_init(void) {
   g_a2_ok = dsp_flexram_ok();
   if (g_a2_ok) dsp_a2_itcm_init();
 #ifdef TONEX_A2_RUNTIME
+  ir_store_init(&g_ir_store);                  /* OCRAM .ncache is not zeroed at start-up */
   if (g_a2_ok) {
     a2_upload_init(&g_a2_slots, g_a2_slot_buffers);
     for (unsigned i=0;i<NAM_A2_SLOTS;i++)

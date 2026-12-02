@@ -53,6 +53,9 @@ static bool dsp_param_get(unsigned id, int *v) {
     case PP_EQ_LC_HZ: *v = g_geq_lc_hz; return true;
     case PP_EQ_HC_ON: *v = g_geq_hc_on; return true;
     case PP_EQ_HC: *v = g_geq_hc; return true;
+    case PP_IR_ON: *v = g_ir_on; return true;
+    case PP_IR_MIX: *v = g_ir_mix; return true;
+    case PP_IR_A_LEVEL: case PP_IR_B_LEVEL: *v = g_ir_level[id - PP_IR_A_LEVEL]; return true;
     default:
       if (id >= PP_EQ_B31 && id <= PP_EQ_B16K) { *v = g_geq_gain[id - PP_EQ_B31]; return true; }
       return false;
@@ -94,6 +97,9 @@ static bool dsp_param_set(unsigned id, int v) {
     case PP_EQ_LC_HZ: g_geq_lc_hz = (int16_t)v; dsp_fx_update(); break;
     case PP_EQ_HC_ON: g_geq_hc_on = v != 0; dsp_fx_update(); break;
     case PP_EQ_HC: g_geq_hc = (int16_t)v; dsp_fx_update(); break;
+    case PP_IR_ON: g_ir_on = v != 0; dsp_ir_tick(); break;
+    case PP_IR_MIX: g_ir_mix = (int8_t)v; dsp_ir_gains(); break;
+    case PP_IR_A_LEVEL: case PP_IR_B_LEVEL: g_ir_level[id - PP_IR_A_LEVEL] = (int16_t)v; dsp_ir_gains(); break;
     default:
       if (id >= PP_EQ_B31 && id <= PP_EQ_B16K) { g_geq_gain[id - PP_EQ_B31] = (int16_t)v; dsp_fx_update(); break; }
       return false;
@@ -124,7 +130,7 @@ static bool dsp_ps_apply(const uint8_t *area) {
   for (unsigned pass = 0; pass < 2; pass++)          /* values first, then the effect switches; the mode last */
     for (unsigned i = 0; i < PP_COUNT; i++) {
       unsigned id = pp_defs[i].id;
-      bool sw = id == PP_GATE_ON || id == PP_COMP_ON || id == PP_REV_ON || id == PP_EQ_ON;
+      bool sw = id == PP_GATE_ON || id == PP_COMP_ON || id == PP_REV_ON || id == PP_EQ_ON || id == PP_IR_ON;
       int v = ps_param_value(&st, &pp_defs[i]);
       if (id != PP_MODE && id != PP_BYPASS && sw == (pass == 1u)) (void)dsp_param_set(id, v);
     }

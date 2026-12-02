@@ -8,7 +8,8 @@
  *           capture with interrupts off, in the three real placements (code ITCM + state DTCM =
  *           mono; code DTCM + state DTCM / ITCM = stereo left / right). Prints min/median
  *           cycles and an output CRC per placement; then restarts the amps (prewarm).
- *   !sVPR   CPU pipeline probes (cycles for 32 repetitions of each pattern). */
+ *   !sVPR   CPU pipeline probes (cycles for 32 repetitions of each pattern).
+ *   !sVRV / !sVEQ / !sVIR   reverb / EQ / cab IR fixed-input checks: "RVCHK|EQCHK|IRCHK ... crc=" */
 static uint32_t dsp_lab_crc(uint32_t c, const float *p, unsigned n) {
   const uint8_t *b = (const uint8_t *)p;
   for (unsigned i = 0; i < 4u * n; i++) { c ^= b[i]; for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u))); }
@@ -126,6 +127,21 @@ static void dsp_lab_geq(void) {                       /* own parameters and stat
   int n = snprintf(line, sizeof line, "EQCHK frames=%u crc=%08lx\r\n", GEQ_CHECK_FRAMES, (unsigned long)crc);
   dsp_lab_send(line, n);
 }
+#include "ir_check.h"
+/* Borrows the live IR spectra and states (the IR stage plays its dry share for ~10 ms) and the
+ * upload staging buffer as scratch, so it refuses while an IR upload is in flight or staged. */
+static void dsp_lab_ir(void) {
+  if (!g_a2_ok) return;
+  char line[80]; int n;
+  if (g_ir_store.phase || g_ir_store.staged_valid) {
+    n = snprintf(line, sizeof line, "IRCHK busy\r\n"); dsp_lab_send(line, n); return;
+  }
+  g_ir_ready = false; __DSB();
+  uint32_t crc = ir_check(g_ir_f, g_ir_s, (float *)(void *)g_ir_store.staging);
+  g_ir_key = 0xFFFFFFFFu; dsp_ir_tick();          /* the live IRs back */
+  n = snprintf(line, sizeof line, "IRCHK frames=%u crc=%08lx\r\n", IR_CHECK_FRAMES, (unsigned long)crc);
+  dsp_lab_send(line, n);
+}
 static void dsp_lab_command(const char *w) {          /* w = the 3 characters after !s */
   int v = dsp_hex2(w + 1);
   if (w[0] == 'O' && v >= 0) { nam_a2_opts = (uint32_t)v; dsp_lab_stats(); }
@@ -133,6 +149,7 @@ static void dsp_lab_command(const char *w) {          /* w = the 3 characters af
   else if (w[0] == 'V' && w[1] == 'S' && w[2] == 'T') dsp_lab_stats();
   else if (w[0] == 'V' && w[1] == 'R' && w[2] == 'V') dsp_lab_reverb();
   else if (w[0] == 'V' && w[1] == 'E' && w[2] == 'Q') dsp_lab_geq();
+  else if (w[0] == 'V' && w[1] == 'I' && w[2] == 'R') dsp_lab_ir();
   else if (w[0] == 'V' && w[1] == 'P' && w[2] == 'R') dsp_lab_probe();
 }
 

@@ -112,8 +112,11 @@ static void dsp_bank_command(char src) {
   if (src != 'L' && src != 'R') return;
   int r = dsp_bank_load(src == 'L' ? DSP_BANK_FLASH : DSP_BANK_RAM_TEST);
   static const char *const names[] = {"ok", "empty", "header", "entry", "mode"};
-  char line[96];
-  int n = snprintf(line, sizeof line, "BANK src=%s result=%s mode=%lu count=%lu\r\n", src == 'L' ? "flash" : "ram",
-                   names[r], (unsigned long)g_bank_mode, (unsigned long)g_bank_count);
+  static const char *const ir_names[] = {"ok", "empty", "header", "bank", "entry"};
+  if (r != A2_BANK_OK) g_ir_bank_result = -1;                      /* the IRs were not looked at */
+  char line[128];
+  int n = snprintf(line, sizeof line, "BANK src=%s result=%s mode=%lu count=%lu irs=%s\r\n", src == 'L' ? "flash" : "ram",
+                   names[r], (unsigned long)g_bank_mode, (unsigned long)g_bank_count,
+                   g_ir_bank_result < 0 ? "none" : ir_names[g_ir_bank_result]);
   eeprom_cdc_send(line, (uint32_t)n);
 }

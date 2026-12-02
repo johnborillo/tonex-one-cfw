@@ -807,6 +807,7 @@ int main(void) {
     dsp_boot_tick(now);    // flash boot selector: clear the failed-start counter after 3 s
 #ifdef TONEX_A2_RUNTIME
     dsp_bank_tick(now);    // power-up amps: re-arm after a guard trip (max 5 per boot)
+    dsp_ir_tick();         // cab IRs: rebuild the spectra when the amps or IRs change
     dsp_ctl_tick(now);     // pedal knobs, ALT and footswitch (pedal mode / !sCT1)
 #endif
 #endif

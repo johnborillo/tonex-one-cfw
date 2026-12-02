@@ -26,11 +26,13 @@ PARAMS = {
     0x48: ('eq_31', -120, 120, 0), 0x49: ('eq_62', -120, 120, 0), 0x4A: ('eq_125', -120, 120, 0), 0x4B: ('eq_250', -120, 120, 0),
     0x4C: ('eq_500', -120, 120, 0), 0x4D: ('eq_1k', -120, 120, 0), 0x4E: ('eq_2k', -120, 120, 0), 0x4F: ('eq_4k', -120, 120, 0),
     0x50: ('eq_8k', -120, 120, 0), 0x51: ('eq_16k', -120, 120, 0),
+    # cab IRs (fw/dsp/ir_conv.h): mix in % wet, levels in 0.1 dB; the IR data is in the bank's IR block
+    0x58: ('ir_on', 0, 1, 0), 0x59: ('ir_mix', 0, 100, 100), 0x5A: ('ir_a_level', -240, 120, 0), 0x5B: ('ir_b_level', -240, 120, 0),
 }
 EQ_BANDS = tuple(range(0x48, 0x52))
 BY_NAME = {v[0]: k for k, v in PARAMS.items()}
 AMP_DB = {0x10, 0x11, 0x12, 0x13, 0x18, 0x19, 0x1A, 0x1B}          # per-amp dB: 0.1 dB units (half-dB in v2 records)
-TENTHS = AMP_DB | {0x32, 0x37, 0x38, 0x45} | set(EQ_BANDS)                    # 0.1 units (dB, s, Hz, x; the high cut in kHz)
+TENTHS = AMP_DB | {0x32, 0x37, 0x38, 0x45, 0x5A, 0x5B} | set(EQ_BANDS)                  # 0.1 units (dB, s, Hz, x; the high cut in kHz)
 # the rest are plain integers: on/off, mode, whole dB, ratio, kHz, ms
 MODES = {'a': 1, 'b': 2, 'stereo': 3}
 
