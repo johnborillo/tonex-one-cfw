@@ -1,3 +1,5 @@
+**Update (2026-12-01, evening): slot A = `de825ffd…`**: 0.1 dB per-amp values, spring reverb, compressor
+meter, bypass parameter, settings v3 (the v2 save was converted on boot). Earlier today:
 **Update (2026-12-01, later): slot A = `f535de28…`**: real-flash saves armed at every flash boot; the save
 gesture verified across a power cycle. Before that:
 **New firmware (2026-12-01): INSTALLED** (`nam-a-dev.bin`, sha `9d1683ef…`): freeze mode, save gesture,

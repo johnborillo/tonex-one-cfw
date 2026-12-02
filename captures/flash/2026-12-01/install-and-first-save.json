@@ -39,5 +39,9 @@
     "gesture": "user switched to mode B (red), ALT+footswitch 2 s: 3 green flashes",
     "power_cycle": "booted into mode B; PS seq=2 flash=1/2 mode=2; other params kept",
     "mono_B_comp_reverb_proc_avg": 136763
+  },
+  "spring_and_tenths": {
+    "install": "slot A de825ffd08dd8a135f6c780d5d6bdf46c6bc2b50862b4a78d0c43b89eed33df3, INSTALL STEP PASSED, no real unexpected changes",
+    "after_boot": "pedal=1 bank=0 seq=2 (v2 record) applied and converted: PRM 01=2 11=55 12=30 19=-10 28=1 30=1 35=0, armed=1"
   }
 }
