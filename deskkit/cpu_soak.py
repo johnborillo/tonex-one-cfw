@@ -107,12 +107,20 @@ def status(lines):
     return s
 
 
+NEED = ('late', 'guard', 'rx', 'tx', 'uptime_ms', 'load', 'skipped', 'proc_max')
+
+
+def complete(sample):
+    """A sample with every counter judge() needs."""
+    return all(k in sample for k in NEED)
+
+
 def judge(samples, load_kcycles):
     """Pass/fail of one run from its status samples (first sample = the start)."""
-    need = ('late', 'guard', 'rx', 'tx', 'uptime_ms', 'load', 'skipped')
-    good = [x for x in samples if all(k in x for k in need)]
+    good = [x for x in samples if complete(x)]
     if len(good) < 2:
         return {'passed': False, 'why': ['too few complete status samples']}
+    incomplete = sum(1 for x in samples if not complete(x) and not x.get('dropped'))
     a, z = good[0], good[-1]
     why = []
     for k in ('late', 'guard', 'rx', 'tx'):
@@ -124,13 +132,15 @@ def judge(samples, load_kcycles):
         why.append('reset (uptime went back)')
     if any(x['load'] != load_kcycles * 1000 for x in good):
         why.append('load injector was cleared (guard trip or mode restart)')
-    if any(x.get('proc') != 'nam' for x in good):
+    if incomplete * 4 > len(samples):                          # too many unread samples to judge the run
+        why.append(f'{incomplete} of {len(samples)} status samples incomplete')
+    if any(not str(x.get('proc', '')).startswith('nam') for x in good):   # the pedal reports e.g. "nam+0dB"
         why.append('amps stopped')
     if any(x.get('dropped') for x in samples):
         why.append('pedal dropped off USB / app lost it')
     peak = max(x.get('proc_max', 0) for x in good)
     return {'passed': not why, 'why': why, 'max_percent': round(100 * peak / DEADLINE, 2),
-            'samples': len(samples), 'deltas': {k: z[k] - a[k] for k in ('late', 'guard', 'rx', 'tx')}}
+            'samples': len(samples), 'incomplete': incomplete, 'deltas': {k: z[k] - a[k] for k in ('late', 'guard', 'rx', 'tx')}}
 
 
 def new_cap(results, levels):
@@ -251,8 +261,14 @@ def main():
                                                          'rev_low', 'rev_tone', 'rev_mix', 'rev_predelay', 'mode')}
 
         def sample(run):
+            x = {}
             try:
-                x = status(app.console('Q', 'sVST', seconds=1.2))
+                # At ~85% CPU the pedal's status dump can arrive after a short window and then goes to
+                # the app's own poller, so read for 3 s and retry until every counter is in.
+                for _ in range(3):
+                    x.update(status(app.console('Q', 'sVST', seconds=3.0)))
+                    if complete(x):
+                        break
             except Exception as error:                         # the app lost the pedal: a failure
                 x = {'dropped': str(error)}
             x.update(t=round(time.time(), 1), run=run, events=app.events)
@@ -275,7 +291,7 @@ def main():
         def run(name, level, edits):
             k = padding_kcycles(level, real_max)
             app.console(f'i{k:03d}', seconds=0.3)              # also resets the block statistics
-            xs, end, n, last_save = [sample(name)], time.monotonic() + 60 * a.minutes, 0, time.monotonic()
+            xs, end, n, last_save = [sample(name)], time.monotonic() + 60 * a.minutes, 0, time.monotonic() - 40   # first save after ~20 s
             saves, edit_errors = 0, []
             while time.monotonic() < end:
                 tick = time.monotonic() + a.sample_seconds

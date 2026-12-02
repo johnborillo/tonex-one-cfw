@@ -38,6 +38,11 @@ class Soak(unittest.TestCase):
         self.assertEqual((s['late'], s['proc_max'], s['load'], s['rx'], s['tx'], s['uptime_ms'], s['ks_proc_avg'], s['proc']),
                          (4, 301234, 24000, 1, 2, 123456, 270000, 'nam+0dB'))
 
+    def test_complete(self):
+        self.assertTrue(soak.complete(sample()))
+        self.assertFalse(soak.complete({'proc_max': 1}))
+        self.assertFalse(soak.complete({}))                       # an empty read is not a sample
+
     def test_judge(self):
         ok = [sample(proc='nam'), sample(uptime_ms=2000), sample(uptime_ms=3000)]
         j = soak.judge(ok, 50)
@@ -50,6 +55,12 @@ class Soak(unittest.TestCase):
             self.assertFalse(j['passed'], bad)
             self.assertTrue(any(why in w for w in j['why']), (bad, j['why']))
         self.assertFalse(soak.judge(ok + [{'dropped': 'gone'}], 50)['passed'])
+        real = [sample(proc='nam+0dB', uptime_ms=1000 * i) for i in range(1, 5)]
+        self.assertTrue(soak.judge(real, 50)['passed'])                 # the pedal's real proc field
+        self.assertTrue(soak.judge(real + [{}], 50)['passed'])          # one unread sample of five is tolerated
+        j = soak.judge(real[:2] + [{}, {}], 50)
+        self.assertFalse(j['passed'])
+        self.assertTrue(any('incomplete' in w for w in j['why']), j['why'])
         self.assertFalse(soak.judge(ok[:1], 50)['passed'])
 
     def test_new_cap(self):
