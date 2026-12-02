@@ -14,11 +14,12 @@
  * a power cut at any moment loses at most the save in progress. Each record carries the CRC
  * of the bank header it was made for; a record for another bank is ignored.
  *
- * Record v2 (128 B, little-endian): magic "NPS2", seq u32 (1, 2, ...), bank_crc u32 (bytes 60..63
- *   of the bank header), version u8 = 2, count u8 (0..54), 2 zero bytes, then count pairs of
- *   (id u8 != 0, value i8) from the parameter registry (fw/dsp/pedal_params.h), zero padding,
- *   CRC-32 of bytes 0..123. Unknown ids are kept but ignored on apply (newer saves on older
- *   firmware); values are range-checked by the registry when applied.
+ * Record v3 (128 B, little-endian): magic "NPS2", seq u32 (1, 2, ...), bank_crc u32 (bytes 60..63
+ *   of the bank header), version u8 = 3, count u8 (0..36), 2 zero bytes, then count triples of
+ *   (id u8 != 0, value i16) from the parameter registry (fw/dsp/pedal_params.h), zero padding,
+ *   CRC-32 of bytes 0..123. v2 records (pairs of id u8, value i8; per-amp dB values in half-dB)
+ *   are still read: decode reports version 2 and the firmware converts (x5) when applying.
+ *   Unknown ids are kept but ignored on apply; values are range-checked by the registry.
  * Freeze mode is deliberately not saved (every power-up starts with the knobs live).
  */
 #ifndef TONEX_PEDAL_SETTINGS_H
@@ -28,9 +29,10 @@
 #include <string.h>
 
 #define PS_MAGIC 0x3253504Eu          /* "NPS2" */
-#define PS_VERSION 2u
+#define PS_VERSION 3u
 #define PS_REC 128u
-#define PS_MAX_PAIRS 54u
+#define PS_MAX_PAIRS 54u          /* v2 capacity (read only); v3 holds PS_MAX_V3 */
+#define PS_MAX_V3 36u
 #define PS_SECTOR 0x1000u
 #define PS_PER_SECTOR (PS_SECTOR / PS_REC)
 #define PS_AREA (2u * PS_SECTOR)
@@ -38,9 +40,9 @@
 
 typedef struct {
   uint32_t seq, bank_crc;
-  uint8_t count;
+  uint8_t count, version;          /* version: as stored (2 or 3); encode always writes 3 */
   uint8_t id[PS_MAX_PAIRS];
-  int8_t val[PS_MAX_PAIRS];
+  int16_t val[PS_MAX_PAIRS];
 } ps_settings;
 
 static inline uint32_t ps_get32(const uint8_t *p) {
@@ -64,14 +66,14 @@ static inline bool ps_valid_values(const ps_settings *s) {
   return true;
 }
 /* value of an id, or false if absent */
-static inline bool ps_get(const ps_settings *s, uint8_t id, int8_t *v) {
+static inline bool ps_get(const ps_settings *s, uint8_t id, int16_t *v) {
   for (unsigned i = 0; i < s->count; i++) if (s->id[i] == id) { *v = s->val[i]; return true; }
   return false;
 }
 /* set (or add) an id's value; false if full */
-static inline bool ps_put(ps_settings *s, uint8_t id, int8_t v) {
+static inline bool ps_put(ps_settings *s, uint8_t id, int16_t v) {
   for (unsigned i = 0; i < s->count; i++) if (s->id[i] == id) { s->val[i] = v; return true; }
-  if (s->count >= PS_MAX_PAIRS || !id) return false;
+  if (s->count >= PS_MAX_V3 || !id) return false;
   s->id[s->count] = id; s->val[s->count] = v; s->count++;
   return true;
 }
@@ -80,17 +82,24 @@ static inline void ps_encode(const ps_settings *s, uint8_t r[PS_REC]) {
   memset(r, 0, PS_REC);
   ps_put32(r, PS_MAGIC); ps_put32(r + 4, s->seq); ps_put32(r + 8, s->bank_crc);
   r[12] = PS_VERSION; r[13] = s->count;
-  for (unsigned i = 0; i < s->count && i < PS_MAX_PAIRS; i++) { r[16 + 2 * i] = s->id[i]; r[17 + 2 * i] = (uint8_t)s->val[i]; }
+  for (unsigned i = 0; i < s->count && i < PS_MAX_V3; i++) {
+    uint16_t u = (uint16_t)s->val[i];
+    r[16 + 3 * i] = s->id[i]; r[17 + 3 * i] = (uint8_t)u; r[18 + 3 * i] = (uint8_t)(u >> 8);
+  }
   ps_put32(r + PS_REC - 4u, ps_crc(r, PS_REC - 4u));
 }
 static inline bool ps_decode(const uint8_t r[PS_REC], ps_settings *s) {
-  if (ps_get32(r) != PS_MAGIC || r[12] != PS_VERSION || r[14] || r[15] || r[13] > PS_MAX_PAIRS ||
+  const unsigned ver = r[12], width = ver == 3u ? 3u : 2u;
+  if (ps_get32(r) != PS_MAGIC || (ver != 2u && ver != 3u) || r[14] || r[15] || r[13] > (ver == 3u ? PS_MAX_V3 : PS_MAX_PAIRS) ||
       ps_crc(r, PS_REC - 4u) != ps_get32(r + PS_REC - 4u)) return false;
   ps_settings t;
   memset(&t, 0, sizeof t);
-  t.seq = ps_get32(r + 4); t.bank_crc = ps_get32(r + 8); t.count = r[13];
-  for (unsigned i = 0; i < t.count; i++) { t.id[i] = r[16 + 2 * i]; t.val[i] = (int8_t)r[17 + 2 * i]; }
-  for (unsigned i = 16u + 2u * t.count; i < PS_REC - 4u; i++) if (r[i]) return false;
+  t.seq = ps_get32(r + 4); t.bank_crc = ps_get32(r + 8); t.count = r[13]; t.version = (uint8_t)ver;
+  for (unsigned i = 0; i < t.count; i++) {
+    t.id[i] = r[16 + width * i];
+    t.val[i] = ver == 3u ? (int16_t)(uint16_t)(r[17 + 3 * i] | (r[18 + 3 * i] << 8)) : (int16_t)(int8_t)r[17 + 2 * i];
+  }
+  for (unsigned i = 16u + width * t.count; i < PS_REC - 4u; i++) if (r[i]) return false;
   if (!t.seq || t.seq == 0xFFFFFFFFu || !ps_valid_values(&t)) return false;
   *s = t;
   return true;

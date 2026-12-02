@@ -14,6 +14,9 @@ EFFECTS = {
     'reverb': ('#include "reverb.h"\nstatic rv_params P; static rv_state S;\n'
                '#define FX_INIT() do { rv_set(&P, 2.5f, 6000.0f, -8.0f, 15.0f, 48000.0f); rv_reset(&S); } while (0)\n'
                '#define FX_PROCESS(l, r, n) rv_process(&P, &S, l, r, n)\n'),
+    'spring': ('#include "spring.h"\nstatic sp_params P; static sp_state S;\n'
+               '#define FX_INIT() do { sp_set(&P, 2.5f, 5000.0f, -8.0f, 48000.0f); sp_reset(&S); } while (0)\n'
+               '#define FX_PROCESS(l, r, n) sp_process(&P, &S, l, r, n)\n'),
     'gate': ('#include "dynamics.h"\nstatic dyn_gate_params P; static dyn_gate_state S;\n'
              '#define FX_INIT() do { dyn_gate_set(&P, -50.0f, 6.0f, 50.0f, 80.0f, -40.0f, 48000.0f); dyn_gate_reset(&S); } while (0)\n'
              '#define FX_PROCESS(l, r, n) dyn_gate_process(&P, &S, l, l, n)\n'),
@@ -69,7 +72,7 @@ def main():
             if a.plugin:
                 nm = subprocess.run(['arm-none-eabi-nm', '-S', str(elf)], capture_output=True, text=True).stdout
                 rng = [(int(x.split()[0], 16), int(x.split()[1], 16)) for x in nm.splitlines()
-                       if len(x.split()) == 4 and (x.split()[3] == 'fx_block' or x.split()[3].startswith(('rv_', 'dyn_', 'fx_')))]
+                       if len(x.split()) == 4 and (x.split()[3] == 'fx_block' or x.split()[3].startswith(('rv_', 'dyn_', 'fx_', 'sp_')))]
                 ins = sum(run.hot_insns(D / 'ic.txt', lo, lo + sz) for lo, sz in rng) / calls   # effect code wherever it landed
                 line += f', {ins:.0f} instructions per stereo 32-frame block ({ins / 4000:.2f}% of 400k cycles at ~1 IPC)'
             print(line, flush=True)

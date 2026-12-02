@@ -3,7 +3,7 @@
  * declared before it.
  *
  * Live editing (desktop editor):
- *   !#IIVV  set parameter IIhex to int8 VVhex (two's complement), applied at once; replies "PRM ..."
+ *   !#IIVVVV set parameter IIhex to int16 VVVVhex (two's complement), applied at once; replies "PRM ..."
  *   !sPRM   all parameters: "PRM 01=3 10=-6 ..." (hex id = decimal value)
  * Saved settings (power-cut-safe log at flash 0x18E000-0x18FFFF, applied at power-up after the bank):
  *   !sPSS status   !sPSW save to the RAM stand-in   !sPSE erase the RAM stand-in   !sPSR apply RAM
@@ -27,10 +27,12 @@ static bool dsp_param_get(unsigned id, int *v) {
   unsigned amp = (id & 0x08u) ? 1u : 0u;
   switch (id) {
     case PP_MODE: *v = (int)g_bank_mode; return g_bank_mode >= 1u && g_bank_mode <= 3u;
-    case PP_A_LEVEL: case PP_B_LEVEL: *v = g_slot_out_hd[amp]; return true;
-    case PP_A_DRIVE: case PP_B_DRIVE: *v = g_slot_in_hd[amp]; return true;
-    case PP_A_BASS: case PP_B_BASS: *v = dsp_clamp_hd(g_amp_bass_hd[amp], 24); return true;
-    case PP_A_TREBLE: case PP_B_TREBLE: *v = dsp_clamp_hd(g_amp_treble_hd[amp], 24); return true;
+    case PP_BYPASS: *v = g_ctl_bypass ? 1 : 0; return g_bank_mode >= 1u && g_bank_mode <= 3u;
+    case PP_REV_TYPE: *v = g_rev_type; return true;
+    case PP_A_LEVEL: case PP_B_LEVEL: *v = g_slot_out_t[amp]; return true;          /* 0.1 dB */
+    case PP_A_DRIVE: case PP_B_DRIVE: *v = g_slot_in_t[amp]; return true;
+    case PP_A_BASS: case PP_B_BASS: *v = dsp_clamp_hd(g_amp_bass_t[amp], 120); return true;
+    case PP_A_TREBLE: case PP_B_TREBLE: *v = dsp_clamp_hd(g_amp_treble_t[amp], 120); return true;
     case PP_GATE_ON: *v = g_gate_on; return true;
     case PP_GATE_THR: *v = g_gate_thr; return true;
     case PP_GATE_RANGE: *v = g_gate_range; return true;
@@ -54,10 +56,12 @@ static bool dsp_param_set(unsigned id, int v) {
       if (!dsp_ps_mode_ok((unsigned)v)) return false;
       if ((unsigned)v != g_bank_mode || g_ctl_bypass) { g_bank_mode = (unsigned)v; g_ctl_bypass = false; dsp_ctl_select((unsigned)v); }
       break;
-    case PP_A_LEVEL: case PP_B_LEVEL: g_slot_out_hd[amp] = (int8_t)v; break;
-    case PP_A_DRIVE: case PP_B_DRIVE: g_slot_in_hd[amp] = (int8_t)v; break;
-    case PP_A_BASS: case PP_B_BASS: g_amp_bass_hd[amp] = v; dsp_ctl_eq(); break;
-    case PP_A_TREBLE: case PP_B_TREBLE: g_amp_treble_hd[amp] = v; dsp_ctl_eq(); break;
+    case PP_A_LEVEL: case PP_B_LEVEL: g_slot_out_t[amp] = (int16_t)v; break;
+    case PP_A_DRIVE: case PP_B_DRIVE: g_slot_in_t[amp] = (int16_t)v; break;
+    case PP_A_BASS: case PP_B_BASS: g_amp_bass_t[amp] = v; dsp_ctl_eq(); break;
+    case PP_A_TREBLE: case PP_B_TREBLE: g_amp_treble_t[amp] = v; dsp_ctl_eq(); break;
+    case PP_BYPASS: if ((v != 0) != g_ctl_bypass) dsp_ctl_bypass(); if ((v != 0) != g_ctl_bypass) return false; break;
+    case PP_REV_TYPE: dsp_fx_set_type((unsigned)v); break;
     case PP_GATE_ON: dsp_fx_enable(0u, v != 0); break;
     case PP_COMP_ON: dsp_fx_enable(1u, v != 0); break;
     case PP_REV_ON: dsp_fx_enable(2u, v != 0); if (v && !g_rev_on) return false; break;
@@ -84,9 +88,9 @@ static void dsp_param_report(void) {
   n += snprintf(line + n, sizeof line - (size_t)n, "\r\n");
   eeprom_cdc_send(line, (uint32_t)n);
 }
-static void dsp_param_command(const char *w) {      /* "IIVV" after !# */
-  int id = dsp_hex2(w), v = dsp_hex2(w + 2);
-  if (id > 0 && v >= 0) (void)dsp_param_set((unsigned)id, (int)(int8_t)(uint8_t)v);
+static void dsp_param_command(const char *w) {      /* "IIVVVV" after !#: id, int16 value (hex) */
+  int id = dsp_hex2(w), hi = dsp_hex2(w + 2), lo = dsp_hex2(w + 4);
+  if (id > 0 && hi >= 0 && lo >= 0) (void)dsp_param_set((unsigned)id, (int)(int16_t)(uint16_t)((hi << 8) | lo));
   dsp_param_report();                                /* always the full state: the editor's confirmation */
 }
 
@@ -98,9 +102,10 @@ static bool dsp_ps_apply(const uint8_t *area) {
     for (unsigned i = 0; i < st.count; i++) {
       unsigned id = st.id[i];
       bool sw = id == PP_GATE_ON || id == PP_COMP_ON || id == PP_REV_ON;
-      if (id != PP_MODE && sw == (pass == 1u)) (void)dsp_param_set(id, st.val[i]);
+      int v = st.version == 2u && pp_is_amp_db(id) ? 5 * st.val[i] : st.val[i];   /* v2: half-dB */
+      if (id != PP_MODE && id != PP_BYPASS && sw == (pass == 1u)) (void)dsp_param_set(id, v);
     }
-  int8_t m;
+  int16_t m;
   if (ps_get(&st, PP_MODE, &m)) (void)dsp_param_set(PP_MODE, m);
   g_ps_seq = st.seq;
   return true;
@@ -112,7 +117,8 @@ static int dsp_ps_save(const ps_flash *f) {
   st.bank_crc = g_bank_crc;
   for (size_t i = 0; i < PP_COUNT; i++) {
     int v;
-    if (dsp_param_get(pp_defs[i].id, &v) && pp_valid(pp_defs[i].id, v)) (void)ps_put(&st, pp_defs[i].id, (int8_t)v);
+    if (pp_defs[i].id == PP_BYPASS) continue;                     /* every power-up starts un-bypassed */
+    if (dsp_param_get(pp_defs[i].id, &v) && pp_valid(pp_defs[i].id, v)) (void)ps_put(&st, pp_defs[i].id, (int16_t)v);
   }
   g_ps_result = ps_save(f, &st);
   if (g_ps_result == PS_SAVE_OK) g_ps_seq = st.seq;
@@ -203,10 +209,10 @@ static void dsp_ps_command(char op) {
   else if (op == 'A') g_ps_armed = true;
   else if (op == 'F') { (void)dsp_ps_save(nor); took = DWT->CYCCNT - t0; }
   else if (op == 'T' || op == 'Z') {
-    static const int8_t pat[4] = {6, -4, -8, 10};                 /* A bass, A treble, B bass, B treble */
+    static const int16_t pat[4] = {31, -23, -40, 57};             /* A bass, A treble, B bass, B treble (0.1 dB) */
     for (unsigned a = 0; a < 2; a++) {
-      g_amp_bass_hd[a] = op == 'T' ? pat[2 * a] : 0; g_amp_treble_hd[a] = op == 'T' ? pat[2 * a + 1] : 0;
-      if (op == 'Z') g_slot_out_hd[a] = g_slot_in_hd[a] = 0;
+      g_amp_bass_t[a] = op == 'T' ? pat[2 * a] : 0; g_amp_treble_t[a] = op == 'T' ? pat[2 * a + 1] : 0;
+      if (op == 'Z') g_slot_out_t[a] = g_slot_in_t[a] = 0;
     }
     dsp_ctl_cycle();                                              /* the footswitch's mode cycle */
     dsp_ctl_eq();
@@ -218,8 +224,8 @@ static void dsp_ps_command(char op) {
                    "A=%d/%d/%d/%d B=%d/%d/%d/%d mode=%lu armed=%d nor=%d took_us=%lu\r\n", op, g_ps_result, applied ? 1 : 0,
                    (unsigned long)g_ps_seq, (unsigned long)g_bank_crc, fi, fi >= 0 ? (unsigned long)f.seq : 0ul, ri,
                    ri >= 0 ? (unsigned long)r.seq : 0ul,
-                   g_slot_out_hd[0], g_slot_in_hd[0], g_amp_bass_hd[0], g_amp_treble_hd[0],
-                   g_slot_out_hd[1], g_slot_in_hd[1], g_amp_bass_hd[1], g_amp_treble_hd[1], (unsigned long)g_bank_mode,
+                   g_slot_out_t[0], g_slot_in_t[0], g_amp_bass_t[0], g_amp_treble_t[0],      /* 0.1 dB */
+                   g_slot_out_t[1], g_slot_in_t[1], g_amp_bass_t[1], g_amp_treble_t[1], (unsigned long)g_bank_mode,
                    g_ps_armed ? 1 : 0, g_nor_state, (unsigned long)(took / (SystemCoreClock / 1000000u)));
   eeprom_cdc_send(line, (uint32_t)n);
 }

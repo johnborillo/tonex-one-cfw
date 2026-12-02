@@ -109,7 +109,7 @@ def main():
             if not name:
                 continue
             send(s, *tokens, wait=1.5)
-            send(s, f'sO{fast}', '#2001', '#2801', '#3001', 'i000', wait=a.seconds)
+            send(s, f'sO{fast}', '#200001', '#280001', '#300001', 'i000', wait=a.seconds)
             ks = re.findall(r'^KS [^\r\n]+', send(s, 'sVST', wait=0.5), re.M)
             if ks:
                 f = fields(ks[-1])
@@ -117,7 +117,7 @@ def main():
                 result.setdefault('effects_on', {})[name] = dict(rec, mask=fast)
                 print(f'{name:6s} {fast} + gate/comp/reverb      avg {rec["proc_avg"]:7d} ({100 * rec["proc_avg"] / DEADLINE:5.1f}%)'
                       f'  max {rec["proc_max"]:7d}  late {rec["late"]}', flush=True)
-            send(s, '#2000', '#2800', '#3000', wait=0.5)
+            send(s, '#200000', '#280000', '#300000', wait=0.5)
             save()
         send(s, 'sO00', wait=0.3)
         # offline bench + CRC exactness on the chip

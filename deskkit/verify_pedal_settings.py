@@ -81,14 +81,15 @@ def main():
 
         regs = prm('sPRM')
         record('parameter registry answers', set(regs) >= {0x01, 0x10, 0x11, 0x12, 0x13, 0x18, 0x19, 0x1A, 0x1B}, prm=regs)
-        record('live edit: A bass +3 dB', prm('#1206').get(0x12) == 6)
-        record('live edit: B treble -2.5 dB', prm('#1bfb').get(0x1B) == -5)
-        record('out-of-range value refused', prm('#1240').get(0x12) == 6)
-        prm('#1200'); prm('#1b00')
+        record('live edit: A bass +3.1 dB (0.1 dB steps)', prm('#12001f').get(0x12) == 31)
+        record('live edit: B treble -2.7 dB', prm('#1bffe5').get(0x1B) == -27)
+        record('live edit: A level -1.3 dB', prm('#10fff3').get(0x10) == -13)
+        record('out-of-range value refused', prm('#12007a').get(0x12) == 31)
+        prm('#120000'); prm('#1b0000'); prm('#100000')
         record('effects default off', all(regs.get(k) == 0 for k in (0x20, 0x28, 0x30)), prm=regs)
-        record('reverb on, decay 3.5 s, mix -9 dB', prm('#3001').get(0x30) == 1 and prm('#3223').get(0x32) == 35
-               and prm('#31f7').get(0x31) == -9)
-        record('gate + compressor on', prm('#2001').get(0x20) == 1 and prm('#2801').get(0x28) == 1)
+        record('reverb on, decay 3.5 s, mix -9 dB', prm('#300001').get(0x30) == 1 and prm('#320023').get(0x32) == 35
+               and prm('#31fff7').get(0x31) == -9)
+        record('gate + compressor on', prm('#200001').get(0x20) == 1 and prm('#280001').get(0x28) == 1)
         def sai_errors():                              # retry: a status reply can be missed while lines stream
             for _ in range(4):
                 e = re.findall(r'err rx=(\d+) tx=(\d+)', send('Q', wait=1.0))
@@ -99,17 +100,25 @@ def main():
         time.sleep(2.0)                                # effects running on your amps (output muted)
         err_b = sai_errors()
         record('effects running: no new SAI errors', err_a is not None and err_a == err_b, before=err_a, after=err_b)
-        record('effects off again', all(prm(t).get(k) == 0 for t, k in (('#3000', 0x30), ('#2000', 0x20), ('#2800', 0x28))))
+        record('spring reverb selected', prm('#350001').get(0x35) == 1)
+        err_c = sai_errors()
+        time.sleep(2.0)                                # spring running
+        record('spring running: no new SAI errors', err_c is not None and err_c == sai_errors())
+        mtr = re.findall(r'^MTR [^\r\n]*', send('sMT1', wait=1.0), re.M)
+        record('meter line carries compressor gain reduction', bool(mtr) and 'gr=' in mtr[-1] and 'gate=' in mtr[-1], line=mtr[-1] if mtr else None)
+        send('sMT0', wait=0.2)
+        record('effects off again', all(prm(t).get(k) == 0 for t, k in (('#350000', 0x35), ('#300000', 0x30), ('#200000', 0x20), ('#280000', 0x28))))
 
-        f = ps('L')
-        record('flash copy: none saved yet, nothing applied', f['flash'].startswith('-1') and f['applied'] == '0', ps=f)
+        f = ps('S')
+        flash0 = f['flash']                            # whatever real saves the pedal holds: must stay as is
+        record('flash copy read (left untouched by this test)', True, flash=flash0)
         f = ps('E')
         record('RAM area erased', f['ram'].startswith('-1'), ps=f)
 
         send('sE34', 'sG2a', 'sF2e', 'sH32')          # in A +2 dB, out A -3 dB, in B -1 dB, out B +1 dB
         t = ps('T')                                    # bass/treble pattern + one mode cycle
         want = amps(t)
-        record('test values set', t['A'] == '-6/4/6/-4' and t['B'] == '2/-2/-8/10', ps=t)
+        record('test values set', t['A'] == '-30/20/31/-23' and t['B'] == '10/-10/-40/57', ps=t)   # 0.1 dB
         w = ps('W')
         record('save #1', w['save'] == '0' and w['seq'] == '1' and w['ram'] == '0/1', ps=w)
         z = ps('Z')
@@ -128,7 +137,7 @@ def main():
         r = ps('R')
         record('restore after the wrap', r['applied'] == '1' and amps(r) == want and r['seq'] == '130', got=amps(r))
         f = ps('S')
-        record('flash copy still untouched', f['flash'].startswith('-1'), ps=f)
+        record('flash copy still untouched', f['flash'] == flash0, before=flash0, after=f['flash'])
 
         err1 = re.findall(r'err rx=(\d+) tx=(\d+)', send('Q', wait=1.0))
         record('audio ran on: no new SAI errors during the saves', bool(err0 and err1) and err0[-1] == err1[-1],

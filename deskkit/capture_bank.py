@@ -79,8 +79,9 @@ def from_library(library, mode=None, output_db=0.0, trim_db=0.0):
     for slot, capture_id in sorted(library.assigned().items()):
         info = library.get(capture_id)
         weights, metadata, _ = convert_model(library.raw(capture_id), info['name'], info['name'])
+        half = lambda db: round(float(db) * 2) / 2     # bank entries hold half-dB; exact 0.1 dB rides in the settings record
         entries.append(dict(slot=slot, weights=weights, metadata=metadata,
-                            input_db=info.get('input_db', 0.0), output_db=info.get('output_db', 0.0)))
+                            input_db=half(info.get('input_db', 0.0)), output_db=half(info.get('output_db', 0.0))))
     mode = library.mode() if mode is None else mode
     have = {e['slot'] for e in entries}
     if mode == 'stereo' and have != {0, 1} or mode == 'a' and 0 not in have or mode == 'b' and 1 not in have:

@@ -113,6 +113,10 @@ def apply_line(state, line):
             m[key + '_hold'] = max(m.get(key + '_hold', -120.0), m[key])
         m['clip_in'] = m['in'] > -0.5
         m['clips'] = int(f.get('clips', '0'))
+        if f.get('gr', '').lstrip('-').isdigit():
+            m['gr'] = int(f['gr']) / 10                                # compressor gain reduction, dB (<= 0)
+        if f.get('gate', '').lstrip('-').isdigit():
+            m['gate'] = int(f['gate'])                                 # 1 open, 0 closed, -1 off
         state['calibration']['peak'] = max(state['calibration'].get('peak', -120.0), m['in'])
         return True
     if line.startswith('DSP '):
@@ -132,8 +136,11 @@ def apply_line(state, line):
         state['dsp']['bal'] = f.get('bal')
         state['dsp']['trim'] = f.get('a2_trim')
         for key in ('amp_in', 'amp_out'):
+            fine = f.get(key + '_t', '').split('/')                    # 0.1 dB (newer firmware)
             parts = f.get(key, '').split('/')
-            if len(parts) == 2 and all(p.lstrip('-').isdigit() for p in parts):
+            if len(fine) == 2 and all(p.lstrip('-').isdigit() for p in fine):
+                state['dsp'][key] = [int(p) / 10 for p in fine]
+            elif len(parts) == 2 and all(p.lstrip('-').isdigit() for p in parts):
                 state['dsp'][key] = [int(p) / 2 for p in parts]       # half-dB -> dB
     elif line.startswith('A2SLOT '):
         try:
@@ -143,6 +150,7 @@ def apply_line(state, line):
             pass
     elif line.startswith('[a '):
         state['audio']['out'] = 'ON' if 'out=ON' in line else 'muted'
+        state['ui']['muted'] = state['audio']['out'] != 'ON'
         errs = re.search(r'err rx=(\d+) tx=(\d+)', line)
         if errs:
             state['audio']['fifo_errors'] = int(errs.group(1)) + int(errs.group(2))
@@ -161,6 +169,11 @@ def apply_line(state, line):
             regs = {}
         state['params'] = {pedal_settings.PARAMS[k][0]: pedal_settings.from_value(k, v)
                            for k, v in regs.items() if k in pedal_settings.PARAMS}
+        # the pedal is the truth: mode and bypass as it reports them (footswitch, knobs, editor)
+        if 0x01 in regs:
+            state['ui']['mode'] = {1: 'a', 2: 'b', 3: 'stereo'}.get(regs[0x01], state['ui']['mode'])
+        if 0x02 in regs:
+            state['ui']['bypass'] = regs[0x02] == 1
     elif line.startswith('PS '):
         state['pedal_save'] = parse_fields(line)
     elif line.startswith('SEL '):
@@ -539,7 +552,7 @@ class Pedal:
         blob, metadata, _ = convert_model(self.library.raw(capture_id), entry['name'], entry['name'])
         self._client().add(slot, blob, metadata)
         self.library.assign(slot, capture_id)
-        self._send(*amp_tokens(slot, entry.get('input_db', 0.0), entry.get('output_db', 0.0)))
+        self._send(*self._amp_tokens(slot, entry.get('input_db', 0.0), entry.get('output_db', 0.0)))
         if self._params_ok():
             self._send(*self._eq_tokens(slot, entry.get('bass_db', 0.0), entry.get('treble_db', 0.0)))
         self._client().slots()
@@ -584,6 +597,14 @@ class Pedal:
         import pedal_settings as ps
         return self._wait(lambda l: l.startswith('PRM') and all(ps.parse_prm(l).get(k) == v for k, v in expected.items()), seconds)
 
+    def _amp_tokens(self, slot, input_db, output_db):
+        """Drive / level: registry (0.1 dB) when the firmware has it, else the half-dB commands."""
+        if not self._params_ok():
+            return amp_tokens(slot, input_db, output_db)
+        import pedal_settings as ps
+        side = 'ab'[slot]
+        return [ps.set_token(*ps.to_value(f'{side}_drive', input_db)), ps.set_token(*ps.to_value(f'{side}_level', output_db))]
+
     def _eq_tokens(self, slot, bass_db, treble_db):
         import pedal_settings as ps
         side = 'ab'[slot]
@@ -594,17 +615,18 @@ class Pedal:
         capture_id = self.library.assigned().get(slot)
         if capture_id is None:
             raise ValueError('load a capture into slot ' + 'AB'[slot] + ' first')
-        amp_tokens(slot, input_db or 0.0, output_db or 0.0)        # validate before saving
+        self._amp_tokens(slot, input_db or 0.0, output_db or 0.0)  # validate before saving (0.1 dB with the registry)
         if bass_db is not None or treble_db is not None:
             if not self._params_ok():
                 raise ValueError('this firmware has no per-amp bass/treble; update the pedal firmware')
             self._eq_tokens(slot, bass_db or 0.0, treble_db or 0.0)
         entry = self.library.set_amp(capture_id, input_db, output_db, native, bass_db, treble_db)
-        self._send(*amp_tokens(slot, entry.get('input_db', 0.0), entry.get('output_db', 0.0)))
+        self._send(*self._amp_tokens(slot, entry.get('input_db', 0.0), entry.get('output_db', 0.0)))
         if self._params_ok():
             import pedal_settings as ps
             side = 'ab'[slot]
-            want = dict([ps.to_value(f'{side}_bass', entry.get('bass_db', 0.0)), ps.to_value(f'{side}_treble', entry.get('treble_db', 0.0))])
+            want = dict([ps.to_value(f'{side}_bass', entry.get('bass_db', 0.0)), ps.to_value(f'{side}_treble', entry.get('treble_db', 0.0)),
+                         ps.to_value(f'{side}_drive', entry.get('input_db', 0.0)), ps.to_value(f'{side}_level', entry.get('output_db', 0.0))])
             self._send(*self._eq_tokens(slot, entry.get('bass_db', 0.0), entry.get('treble_db', 0.0)))
             self._wait_params(want)
         return {'slot': slot, **{k: entry.get(k, 0.0) for k in AMP_KEYS}}
@@ -620,6 +642,16 @@ class Pedal:
             self._wait_params({pid: v})
         except TimeoutError:
             raise ValueError(f'the pedal did not accept {name} = {value} (for the mode: both amps must be loaded)')
+        return self.state['params']
+
+    def job_fx_reset(self):
+        """Every effect parameter (gate, compressor, reverb) back to its default; effects off."""
+        import pedal_settings as ps
+        if not self._params_ok():
+            raise ValueError('this firmware has no effects')
+        want = {pid: d[3] for pid, d in ps.PARAMS.items() if 0x20 <= pid <= 0x3F}
+        self._send(*[ps.set_token(pid, v) for pid, v in sorted(want.items())])
+        self._wait_params(want)
         return self.state['params']
 
     def job_save_settings(self):
@@ -642,6 +674,10 @@ class Pedal:
         return f
 
     def job_mode(self, mode):
+        if 'mode' in self.state.get('params', {}):                 # the pedal's own control (LEDs, footswitch agree)
+            self.job_param('mode', mode)
+            self.library.set_mode(mode)
+            return
         slots = self._client().slots()
         needed = [0, 1] if mode == 'stereo' else [0 if mode == 'a' else 1]
         if any(not slots[s]['valid'] for s in needed):
@@ -656,6 +692,9 @@ class Pedal:
         self.library.set_mode(mode)
 
     def job_bypass(self, on):
+        if 'bypass' in self.state.get('params', {}):
+            self.job_param('bypass', 1 if on else 0)
+            return
         if on:
             self._send('s+00')                     # dry through the same DSP path and latency
             self._wait(lambda l: l.startswith('DSP ') and 'proc=bypass' in l, 4)
@@ -778,6 +817,7 @@ def make_handler(pedal, page):
                                   None if args.get('bass_db') is None else float(args['bass_db']),
                                   None if args.get('treble_db') is None else float(args['treble_db'])), 5),
                     '/api/param': ('Setting', pedal.job_param, (str(args.get('name')), args.get('value')), 5),
+                    '/api/fx/reset': ('Resetting effects', pedal.job_fx_reset, (), 8),
                     '/api/pedal/save_settings': ('Saving settings on the pedal', pedal.job_save_settings, (), 20),
                     '/api/calibrate/measure': ('Calibrating', pedal.job_calibrate_measure, (args.get('seconds', 5),), 20),
                     '/api/calibrate/apply': ('Applying input gain', pedal.job_calibrate_apply, (int(args.get('gain_db', 0)),), 15),

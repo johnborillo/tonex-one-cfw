@@ -111,7 +111,7 @@ static volatile int g_a2_trim_hd;
  *   !sExx / !sFxx = slot A / B input (drive, multiplies the master trim)
  *   !sGxx / !sHxx = slot A / B output (level; only while a model plays, so bypass stays at
  *                   the master level). Runtime values: the desktop app re-applies them. */
-static volatile int8_t g_slot_in_hd[2], g_slot_out_hd[2];
+static volatile int16_t g_slot_in_t[2], g_slot_out_t[2];   /* per-amp drive / level, 0.1 dB (-240..240) */
 static float g_a2_in_l[DSP_BLOCK_FRAMES], g_a2_in_r[DSP_BLOCK_FRAMES];   /* PendSV only */
 #ifdef TONEX_A2_RUNTIME
 #define DSP_MONO_SLOT g_a2_selected
@@ -128,6 +128,131 @@ static int dsp_hex2(const char *h) {     /* two hex digits -> 0..255, -1 if inva
   }
   return v;
 }
+/* float32(10^(t/200)) for t = -240..240 (0.1 dB steps, index t + 240); equal bit for bit to
+ * dsp_trim_gain at every half-dB point (checked when generated, 2026-12-01). Per-amp drive / level. */
+static const float dsp_gain_t[481] = {
+  0x1.0270ac0000000p-4f, 0x1.056ec60000000p-4f, 0x1.0875c00000000p-4f, 0x1.0b85b40000000p-4f,
+  0x1.0e9eba0000000p-4f, 0x1.11c0f00000000p-4f, 0x1.14ec700000000p-4f, 0x1.1821560000000p-4f,
+  0x1.1b5fbc0000000p-4f, 0x1.1ea7c00000000p-4f, 0x1.21f97e0000000p-4f, 0x1.2555140000000p-4f,
+  0x1.28ba9e0000000p-4f, 0x1.2c2a380000000p-4f, 0x1.2fa4040000000p-4f, 0x1.33281c0000000p-4f,
+  0x1.36b6a00000000p-4f, 0x1.3a4fb00000000p-4f, 0x1.3df3680000000p-4f, 0x1.41a1ec0000000p-4f,
+  0x1.455b5a0000000p-4f, 0x1.491fd20000000p-4f, 0x1.4cef760000000p-4f, 0x1.50ca640000000p-4f,
+  0x1.54b0c00000000p-4f, 0x1.58a2ac0000000p-4f, 0x1.5ca04a0000000p-4f, 0x1.60a9be0000000p-4f,
+  0x1.64bf260000000p-4f, 0x1.68e0ac0000000p-4f, 0x1.6d0e700000000p-4f, 0x1.7148960000000p-4f,
+  0x1.758f440000000p-4f, 0x1.79e2a00000000p-4f, 0x1.7e42ce0000000p-4f, 0x1.82aff60000000p-4f,
+  0x1.872a3c0000000p-4f, 0x1.8bb1c60000000p-4f, 0x1.9046c00000000p-4f, 0x1.94e94e0000000p-4f,
+  0x1.99999a0000000p-4f, 0x1.9e57cc0000000p-4f, 0x1.a3240c0000000p-4f, 0x1.a7fe860000000p-4f,
+  0x1.ace7620000000p-4f, 0x1.b1dece0000000p-4f, 0x1.b6e4f20000000p-4f, 0x1.bbf9fa0000000p-4f,
+  0x1.c11e120000000p-4f, 0x1.c651680000000p-4f, 0x1.cb942a0000000p-4f, 0x1.d0e6820000000p-4f,
+  0x1.d648a20000000p-4f, 0x1.dbbab60000000p-4f, 0x1.e13cf00000000p-4f, 0x1.e6cf7e0000000p-4f,
+  0x1.ec72900000000p-4f, 0x1.f226580000000p-4f, 0x1.f7eb080000000p-4f, 0x1.fdc0d00000000p-4f,
+  0x1.01d3f20000000p-3f, 0x1.04d03e0000000p-3f, 0x1.07d5600000000p-3f, 0x1.0ae3780000000p-3f,
+  0x1.0dfa9e0000000p-3f, 0x1.111aee0000000p-3f, 0x1.1444820000000p-3f, 0x1.1777740000000p-3f,
+  0x1.1ab3e40000000p-3f, 0x1.1df9ea0000000p-3f, 0x1.2149a60000000p-3f, 0x1.24a3320000000p-3f,
+  0x1.2806ac0000000p-3f, 0x1.2b74320000000p-3f, 0x1.2eebe00000000p-3f, 0x1.326dd80000000p-3f,
+  0x1.35fa340000000p-3f, 0x1.3991140000000p-3f, 0x1.3d32980000000p-3f, 0x1.40dee00000000p-3f,
+  0x1.44960c0000000p-3f, 0x1.48583c0000000p-3f, 0x1.4c258e0000000p-3f, 0x1.4ffe280000000p-3f,
+  0x1.53e2260000000p-3f, 0x1.57d1ae0000000p-3f, 0x1.5bcce00000000p-3f, 0x1.5fd3e00000000p-3f,
+  0x1.63e6d00000000p-3f, 0x1.6805d40000000p-3f, 0x1.6c310e0000000p-3f, 0x1.7068a40000000p-3f,
+  0x1.74acbc0000000p-3f, 0x1.78fd780000000p-3f, 0x1.7d5afe0000000p-3f, 0x1.81c5760000000p-3f,
+  0x1.863d040000000p-3f, 0x1.8ac1d20000000p-3f, 0x1.8f54040000000p-3f, 0x1.93f3c20000000p-3f,
+  0x1.98a1360000000p-3f, 0x1.9d5c860000000p-3f, 0x1.a225de0000000p-3f, 0x1.a6fd680000000p-3f,
+  0x1.abe34a0000000p-3f, 0x1.b0d7b20000000p-3f, 0x1.b5daca0000000p-3f, 0x1.baecbc0000000p-3f,
+  0x1.c00db80000000p-3f, 0x1.c53de60000000p-3f, 0x1.ca7d760000000p-3f, 0x1.cfcc960000000p-3f,
+  0x1.d52b720000000p-3f, 0x1.da9a380000000p-3f, 0x1.e0191a0000000p-3f, 0x1.e5a8480000000p-3f,
+  0x1.eb47ee0000000p-3f, 0x1.f0f8420000000p-3f, 0x1.f6b9720000000p-3f, 0x1.fc8bb00000000p-3f,
+  0x1.0137980000000p-2f, 0x1.0432140000000p-2f, 0x1.0735620000000p-2f, 0x1.0a41a00000000p-2f,
+  0x1.0d56e60000000p-2f, 0x1.1075500000000p-2f, 0x1.139cf80000000p-2f, 0x1.16cdfc0000000p-2f,
+  0x1.1a08740000000p-2f, 0x1.1d4c7e0000000p-2f, 0x1.209a380000000p-2f, 0x1.23f1bc0000000p-2f,
+  0x1.2753280000000p-2f, 0x1.2abe9a0000000p-2f, 0x1.2e342e0000000p-2f, 0x1.31b4040000000p-2f,
+  0x1.353e380000000p-2f, 0x1.38d2ec0000000p-2f, 0x1.3c723e0000000p-2f, 0x1.401c4c0000000p-2f,
+  0x1.43d1360000000p-2f, 0x1.47911e0000000p-2f, 0x1.4b5c220000000p-2f, 0x1.4f32660000000p-2f,
+  0x1.53140a0000000p-2f, 0x1.57012e0000000p-2f, 0x1.5af9f60000000p-2f, 0x1.5efe840000000p-2f,
+  0x1.630efc0000000p-2f, 0x1.672b800000000p-2f, 0x1.6b54340000000p-2f, 0x1.6f893c0000000p-2f,
+  0x1.73cabc0000000p-2f, 0x1.7818da0000000p-2f, 0x1.7c73bc0000000p-2f, 0x1.80db860000000p-2f,
+  0x1.85505e0000000p-2f, 0x1.89d26e0000000p-2f, 0x1.8e61da0000000p-2f, 0x1.92feca0000000p-2f,
+  0x1.97a9680000000p-2f, 0x1.9c61da0000000p-2f, 0x1.a1284c0000000p-2f, 0x1.a5fce40000000p-2f,
+  0x1.aadfce0000000p-2f, 0x1.afd1360000000p-2f, 0x1.b4d1420000000p-2f, 0x1.b9e0240000000p-2f,
+  0x1.befe020000000p-2f, 0x1.c42b0c0000000p-2f, 0x1.c9676c0000000p-2f, 0x1.ceb3540000000p-2f,
+  0x1.d40eee0000000p-2f, 0x1.d97a6a0000000p-2f, 0x1.def5f60000000p-2f, 0x1.e481c40000000p-2f,
+  0x1.ea1e020000000p-2f, 0x1.efcae20000000p-2f, 0x1.f588940000000p-2f, 0x1.fb574c0000000p-2f,
+  0x1.009b9c0000000p-1f, 0x1.03944a0000000p-1f, 0x1.0695c40000000p-1f, 0x1.09a0280000000p-1f,
+  0x1.0cb3900000000p-1f, 0x1.0fd0160000000p-1f, 0x1.12f5d40000000p-1f, 0x1.1624e80000000p-1f,
+  0x1.195d6c0000000p-1f, 0x1.1c9f7c0000000p-1f, 0x1.1feb340000000p-1f, 0x1.2340b00000000p-1f,
+  0x1.26a0100000000p-1f, 0x1.2a096e0000000p-1f, 0x1.2d7cea0000000p-1f, 0x1.30faa00000000p-1f,
+  0x1.3482b00000000p-1f, 0x1.3815380000000p-1f, 0x1.3bb2580000000p-1f, 0x1.3f5a2c0000000p-1f,
+  0x1.430cd80000000p-1f, 0x1.46ca780000000p-1f, 0x1.4a93300000000p-1f, 0x1.4e67200000000p-1f,
+  0x1.52466a0000000p-1f, 0x1.56312c0000000p-1f, 0x1.5a278c0000000p-1f, 0x1.5e29aa0000000p-1f,
+  0x1.6237ac0000000p-1f, 0x1.6651b00000000p-1f, 0x1.6a77de0000000p-1f, 0x1.6eaa5a0000000p-1f,
+  0x1.72e9460000000p-1f, 0x1.7734c60000000p-1f, 0x1.7b8d040000000p-1f, 0x1.7ff2220000000p-1f,
+  0x1.8464480000000p-1f, 0x1.88e39a0000000p-1f, 0x1.8d70440000000p-1f, 0x1.920a680000000p-1f,
+  0x1.96b2300000000p-1f, 0x1.9b67c60000000p-1f, 0x1.a02b520000000p-1f, 0x1.a4fcfe0000000p-1f,
+  0x1.a9dcf00000000p-1f, 0x1.aecb580000000p-1f, 0x1.b3c85e0000000p-1f, 0x1.b8d42c0000000p-1f,
+  0x1.bdeef00000000p-1f, 0x1.c318d60000000p-1f, 0x1.c8520a0000000p-1f, 0x1.cd9abc0000000p-1f,
+  0x1.d2f3160000000p-1f, 0x1.d85b480000000p-1f, 0x1.ddd3820000000p-1f, 0x1.e35bf20000000p-1f,
+  0x1.e8f4ca0000000p-1f, 0x1.ee9e380000000p-1f, 0x1.f458700000000p-1f, 0x1.fa23a20000000p-1f,
+  0x1.0000000000000p+0f, 0x1.02f6e00000000p+0f, 0x1.05f6880000000p+0f, 0x1.08ff140000000p+0f,
+  0x1.0c109e0000000p+0f, 0x1.0f2b400000000p+0f, 0x1.124f160000000p+0f, 0x1.157c3c0000000p+0f,
+  0x1.18b2cc0000000p+0f, 0x1.1bf2e20000000p+0f, 0x1.1f3c9a0000000p+0f, 0x1.2290120000000p+0f,
+  0x1.25ed660000000p+0f, 0x1.2954b20000000p+0f, 0x1.2cc6160000000p+0f, 0x1.3041ae0000000p+0f,
+  0x1.33c79a0000000p+0f, 0x1.3757f80000000p+0f, 0x1.3af2e40000000p+0f, 0x1.3e98820000000p+0f,
+  0x1.4248f00000000p+0f, 0x1.46044c0000000p+0f, 0x1.49cab80000000p+0f, 0x1.4d9c560000000p+0f,
+  0x1.5179460000000p+0f, 0x1.5561aa0000000p+0f, 0x1.5955a20000000p+0f, 0x1.5d55520000000p+0f,
+  0x1.6160dc0000000p+0f, 0x1.6578660000000p+0f, 0x1.699c100000000p+0f, 0x1.6dcbfe0000000p+0f,
+  0x1.7208580000000p+0f, 0x1.76513e0000000p+0f, 0x1.7aa6d80000000p+0f, 0x1.7f094c0000000p+0f,
+  0x1.8378c00000000p+0f, 0x1.87f55a0000000p+0f, 0x1.8c7f3e0000000p+0f, 0x1.91169a0000000p+0f,
+  0x1.95bb900000000p+0f, 0x1.9a6e4a0000000p+0f, 0x1.9f2ef20000000p+0f, 0x1.a3fdb00000000p+0f,
+  0x1.a8dab00000000p+0f, 0x1.adc61a0000000p+0f, 0x1.b2c0180000000p+0f, 0x1.b7c8d80000000p+0f,
+  0x1.bce0840000000p+0f, 0x1.c207480000000p+0f, 0x1.c73d520000000p+0f, 0x1.cc82ce0000000p+0f,
+  0x1.d1d7ea0000000p+0f, 0x1.d73cd60000000p+0f, 0x1.dcb1be0000000p+0f, 0x1.e236d40000000p+0f,
+  0x1.e7cc460000000p+0f, 0x1.ed72460000000p+0f, 0x1.f329040000000p+0f, 0x1.f8f0b20000000p+0f,
+  0x1.fec9820000000p+0f, 0x1.0259d40000000p+1f, 0x1.0557ac0000000p+1f, 0x1.085e600000000p+1f,
+  0x1.0b6e0e0000000p+1f, 0x1.0e86d00000000p+1f, 0x1.11a8be0000000p+1f, 0x1.14d3f60000000p+1f,
+  0x1.1808920000000p+1f, 0x1.1b46b00000000p+1f, 0x1.1e8e6a0000000p+1f, 0x1.21dfde0000000p+1f,
+  0x1.253b260000000p+1f, 0x1.28a0640000000p+1f, 0x1.2c0fb00000000p+1f, 0x1.2f892c0000000p+1f,
+  0x1.330cf60000000p+1f, 0x1.369b280000000p+1f, 0x1.3a33e60000000p+1f, 0x1.3dd74e0000000p+1f,
+  0x1.41857e0000000p+1f, 0x1.453e980000000p+1f, 0x1.4902ba0000000p+1f, 0x1.4cd2080000000p+1f,
+  0x1.50aca00000000p+1f, 0x1.5492a40000000p+1f, 0x1.5884360000000p+1f, 0x1.5c817a0000000p+1f,
+  0x1.608a900000000p+1f, 0x1.649f9e0000000p+1f, 0x1.68c0c60000000p+1f, 0x1.6cee2a0000000p+1f,
+  0x1.7127f20000000p+1f, 0x1.756e400000000p+1f, 0x1.79c13a0000000p+1f, 0x1.7e21040000000p+1f,
+  0x1.828dc80000000p+1f, 0x1.8707a80000000p+1f, 0x1.8b8ecc0000000p+1f, 0x1.90235e0000000p+1f,
+  0x1.94c5840000000p+1f, 0x1.9975660000000p+1f, 0x1.9e332c0000000p+1f, 0x1.a2ff000000000p+1f,
+  0x1.a7d90c0000000p+1f, 0x1.acc17a0000000p+1f, 0x1.b1b8740000000p+1f, 0x1.b6be260000000p+1f,
+  0x1.bbd2bc0000000p+1f, 0x1.c0f6600000000p+1f, 0x1.c629400000000p+1f, 0x1.cb6b8a0000000p+1f,
+  0x1.d0bd6a0000000p+1f, 0x1.d61f100000000p+1f, 0x1.db90aa0000000p+1f, 0x1.e112660000000p+1f,
+  0x1.e6a4760000000p+1f, 0x1.ec47080000000p+1f, 0x1.f1fa500000000p+1f, 0x1.f7be7e0000000p+1f,
+  0x1.fd93c20000000p+1f, 0x1.01bd280000000p+2f, 0x1.04b9300000000p+2f, 0x1.07be0e0000000p+2f,
+  0x1.0acbe20000000p+2f, 0x1.0de2c20000000p+2f, 0x1.1102ca0000000p+2f, 0x1.142c160000000p+2f,
+  0x1.175ec20000000p+2f, 0x1.1a9ae60000000p+2f, 0x1.1de0a40000000p+2f, 0x1.2130140000000p+2f,
+  0x1.2489540000000p+2f, 0x1.27ec820000000p+2f, 0x1.2b59ba0000000p+2f, 0x1.2ed11a0000000p+2f,
+  0x1.3252c20000000p+2f, 0x1.35decc0000000p+2f, 0x1.39755c0000000p+2f, 0x1.3d16900000000p+2f,
+  0x1.40c2840000000p+2f, 0x1.44795c0000000p+2f, 0x1.483b360000000p+2f, 0x1.4c08320000000p+2f,
+  0x1.4fe0740000000p+2f, 0x1.53c41c0000000p+2f, 0x1.57b34a0000000p+2f, 0x1.5bae220000000p+2f,
+  0x1.5fb4c60000000p+2f, 0x1.63c75a0000000p+2f, 0x1.67e6000000000p+2f, 0x1.6c10de0000000p+2f,
+  0x1.7048140000000p+2f, 0x1.748bca0000000p+2f, 0x1.78dc240000000p+2f, 0x1.7d394a0000000p+2f,
+  0x1.81a35c0000000p+2f, 0x1.861a860000000p+2f, 0x1.8a9eec0000000p+2f, 0x1.8f30b80000000p+2f,
+  0x1.93d00e0000000p+2f, 0x1.987d160000000p+2f, 0x1.9d37fe0000000p+2f, 0x1.a200e80000000p+2f,
+  0x1.a6d8040000000p+2f, 0x1.abbd780000000p+2f, 0x1.b0b1700000000p+2f, 0x1.b5b4160000000p+2f,
+  0x1.bac5960000000p+2f, 0x1.bfe61c0000000p+2f, 0x1.c515d60000000p+2f, 0x1.ca54f00000000p+2f,
+  0x1.cfa3960000000p+2f, 0x1.d501f80000000p+2f, 0x1.da70460000000p+2f, 0x1.dfeeaa0000000p+2f,
+  0x1.e57d5a0000000p+2f, 0x1.eb1c820000000p+2f, 0x1.f0cc540000000p+2f, 0x1.f68d020000000p+2f,
+  0x1.fc5ebc0000000p+2f, 0x1.0120dc0000000p+3f, 0x1.041b140000000p+3f, 0x1.071e1e0000000p+3f,
+  0x1.0a2a160000000p+3f, 0x1.0d3f180000000p+3f, 0x1.105d3a0000000p+3f, 0x1.13849c0000000p+3f,
+  0x1.16b5560000000p+3f, 0x1.19ef860000000p+3f, 0x1.1d33460000000p+3f, 0x1.2080b60000000p+3f,
+  0x1.23d7ee0000000p+3f, 0x1.27390e0000000p+3f, 0x1.2aa4320000000p+3f, 0x1.2e19780000000p+3f,
+  0x1.3198fe0000000p+3f, 0x1.3522e40000000p+3f, 0x1.38b7460000000p+3f, 0x1.3c56440000000p+3f,
+  0x1.4000000000000p+3f, 0x1.43b4960000000p+3f, 0x1.47742a0000000p+3f, 0x1.4b3ed80000000p+3f,
+  0x1.4f14c60000000p+3f, 0x1.52f6100000000p+3f, 0x1.56e2dc0000000p+3f, 0x1.5adb4a0000000p+3f,
+  0x1.5edf7e0000000p+3f, 0x1.62ef9a0000000p+3f, 0x1.670bc00000000p+3f, 0x1.6b34160000000p+3f,
+  0x1.6f68be0000000p+3f, 0x1.73a9de0000000p+3f, 0x1.77f79c0000000p+3f, 0x1.7c521a0000000p+3f,
+  0x1.80b9800000000p+3f, 0x1.852df60000000p+3f, 0x1.89af9e0000000p+3f, 0x1.8e3ea40000000p+3f,
+  0x1.92db2c0000000p+3f, 0x1.9785600000000p+3f, 0x1.9c3d680000000p+3f, 0x1.a1036c0000000p+3f,
+  0x1.a5d7980000000p+3f, 0x1.aaba140000000p+3f, 0x1.afab0a0000000p+3f, 0x1.b4aaa60000000p+3f,
+  0x1.b9b9140000000p+3f, 0x1.bed6800000000p+3f, 0x1.c403140000000p+3f, 0x1.c93efe0000000p+3f,
+  0x1.ce8a6e0000000p+3f, 0x1.d3e58e0000000p+3f, 0x1.d950900000000p+3f, 0x1.decba00000000p+3f,
+  0x1.e456f00000000p+3f, 0x1.e9f2b00000000p+3f, 0x1.ef9f0e0000000p+3f, 0x1.f55c400000000p+3f,
+  0x1.fb2a740000000p+3f,
+};
 static const float dsp_trim_gain[97] = {  /* index = half-dB + 48 */
   0x1.0270ac0000000p-4f, 0x1.11c0f00000000p-4f, 0x1.21f97e0000000p-4f, 0x1.33281c0000000p-4f,
   0x1.455b5a0000000p-4f, 0x1.58a2ac0000000p-4f, 0x1.6d0e700000000p-4f, 0x1.82aff60000000p-4f,
@@ -330,9 +455,9 @@ static void dsp_run_block(uint32_t b) {
     int hd = g_a2_trim_hd;
     if (hd < -48 || hd > 48) hd = 0;
     unsigned ls = g_a2_stereo ? 0u : DSP_MONO_SLOT;
-    int hl = g_slot_in_hd[ls & 1u], hr = g_slot_in_hd[1];
-    if (hl < -48 || hl > 48) hl = 0;
-    if (hr < -48 || hr > 48) hr = 0;
+    int hl = g_slot_in_t[ls & 1u], hr = g_slot_in_t[1];
+    if (hl < -240 || hl > 240) hl = 0;
+    if (hr < -240 || hr > 240) hr = 0;
 #ifdef TONEX_A2_RUNTIME
     const float *raw = dsp_fx_input(g_ring.in[idx]);   /* gate / compressor before the amp (same pointer while off) */
 #else
@@ -340,12 +465,12 @@ static void dsp_run_block(uint32_t b) {
 #endif
     const float *in_l = raw, *in_r = raw;
     if (hd || hl) {                       /* no trim set: the raw block, bit-identical to before */
-      float tl = dsp_trim_gain[hd + 48] * dsp_trim_gain[hl + 48];
+      float tl = dsp_trim_gain[hd + 48] * dsp_gain_t[hl + 240];
       for (unsigned k = 0; k < DSP_BLOCK_FRAMES; k++) g_a2_in_l[k] = raw[k] * tl;
       in_l = g_a2_in_l;
     }
     if (hd || hr) {
-      float tr = dsp_trim_gain[hd + 48] * dsp_trim_gain[hr + 48];
+      float tr = dsp_trim_gain[hd + 48] * dsp_gain_t[hr + 240];
       for (unsigned k = 0; k < DSP_BLOCK_FRAMES; k++) g_a2_in_r[k] = raw[k] * tr;
       in_r = g_a2_in_r;
     }
@@ -412,11 +537,11 @@ static void dsp_sai_isr(void) {
 #ifdef TONEX_DSP_A2
   if (g_proc_nam == 2) {
     unsigned ls = stereo ? 0u : DSP_MONO_SLOT, rs = stereo ? 1u : ls;
-    ol = g_slot_out_hd[ls & 1u]; orr = g_slot_out_hd[rs & 1u];
-    if (ol < -48 || ol > 48) ol = 0;
-    if (orr < -48 || orr > 48) orr = 0;
-    amp_l = dsp_trim_gain[ol + 48];
-    amp_r = dsp_trim_gain[orr + 48];
+    ol = g_slot_out_t[ls & 1u]; orr = g_slot_out_t[rs & 1u];
+    if (ol < -240 || ol > 240) ol = 0;
+    if (orr < -240 || orr > 240) orr = 0;
+    amp_l = dsp_gain_t[ol + 240];
+    amp_r = dsp_gain_t[orr + 240];
   }
 #endif
   const float gain_l = out_gain * dsp_db_atten[bal_l < 16u ? bal_l : 0u] * amp_l;
@@ -771,7 +896,7 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     if (c == 'A' || c == 'R') {                    /* safe profile: 44.1 kHz, no model on the DAC */
       g_rate_req = 44100; g_bal_l = 0; g_bal_r = 0;
 #ifdef TONEX_DSP_A2
-      g_slot_in_hd[0] = g_slot_in_hd[1] = g_slot_out_hd[0] = g_slot_out_hd[1] = 0; g_a2_trim_hd = 0;
+      g_slot_in_t[0] = g_slot_in_t[1] = g_slot_out_t[0] = g_slot_out_t[1] = 0; g_a2_trim_hd = 0;
 #endif
 #ifdef TONEX_DSP_A2
       g_a2_listen = 0;
@@ -781,7 +906,7 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
   }
   if (*pend != 'm' && *pend != 's' && *pend != 'i' && *pend != 'r' && *pend != '~' && *pend != '#') return false;
   wbuf[(*wn)++] = c;
-  int need = (*pend == 'm' || *pend == 'r') ? 1 : *pend == '~' ? 2 : *pend == '#' ? 4 : 3;
+  int need = (*pend == 'm' || *pend == 'r') ? 1 : *pend == '~' ? 2 : *pend == '#' ? 6 : 3;
   if (*wn < need) return true;
   if (*pend == '~' && wbuf[0] == '4' && (wbuf[1] == '4' || wbuf[1] == '8')) {
     *pend = 0; *armed = 0; *wn = 0;
@@ -837,8 +962,8 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     int v = dsp_hex2(wbuf + 1);
     if (v >= 0 && v <= 96) {
       if (wbuf[0] == 'D') g_a2_trim_hd = v - 48;
-      else if (wbuf[0] <= 'F') g_slot_in_hd[wbuf[0] - 'E'] = (int8_t)(v - 48);
-      else g_slot_out_hd[wbuf[0] - 'G'] = (int8_t)(v - 48);
+      else if (wbuf[0] <= 'F') g_slot_in_t[wbuf[0] - 'E'] = (int16_t)(5 * (v - 48));    /* half-dB command */
+      else g_slot_out_t[wbuf[0] - 'G'] = (int16_t)(5 * (v - 48));
     }
   }
 #endif
@@ -891,9 +1016,17 @@ static void dsp_meter_tick(uint32_t now) {   /* main loop, thread mode */
   last = now;
   uint32_t in = g_mtr_in, l = g_mtr_l, r = g_mtr_r;   /* a peak landing between read and clear is lost: fine for meters */
   g_mtr_in = 0; g_mtr_l = 0; g_mtr_r = 0;
-  char line[64];
+  char line[96];
+#ifdef TONEX_A2_RUNTIME
+  /* + compressor gain reduction (0.1 dB, <= 0) and gate state, for the editor's dynamics display */
+  int gr = g_comp_on ? (int)(g_comp_s.gr * 10.0f - 0.5f) : 0;
+  int n = snprintf(line, sizeof line, "MTR in=%06lx l=%06lx r=%06lx clips=%lu gr=%d gate=%d\r\n",
+                   (unsigned long)in, (unsigned long)l, (unsigned long)r, (unsigned long)g_ring.clips, gr,
+                   g_gate_on ? (g_gate_s.open ? 1 : 0) : -1);
+#else
   int n = snprintf(line, sizeof line, "MTR in=%06lx l=%06lx r=%06lx clips=%lu\r\n",
                    (unsigned long)in, (unsigned long)l, (unsigned long)r, (unsigned long)g_ring.clips);
+#endif
   /* leave room for a status line: drop this reading rather than crowd the FIFO */
   if (n > 0 && tud_cdc_write_available() >= (uint32_t)n + 384u) { tud_cdc_write(line, (uint32_t)n); tud_cdc_write_flush(); }
 }
@@ -928,11 +1061,12 @@ static int dsp_status(char *line, int size) {
   g_proc_win = 0; g_isr_win = 0;
 #if defined(TONEX_DSP_A2)
   if (n > 0) { dsp_cdc_room((uint32_t)n); tud_cdc_write(line, (uint32_t)(n < size ? n : size - 1)); tud_cdc_write_flush(); }
-  n = snprintf(line, (size_t)size, "A2 a2_models=%d a2_stereo=%d cap=%c bal=L-%u/R-%udB a2_trim=%c%d.%ddB amp_in=%d/%d amp_out=%d/%d a2_prewarm_cycles=%lu a2_code=%s a2_prof=%lu/%lu/%lu/%lu\r\n",
+  n = snprintf(line, (size_t)size, "A2 a2_models=%d a2_stereo=%d cap=%c bal=L-%u/R-%udB a2_trim=%c%d.%ddB amp_in=%d/%d amp_out=%d/%d amp_in_t=%d/%d amp_out_t=%d/%d a2_prewarm_cycles=%lu a2_code=%s a2_prof=%lu/%lu/%lu/%lu\r\n",
     NAM_A2_MODELS, g_a2_stereo, g_cap_right ? 'R' : 'L', (unsigned)g_bal_l, (unsigned)g_bal_r,
     g_a2_trim_hd < 0 ? '-' : '+', (g_a2_trim_hd < 0 ? -g_a2_trim_hd : g_a2_trim_hd) / 2,
     (g_a2_trim_hd & 1) ? 5 : 0,
-    (int)g_slot_in_hd[0], (int)g_slot_in_hd[1], (int)g_slot_out_hd[0], (int)g_slot_out_hd[1],  /* half-dB */
+    (int)g_slot_in_t[0] / 5, (int)g_slot_in_t[1] / 5, (int)g_slot_out_t[0] / 5, (int)g_slot_out_t[1] / 5,  /* half-dB (legacy) */
+    (int)g_slot_in_t[0], (int)g_slot_in_t[1], (int)g_slot_out_t[0], (int)g_slot_out_t[1],              /* 0.1 dB */
     (unsigned long)g_a2_prewarm_cycles,
     g_a2_code_itcm ? "itcm" : g_a2_itcm_fn ? "dtcm(itcm_ready)" : "dtcm",
     (unsigned long)g_a2_state.prof[0], (unsigned long)g_a2_state.prof[1],

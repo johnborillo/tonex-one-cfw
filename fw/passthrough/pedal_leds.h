@@ -58,7 +58,7 @@ static void dsp_ctl_start(void) {
 }
 static void dsp_ctl_stop(void) {
   g_ctl_on = false; g_vol_gain = 1.0f; g_eq_on = false; g_bass_hd = g_treble_hd = 0; g_a2_trim_hd = 0;
-  g_amp_bass_hd[0] = g_amp_bass_hd[1] = g_amp_treble_hd[0] = g_amp_treble_hd[1] = 0; g_layer = PC_LAYER_NORMAL;
+  g_amp_bass_t[0] = g_amp_bass_t[1] = g_amp_treble_t[0] = g_amp_treble_t[1] = 0; g_layer = PC_LAYER_NORMAL;
   g_frozen = false;
 }
 static void dsp_ctl_tick(uint32_t now) {
@@ -98,8 +98,8 @@ static void dsp_ctl_command(char op) {
                      "ampA=%d/%d/%d/%d ampB=%d/%d/%d/%d mode=%lu bypass=%d fs=%d alt=%d live=%d%d%d%d frozen=%d\r\n",
                      g_ctl_on, g_layer, (unsigned long)g_knob[0], (unsigned long)g_knob[1], (unsigned long)g_knob[2], (unsigned long)g_knob[3],
                      (int)(g_vol_cur_db * 10.0f), g_a2_trim_hd, g_bass_hd, g_treble_hd,
-                     g_slot_out_hd[0], g_slot_in_hd[0], g_amp_bass_hd[0], g_amp_treble_hd[0],
-                     g_slot_out_hd[1], g_slot_in_hd[1], g_amp_bass_hd[1], g_amp_treble_hd[1], (unsigned long)g_bank_mode,
+                     g_slot_out_t[0], g_slot_in_t[0], g_amp_bass_t[0], g_amp_treble_t[0],      /* 0.1 dB */
+                     g_slot_out_t[1], g_slot_in_t[1], g_amp_bass_t[1], g_amp_treble_t[1], (unsigned long)g_bank_mode,
                      g_ctl_bypass, dsp_ctl_footswitch(), dsp_ctl_alt(), g_pick[0].live, g_pick[1].live, g_pick[2].live, g_pick[3].live, g_frozen);
     dsp_cdc_room((uint32_t)n); tud_cdc_write(line, (uint32_t)n); tud_cdc_write_flush();
   }

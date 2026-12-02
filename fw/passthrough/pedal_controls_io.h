@@ -40,7 +40,7 @@ static pc_pickup g_pick[4];
 static unsigned g_layer;                         /* PC_LAYER_NORMAL / _A / _B */
 static float g_vol_target_db, g_vol_cur_db;
 static int g_bass_hd, g_treble_hd;               /* normal layer: both amps */
-static int g_amp_bass_hd[2], g_amp_treble_hd[2]; /* amp layers */
+static int g_amp_bass_t[2], g_amp_treble_t[2];   /* amp layers, 0.1 dB */
 static bool g_frozen;                            /* freeze mode: knobs ignored (ALT held 3 s) */
 static uint32_t g_freeze_ref[4];                 /* knob positions for the "moved while frozen" flash */
 static pc_flash g_flash;
@@ -50,15 +50,16 @@ static bool dsp_ctl_alt(void) { return !((GPIO3->PSR >> 4) & 1u); }
 static int dsp_clamp_hd(int v, int lim) { return v > lim ? lim : v < -lim ? -lim : v; }
 static void dsp_ctl_eq(void) {
   unsigned left = g_a2_stereo ? 0u : (g_a2_selected & 1u);           /* amp feeding each channel */
-  int lb = dsp_clamp_hd(g_bass_hd + g_amp_bass_hd[left], 36), lt = dsp_clamp_hd(g_treble_hd + g_amp_treble_hd[left], 36);
-  int rb = dsp_clamp_hd(g_bass_hd + g_amp_bass_hd[1], 36), rt = dsp_clamp_hd(g_treble_hd + g_amp_treble_hd[1], 36);
+  /* totals in 0.1 dB: normal layer (half-dB knobs) + the amp's own (0.1 dB), +-18 dB */
+  int lb = dsp_clamp_hd(5 * g_bass_hd + g_amp_bass_t[left], 180), lt = dsp_clamp_hd(5 * g_treble_hd + g_amp_treble_t[left], 180);
+  int rb = dsp_clamp_hd(5 * g_bass_hd + g_amp_bass_t[1], 180), rt = dsp_clamp_hd(5 * g_treble_hd + g_amp_treble_t[1], 180);
   bool on = lb || lt || (g_a2_stereo && (rb || rt));
   if (on) {
     unsigned next = (g_eq_cur & 1u) ^ 1u;
-    pc_shelf(&g_eq_set[next][0].bass, false, PC_BASS_HZ, 0.5f * (float)lb, (float)g_rate);
-    pc_shelf(&g_eq_set[next][0].treble, true, PC_TREBLE_HZ, 0.5f * (float)lt, (float)g_rate);
-    pc_shelf(&g_eq_set[next][1].bass, false, PC_BASS_HZ, 0.5f * (float)rb, (float)g_rate);
-    pc_shelf(&g_eq_set[next][1].treble, true, PC_TREBLE_HZ, 0.5f * (float)rt, (float)g_rate);
+    pc_shelf(&g_eq_set[next][0].bass, false, PC_BASS_HZ, 0.1f * (float)lb, (float)g_rate);
+    pc_shelf(&g_eq_set[next][0].treble, true, PC_TREBLE_HZ, 0.1f * (float)lt, (float)g_rate);
+    pc_shelf(&g_eq_set[next][1].bass, false, PC_BASS_HZ, 0.1f * (float)rb, (float)g_rate);
+    pc_shelf(&g_eq_set[next][1].treble, true, PC_TREBLE_HZ, 0.1f * (float)rt, (float)g_rate);
     if (!g_eq_on) memset(g_eq_st, 0, sizeof g_eq_st);       /* PendSV is not using it while off */
     __DSB(); g_eq_cur = next; __DSB();
   }
@@ -70,24 +71,25 @@ static void dsp_ctl_apply(unsigned k, bool arm_only) {
   float knob, cur, eps = 0.5f;
   unsigned amp = g_layer == PC_LAYER_B ? 1u : 0u;
   volatile int *target = NULL;
+  int scale = 1;                                 /* knob units (half-dB) -> target units (1, or 5 for 0.1 dB) */
   if (g_layer == PC_LAYER_NORMAL && k == 0) { knob = pc_volume_db(raw); cur = g_vol_target_db; eps = 0.75f; }
   else {
     knob = (float)pc_center_hd(raw, k == 0 ? 24 : (k == 1 ? PC_DRIVE_RANGE_HD : PC_EQ_RANGE_HD));
     if (g_layer == PC_LAYER_NORMAL) target = k == 1 ? &g_a2_trim_hd : k == 2 ? &g_bass_hd : &g_treble_hd;
-    else target = k == 2 ? &g_amp_bass_hd[amp] : k == 3 ? &g_amp_treble_hd[amp] : NULL;
-    if (g_layer != PC_LAYER_NORMAL && k < 2) cur = (float)(k == 0 ? g_slot_out_hd[amp] : g_slot_in_hd[amp]);
-    else cur = (float)*target;
+    else { target = k == 2 ? &g_amp_bass_t[amp] : k == 3 ? &g_amp_treble_t[amp] : NULL; scale = 5; }
+    if (g_layer != PC_LAYER_NORMAL && k < 2) cur = (float)(k == 0 ? g_slot_out_t[amp] : g_slot_in_t[amp]) / 5.0f;
+    else cur = (float)*target / (float)scale;     /* pickup compares in knob units */
   }
   if (arm_only) { pc_pickup_arm(&g_pick[k]); (void)pc_pickup_step(&g_pick[k], knob, cur, eps); return; }
   if (!pc_pickup_step(&g_pick[k], knob, cur, eps)) return;
   if (g_layer == PC_LAYER_NORMAL && k == 0) { g_vol_target_db = knob; return; }
   int v = (int)knob;
   if (g_layer != PC_LAYER_NORMAL && k < 2) {                       /* per-amp level / drive */
-    if (k == 0) g_slot_out_hd[amp] = (int8_t)v; else g_slot_in_hd[amp] = (int8_t)v;
+    if (k == 0) g_slot_out_t[amp] = (int16_t)(5 * v); else g_slot_in_t[amp] = (int16_t)(5 * v);
     return;
   }
-  if (*target == v) return;
-  *target = v;
+  if (*target == v * scale) return;
+  *target = v * scale;
   if (k >= 2) dsp_ctl_eq();
 }
 static void dsp_ctl_set_layer(unsigned layer) {

@@ -52,7 +52,7 @@ class Settings(unittest.TestCase):
         self.assertEqual(self.load()[:3], [2, 1, 0])
 
     def test_rejects_out_of_range(self):
-        for v in ((49, 0, 0, 0, 0, 0, 0, 0), (0, -49, 0, 0, 0, 0, 0, 0), (0, 0, 25, 0, 0, 0, 0, 0), (0, 0, 0, 0, 0, 0, 0, -25)):
+        for v in ((241, 0, 0, 0, 0, 0, 0, 0), (0, -241, 0, 0, 0, 0, 0, 0), (0, 0, 121, 0, 0, 0, 0, 0), (0, 0, 0, 0, 0, 0, 0, -121)):
             self.assertEqual(self.c.save(1, vals(*v), BANK), VALUES)
         self.assertEqual(self.c.save(4, vals(*[0] * 8), BANK), VALUES)
         self.assertEqual(self.c.save(0, vals(*[0] * 8), BANK), VALUES)
@@ -93,13 +93,13 @@ class Settings(unittest.TestCase):
 
     def test_python_twin(self):
         rec = (ctypes.c_ubyte * 128)()
-        v = (5, -6, 7, -8, 48, -48, 24, -24)
+        v = (5, -6, 7, -8, 240, -240, 120, -120)
         self.c.encode(7, 2, vals(*v), BANK, rec)
         ids = (0x10, 0x11, 0x12, 0x13, 0x18, 0x19, 0x1A, 0x1B)
         s = ps.Settings(params={0x01: 2, **dict(zip(ids, v))}, bank_crc=BANK)
         self.assertEqual(ps.encode(s, seq=7), bytes(rec))
         back = ps.decode(bytes(rec))
-        self.assertEqual((back.seq, back.bank_crc, back.params[0x01], back.params[0x1B]), (7, BANK, 2, -24))
+        self.assertEqual((back.seq, back.bank_crc, back.params[0x01], back.params[0x1B]), (7, BANK, 2, -120))
         for i in range(150):                                          # newest-record search agrees with C
             self.c.save(1 + i % 3, vals(*[i % 24] * 8), BANK)
         got = ps.load(self.area(), BANK)
@@ -108,18 +108,34 @@ class Settings(unittest.TestCase):
 
     def test_python_rejects_and_registry(self):
         with self.assertRaises(ValueError):
-            ps.encode(ps.Settings(params={0x12: 25}, bank_crc=1), seq=1)          # bass > +12 dB
+            ps.encode(ps.Settings(params={0x12: 121}, bank_crc=1), seq=1)         # bass > +12 dB (0.1 dB units)
         with self.assertRaises(ValueError):
-            ps.to_value('a_level', 0.25)                                         # not 0.5 dB steps
-        self.assertEqual(ps.to_value('a_level', -3.5), (0x10, -7))
+            ps.to_value('a_level', 0.25)                                         # not 0.1 dB steps
+        self.assertEqual(ps.to_value('a_level', -3.7), (0x10, -37))
         self.assertEqual(ps.to_value('mode', 'stereo'), (0x01, 3))
-        self.assertEqual(ps.set_token(0x10, -7), '#10f9')
-        self.assertEqual(ps.parse_prm('PRM 01=3 10=-7 1b=24'), {1: 3, 0x10: -7, 0x1B: 24})
+        self.assertEqual(ps.set_token(0x10, -37), '#10ffdb')
+        self.assertEqual(ps.parse_prm('PRM 01=3 10=-37 1b=120'), {1: 3, 0x10: -37, 0x1B: 120})
         ps.encode(ps.Settings(params={0x7F: -100}, bank_crc=1), seq=1)           # unknown ids pass (newer saves)
         good = ps.encode(ps.Settings(params={0x01: 1}, bank_crc=1), seq=1)
         for i in range(128):                                          # any flipped byte is caught
             bad = bytearray(good); bad[i] ^= 0x40
             self.assertIsNone(ps.decode(bytes(bad)), i)
+
+    def test_v2_records_still_read(self):
+        """A settings record saved by the 2026-12-01 v2 firmware (int8 values, amp dB in half-dB)."""
+        import struct, zlib
+        body = struct.pack('<IIIBBH', 0x3253504E, 2, BANK, 2, 3, 0) + struct.pack('<BbBbBb', 0x01, 2, 0x12, 6, 0x30, 1)
+        body += bytes(124 - len(body)); rec = body + struct.pack('<I', zlib.crc32(body))
+        s = ps.decode(rec)
+        self.assertEqual((s.version, s.params), (2, {0x01: 2, 0x12: 6, 0x30: 1}))
+        self.assertEqual(ps.normalised(s), {0x01: 2, 0x12: 30, 0x30: 1})            # bass +3 dB = 30 tenths
+        area = bytearray(b'\xff' * 8192); area[0:128] = rec
+        self.c.sim_reset()
+        for i, b in enumerate(rec):
+            self.c.sim_area().contents[i] = b
+        self.assertEqual(self.load()[:2], [2, 2])                                    # C reads v2 too
+        self.assertEqual(self.c.save(1, vals(*[0] * 8), BANK), OK)                    # next save appends v3 after it
+        self.assertEqual(self.load()[0], 3)
 
     def test_registry_twin_matches_c(self):
         src = (ROOT / 'fw/dsp/pedal_params.h').read_text()

@@ -54,7 +54,7 @@ static ps_settings make(unsigned mode, const int v[8], unsigned bank) {
   ps_settings s; memset(&s, 0, sizeof s);
   s.bank_crc = bank;
   ps_put(&s, PP_MODE, (int8_t)mode);
-  for (unsigned i = 0; i < 8; i++) ps_put(&s, ids[i], (int8_t)v[i]);
+  for (unsigned i = 0; i < 8; i++) ps_put(&s, ids[i], (int16_t)v[i]);
   return s;
 }
 /* registry range check (what the firmware does before saving) */
@@ -65,7 +65,7 @@ static int in_range(const ps_settings *s) {
 int save(unsigned mode, const int v[8], unsigned bank) { ps_settings s = make(mode, v, bank); if (!in_range(&s)) return PS_SAVE_VALUES; return ps_save(&flash, &s); }
 /* out: seq, mode, 8 values; returns 1 if settings for this bank exist */
 int load(unsigned bank, int out[10]) {
-  ps_settings s; int8_t v;
+  ps_settings s; int16_t v;
   if (!ps_load(nor, bank, &s)) return 0;
   out[0] = (int)s.seq; out[1] = ps_get(&s, PP_MODE, &v) ? v : -1;
   for (unsigned i = 0; i < 8; i++) out[2 + i] = ps_get(&s, ids[i], &v) ? v : -99;
@@ -139,7 +139,7 @@ int sweep(unsigned prefill) {
     if (!cut && (r != PS_SAVE_OK || !new_ok)) bad++;
     ps_settings again = want; ps_put(&again, PP_MODE, 3);
     if (ps_save(&flash, &again) != PS_SAVE_OK) bad++;               /* next save after the reboot works */
-    int8_t m = 0;
+    int16_t m = 0;
     if (ps_latest(nor, &now) < 0 || !ps_get(&now, PP_MODE, &m) || m != 3 || now.seq <= (have ? old.seq : 0u)) bad++;
   }
   return bad;

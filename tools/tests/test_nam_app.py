@@ -135,10 +135,10 @@ class FakePedal:
         self._emit('PRM ' + ' '.join(f'{k:02x}={v}' for k, v in sorted(self.registry.items())))
 
     def _command(self, t):
-        if self.registry is not None and t.startswith('#') and len(t) == 5:
+        if self.registry is not None and t.startswith('#') and len(t) == 7:
             import pedal_settings as ps
-            pid, v = int(t[1:3], 16), int(t[3:5], 16)
-            v = v - 256 if v >= 128 else v
+            pid, v = int(t[1:3], 16), int(t[3:7], 16)
+            v = v - 65536 if v >= 32768 else v
             if ps.valid(pid, v):
                 self.registry[pid] = v
             self._prm()
@@ -154,7 +154,7 @@ class FakePedal:
             self._emit(f'SEL st=5e1c0000 ik=00000000 pedal={int(self.pedal_mode)} bank=0 rearms=0'); return
         if t[:2] == 's' + t[1:2] and len(t) == 4 and t[1] in 'EFGH' and self.registry is not None:
             pid = {'E': 0x11, 'F': 0x19, 'G': 0x10, 'H': 0x18}[t[1]]          # amp drive / level (half-dB + 48)
-            self.registry[pid] = int(t[2:4], 16) - 48
+            self.registry[pid] = 5 * (int(t[2:4], 16) - 48)                   # registry: 0.1 dB
         if t in ('sA2S', 'sA2L'):
             self.stereo = t == 'sA2S'
         if t == 'Q' and self.registry is not None:
@@ -318,21 +318,21 @@ class AppWithFakePedalTest(unittest.TestCase):
         a = self.lib.add(a2_capture('Amp A'), 'a.nam')
         self.lib.set_amp(a['id'], bass_db=2.5)                        # saved earlier with the capture
         self.pedal.job_load_slot(0, a['id'])
-        self.assertIn(b'!#1205!#1300', self.fake.writes)               # re-applied on load: bass +2.5, treble 0
+        self.assertIn(b'!#120019!#130000', self.fake.writes)           # re-applied on load: bass +2.5, treble 0 (0.1 dB)
         self.assertTrue(self.pedal.state['captures_changed'])
         r = self.pedal.job_amp(0, bass_db=-3.0, treble_db=4.5)
         self.assertEqual((r['bass_db'], r['treble_db']), (-3.0, 4.5))
-        self.assertEqual((self.fake.registry[0x12], self.fake.registry[0x13]), (-6, 9))
+        self.assertEqual((self.fake.registry[0x12], self.fake.registry[0x13]), (-30, 45))
         self.assertEqual(self.lib.get(a['id'])['treble_db'], 4.5)       # saved with the capture
         self.assertEqual(self.pedal.state['params']['a_treble'], 4.5)  # read back from the pedal
         with self.assertRaises(ValueError):
             self.pedal.job_amp(0, bass_db=12.5)                        # beyond +-12 dB
         with self.assertRaises(ValueError):
-            self.pedal.job_param('b_level', 0.25)                      # not 0.5 dB steps
-        self.pedal.job_param('b_level', -6.0)
-        self.assertEqual(self.fake.registry[0x18], -12)
+            self.pedal.job_param('b_level', 0.25)                      # not 0.1 dB steps
+        self.pedal.job_param('b_level', -6.3)                          # 0.1 dB steps
+        self.assertEqual(self.fake.registry[0x18], -63)
         # a knob turned on the pedal shows up after the next read-back
-        self.fake.registry[0x1A] = 8
+        self.fake.registry[0x1A] = 40
         self.pedal._send('sPRM')
         for _ in range(10):
             self.pedal._readline()
@@ -366,11 +366,42 @@ class AppWithFakePedalTest(unittest.TestCase):
         self.pedal.job_param('comp_ratio', 6)
         self.assertEqual((self.fake.registry[0x30], self.fake.registry[0x32], self.fake.registry[0x31]), (1, 35, -9))
         self.assertEqual((self.fake.registry[0x20], self.fake.registry[0x2A]), (1, 6))
-        self.assertIn(b'!#3223', self.fake.writes)                       # decay 3.5 s = 35 tenths
+        self.assertIn(b'!#320023', self.fake.writes)                     # decay 3.5 s = 35 tenths
         self.assertEqual(self.pedal.state['params']['rev_decay'], 3.5)
         for name, bad in (('comp_ratio', 4.5), ('rev_decay', 0.15), ('rev_decay', 11), ('gate_threshold', -10), ('rev_on', 2)):
             with self.assertRaises(ValueError, msg=(name, bad)):
                 self.pedal.job_param(name, bad)
+
+    def test_ui_follows_pedal_and_new_controls(self):
+        self.fake.enable_registry(); self.fake.pedal_mode = True
+        a = self.lib.add(a2_capture('Amp A'), 'a.nam'); b = self.lib.add(a2_capture('Amp B', scale=0.02), 'b.nam')
+        self.pedal._send('sPRM')
+        for _ in range(10):
+            self.pedal._readline()
+        # the pedal is in stereo (footswitch / power-up), the app never chose it: shown anyway
+        self.assertEqual(self.pedal.state['ui']['mode'], 'stereo')
+        self.assertFalse(self.pedal.state['ui']['bypass'])
+        app.apply_line(self.pedal.state, '[a 4x32 sync=1slot] frames=1 err rx=0 tx=0 out=ON route=1')
+        self.assertFalse(self.pedal.state['ui']['muted'])                       # sound on, as the pedal says
+        app.apply_line(self.pedal.state, 'MTR in=100000 l=010000 r=010000 clips=0 gr=-63 gate=1')
+        self.assertEqual((self.pedal.state['meters']['gr'], self.pedal.state['meters']['gate']), (-6.3, 1))
+        # mode / bypass buttons go through the pedal's own controls (LEDs and footswitch agree)
+        self.lib.assign(0, a['id']); self.lib.assign(1, b['id'])
+        self.pedal.job_mode('b')
+        self.assertIn(b'!#010002', self.fake.writes)
+        self.assertEqual(self.pedal.state['ui']['mode'], 'b')
+        self.pedal.job_bypass(True)
+        self.assertIn(b'!#020001', self.fake.writes)
+        self.assertTrue(self.pedal.state['ui']['bypass'])
+        # 0.1 dB per-amp drive / level through the registry
+        self.pedal.job_amp(0, input_db=1.3, output_db=-2.7)
+        self.assertEqual((self.fake.registry[0x11], self.fake.registry[0x10]), (13, -27))
+        self.assertEqual(self.lib.get(a['id'])['output_db'], -2.7)
+        # reset all effects
+        self.pedal.job_param('rev_on', 1); self.pedal.job_param('rev_type', 1); self.pedal.job_param('comp_ratio', 8)
+        self.pedal.job_fx_reset()
+        import pedal_settings as ps
+        self.assertTrue(all(self.fake.registry[k] == d[3] for k, d in ps.PARAMS.items() if 0x20 <= k <= 0x3F))
 
     def test_older_firmware_without_registry(self):
         a = self.lib.add(a2_capture('Amp A'), 'a.nam')

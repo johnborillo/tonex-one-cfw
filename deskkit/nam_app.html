@@ -48,6 +48,15 @@
   .fxcard .row label { width: 64px; flex: none; white-space: nowrap; }
   .fxcard .row input[type=range] { min-width: 0; width: 100%; }
   .fxcard .row .val { width: 54px; flex: none; white-space: nowrap; }
+  .seg.small button { padding: 4px 10px; font-size: 12px; }
+  #revtype { margin-bottom: 4px; }
+  .compviz { display: flex; gap: 8px; align-items: stretch; margin: 6px 0; }
+  #compsvg { flex: 1; min-width: 0; background: #111; border-radius: 6px; }
+  .grbox { width: 34px; display: flex; flex-direction: column; align-items: center; }
+  .grbar { flex: 1; width: 12px; background: #0b0b0d; border-radius: 3px; position: relative; overflow: hidden; min-height: 80px; }
+  #grfill { position: absolute; top: 0; left: 0; right: 0; height: 0; background: var(--accent); }
+  .gdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #444; margin-left: 4px; vertical-align: middle; }
+  .gdot.open { background: #4fc98a; }
   /* meters */
   .meters { display: flex; gap: 18px; justify-content: center; align-items: flex-end; }
   .meter { display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -151,23 +160,23 @@
       </div>
       <div class="slots">
         <div class="slot" id="slot0"><div class="k">Slot A</div><div class="n">Empty</div><div class="d"></div>
-          <div class="amp"><div class="row"><label>Drive</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="0" data-kind="input_db"><span class="val">0.0 dB</span></div>
-          <div class="row"><label>Level</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="0" data-kind="output_db"><span class="val">0.0 dB</span></div>
-          <div class="row eq"><label>Bass</label><input type="range" min="-12" max="12" step="0.5" value="0" data-slot="0" data-kind="bass_db"><span class="val">0.0 dB</span></div>
-          <div class="row eq"><label>Treble</label><input type="range" min="-12" max="12" step="0.5" value="0" data-slot="0" data-kind="treble_db"><span class="val">0.0 dB</span></div></div>
+          <div class="amp"><div class="row"><label>Drive</label><input type="range" min="-24" max="24" step="0.1" value="0" data-slot="0" data-kind="input_db"><span class="val">0.0 dB</span></div>
+          <div class="row"><label>Level</label><input type="range" min="-24" max="24" step="0.1" value="0" data-slot="0" data-kind="output_db"><span class="val">0.0 dB</span></div>
+          <div class="row eq"><label>Bass</label><input type="range" min="-12" max="12" step="0.1" value="0" data-slot="0" data-kind="bass_db"><span class="val">0.0 dB</span></div>
+          <div class="row eq"><label>Treble</label><input type="range" min="-12" max="12" step="0.1" value="0" data-slot="0" data-kind="treble_db"><span class="val">0.0 dB</span></div></div>
           <div class="acts"></div></div>
         <div class="slot" id="slot1"><div class="k">Slot B</div><div class="n">Empty</div><div class="d"></div>
-          <div class="amp"><div class="row"><label>Drive</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="1" data-kind="input_db"><span class="val">0.0 dB</span></div>
-          <div class="row"><label>Level</label><input type="range" min="-24" max="24" step="0.5" value="0" data-slot="1" data-kind="output_db"><span class="val">0.0 dB</span></div>
-          <div class="row eq"><label>Bass</label><input type="range" min="-12" max="12" step="0.5" value="0" data-slot="1" data-kind="bass_db"><span class="val">0.0 dB</span></div>
-          <div class="row eq"><label>Treble</label><input type="range" min="-12" max="12" step="0.5" value="0" data-slot="1" data-kind="treble_db"><span class="val">0.0 dB</span></div></div>
+          <div class="amp"><div class="row"><label>Drive</label><input type="range" min="-24" max="24" step="0.1" value="0" data-slot="1" data-kind="input_db"><span class="val">0.0 dB</span></div>
+          <div class="row"><label>Level</label><input type="range" min="-24" max="24" step="0.1" value="0" data-slot="1" data-kind="output_db"><span class="val">0.0 dB</span></div>
+          <div class="row eq"><label>Bass</label><input type="range" min="-12" max="12" step="0.1" value="0" data-slot="1" data-kind="bass_db"><span class="val">0.0 dB</span></div>
+          <div class="row eq"><label>Treble</label><input type="range" min="-12" max="12" step="0.1" value="0" data-slot="1" data-kind="treble_db"><span class="val">0.0 dB</span></div></div>
           <div class="acts"></div></div>
       </div>
     </section>
     <section id="fx" style="display:none">
-      <h2>Effects</h2>
+      <div class="lib-head"><h2 style="margin:0">Effects</h2><button id="fxreset" title="All effects back to their defaults (off)">Reset effects</button></div>
       <div class="fxgrid">
-        <div class="fxcard"><div class="fxhead"><span>Noise gate</span><button data-toggle="gate_on">Off</button></div>
+        <div class="fxcard"><div class="fxhead"><span>Noise gate <span id="gatestate" class="gdot" title="gate open / closed"></span></span><button data-toggle="gate_on">Off</button></div>
           <div class="row"><label>Threshold</label><input type="range" data-param="gate_threshold" min="-90" max="-20" step="1" data-unit=" dB"><span class="val"></span></div>
           <div class="row"><label>Range</label><input type="range" data-param="gate_range" min="-80" max="-6" step="1" data-unit=" dB"><span class="val"></span></div>
           <div class="note">Before the amp. Fades to the range when you stop playing.</div></div>
@@ -175,8 +184,11 @@
           <div class="row"><label>Threshold</label><input type="range" data-param="comp_threshold" min="-60" max="0" step="1" data-unit=" dB"><span class="val"></span></div>
           <div class="row"><label>Ratio</label><input type="range" data-param="comp_ratio" min="1" max="20" step="1" data-unit=":1"><span class="val"></span></div>
           <div class="row"><label>Makeup</label><input type="range" data-param="comp_makeup" min="0" max="24" step="1" data-unit=" dB"><span class="val"></span></div>
-          <div class="note">Before the amp, like a compressor pedal.</div></div>
+          <div class="compviz"><svg id="compsvg" viewBox="0 0 160 110" aria-label="compressor curve"></svg>
+            <div class="grbox"><div class="grbar"><div id="grfill"></div></div><div class="mval" id="grval">0.0</div><div class="mlabel">GR dB</div></div></div>
+          <div class="note">Before the amp, like a compressor pedal. Curve: in → out; dot = your level.</div></div>
         <div class="fxcard"><div class="fxhead"><span>Reverb (stereo)</span><button data-toggle="rev_on">Off</button></div>
+          <div class="seg small" id="revtype"><button data-revtype="0">Hall</button><button data-revtype="1">Spring</button></div>
           <div class="row"><label>Mix</label><input type="range" data-param="rev_mix" min="-40" max="0" step="1" data-unit=" dB"><span class="val"></span></div>
           <div class="row"><label>Decay</label><input type="range" data-param="rev_decay" min="0.2" max="10" step="0.1" data-unit=" s"><span class="val"></span></div>
           <div class="row"><label>Tone</label><input type="range" data-param="rev_tone" min="1" max="20" step="1" data-unit=" kHz"><span class="val"></span></div>
@@ -304,8 +316,44 @@ function renderFx() {
   for (const r of document.querySelectorAll('[data-param]')) {
     if (P[r.dataset.param] !== undefined && document.activeElement !== r) r.value = P[r.dataset.param];
     r.nextElementSibling.textContent = Number(r.value) + r.dataset.unit;
-    r.disabled = !!S.busy;
+    r.disabled = !!S.busy || (r.dataset.param === 'rev_predelay' && P.rev_type === 1);   /* springs have no pre-delay */
   }
+  for (const b of document.querySelectorAll('[data-revtype]')) {
+    b.className = Number(b.dataset.revtype) === (P.rev_type || 0) ? 'active' : ''; b.disabled = !!S.busy;
+  }
+  $('fxreset').disabled = !!S.busy;
+  drawComp();
+}
+
+/* Compressor transfer curve (same formula as fw/dsp/dynamics.h: soft knee 6 dB), threshold line,
+   live dot at the input level, and the gain-reduction meter from the pedal (MTR gr=). */
+function compOut(x, thr, ratio, makeup) {
+  const knee = 6, over = x - thr, h = knee / 2, slope = 1 / ratio - 1;
+  let gr = 0;
+  if (over > -h && over < h) gr = slope * (over + h) * (over + h) / (2 * knee);
+  else if (over >= h) gr = slope * over;
+  return x + gr + makeup;
+}
+function drawComp() {
+  const P = S.params || {}, M = S.meters || {};
+  const thr = Number(document.querySelector('[data-param="comp_threshold"]').value);
+  const ratio = Number(document.querySelector('[data-param="comp_ratio"]').value);
+  const makeup = Number(document.querySelector('[data-param="comp_makeup"]').value);
+  const W = 160, H = 110, lo = -60, hi = 6;
+  const X = (db) => 8 + (db - lo) / (hi - lo) * (W - 14), Y = (db) => H - 8 - (db - lo) / (hi - lo) * (H - 14);
+  let path = '';
+  for (let x = lo; x <= 0; x += 1) { const y = Math.max(lo, Math.min(hi, compOut(x, thr, ratio, makeup))); path += (path ? 'L' : 'M') + X(x).toFixed(1) + ' ' + Y(y).toFixed(1); }
+  const on = !!P.comp_on, lvl = M.in !== undefined ? Math.max(lo, Math.min(0, M.in)) : null;
+  const dot = on && lvl !== null && lvl > lo ? `<circle cx="${X(lvl).toFixed(1)}" cy="${Y(Math.max(lo, Math.min(hi, compOut(lvl, thr, ratio, makeup)))).toFixed(1)}" r="3.5" fill="#4fc98a"/>` : '';
+  $('compsvg').innerHTML =
+    `<line x1="${X(lo)}" y1="${Y(lo)}" x2="${X(0)}" y2="${Y(0)}" stroke="#333" stroke-dasharray="2 3"/>` +
+    `<line x1="${X(thr)}" y1="${Y(lo)}" x2="${X(thr)}" y2="${Y(hi)}" stroke="#555" stroke-dasharray="3 3"/>` +
+    `<path d="${path}" fill="none" stroke="${on ? 'var(--accent)' : '#666'}" stroke-width="2"/>` + dot +
+    `<text x="${X(thr) + 3}" y="14" fill="#888" font-size="9">thr ${thr} dB</text>`;
+  const gr = on && M.gr !== undefined ? M.gr : 0;
+  $('grfill').style.height = Math.min(100, -gr / 20 * 100) + '%';
+  $('grval').textContent = gr.toFixed(1);
+  const g = $('gatestate'); g.className = 'gdot' + (M.gate === 1 ? ' open' : ''); g.title = M.gate === 1 ? 'gate open' : M.gate === 0 ? 'gate closed' : 'gate off';
 }
 
 function fmtDb(v, digits) { return (v > 0 ? '+' : '') + Number(v).toFixed(digits) + ' dB'; }
@@ -423,6 +471,9 @@ for (const r of document.querySelectorAll('[data-param]')) {
     fxTimers[r.dataset.param] = setTimeout(() => api('/api/param', { name: r.dataset.param, value: Number(r.value) }), 120);
   };
 }
+$('fxreset').onclick = () => { if (confirm('Reset gate, compressor and reverb to their defaults (all off)?')) api('/api/fx/reset'); };
+for (const b of document.querySelectorAll('[data-revtype]')) b.onclick = () => api('/api/param', { name: 'rev_type', value: Number(b.dataset.revtype) });
+for (const r of ['comp_threshold', 'comp_ratio', 'comp_makeup']) document.querySelector(`[data-param="${r}"]`).addEventListener('input', drawComp);
 for (const b of document.querySelectorAll('[data-toggle]'))
   b.onclick = () => api('/api/param', { name: b.dataset.toggle, value: (S.params || {})[b.dataset.toggle] ? 0 : 1 });
 $('add').onclick = () => $('file').click();

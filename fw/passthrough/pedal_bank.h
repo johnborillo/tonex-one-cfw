@@ -29,7 +29,7 @@ static int dsp_bank_load(const uint8_t *addr) {
     if (!a2_bank_stage(&g_a2_slots, &e[k])) return g_bank_result = A2_BANK_ENTRY_BAD;
     g_slot_quiet = true; dsp_slot_command((char)('0' + e[k].slot), 'A'); g_slot_quiet = false;
     if (!g_a2_slots.slots[e[k].slot].valid) return g_bank_result = A2_BANK_ENTRY_BAD;
-    g_slot_in_hd[e[k].slot] = e[k].in_hd; g_slot_out_hd[e[k].slot] = e[k].out_hd;
+    g_slot_in_t[e[k].slot] = (int16_t)(5 * e[k].in_hd); g_slot_out_t[e[k].slot] = (int16_t)(5 * e[k].out_hd);   /* bank: half-dB */
   }
   g_a2_trim_hd = info.trim_hd;
   dsp_output_hd(info.output_hd);
