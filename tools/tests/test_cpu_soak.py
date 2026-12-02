@@ -55,6 +55,21 @@ class Soak(unittest.TestCase):
         self.assertEqual(soak.new_cap({'75': P, '80': P, '85': F}, [75, 80, 85]), 75)
         self.assertEqual(soak.new_cap({'75': P, '80': F, '85': P}, [75, 80, 85]), 70)   # a failure caps it
         self.assertEqual(soak.new_cap({'75': F}, [75, 80, 85]), 70)
+        self.assertEqual(soak.new_cap({'85': P, '90': F, '95': F}, [85, 90, 95]), 80)   # lowest passing still counts
+        self.assertEqual(soak.new_cap({'85': P, '90': P, '95': P}, [85, 90, 95]), 90)
+
+    def test_baseline_guard(self):
+        self.assertEqual(soak.baseline_max([{}, {'proc_max': 340561}, {'proc_max': 'x'}, {'dropped': 'gone'}]), 340561)
+        self.assertEqual(soak.baseline_max([{}, {}]), 0)
+        with self.assertRaises(SystemExit):
+            soak.check_baseline(0)                                   # an unreadable baseline stops the soak
+        soak.check_baseline(340561)
+
+    def test_edit_level(self):
+        P, F = {'passed': True}, {'passed': False}
+        self.assertEqual(soak.edit_level({'85': P, '90': P, '95': F}, [85, 90, 95]), 90)
+        self.assertEqual(soak.edit_level({'85': P, '90': P, '95': P}, [85, 90, 95]), 95)
+        self.assertEqual(soak.edit_level({'85': F, '90': F, '95': F}, [85, 90, 95]), 85)
 
     def test_worst_settings_in_range(self):
         for pid, v in soak.WORST:

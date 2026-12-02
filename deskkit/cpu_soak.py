@@ -14,7 +14,7 @@ both A and B of the flash bank. Unplug/replug afterwards returns to the installe
    open browser page does, so the app polls the pedal the whole time.
 3. Measures the real worst block cost, then adds busy cycles (!iNNN) to reach each LEVEL % of the
    400,000-cycle block at maximum, MINUTES per level. The last run repeats the highest level with
-   a live edit every few seconds and a settings save every minute.
+   a live edit every few seconds and a settings save every minute (the highest passing level).
 4. Pass per run = zero late/skipped blocks, guard trips, SAI RX/TX errors and resets (uptime never
    goes back, the device never drops). New cap = the highest passing level minus 5.
 Everything goes to OUTPUT_DIR (summary.json, samples.jsonl, app.log).
@@ -62,6 +62,24 @@ def padding_kcycles(level_percent, real_max_cycles):
         raise ValueError(f'level {level_percent}% needs {k} kcycles of padding (0..600)')
     return k
 
+
+
+def baseline_max(samples):
+    """Largest proc_max among status samples that parsed (an empty read counts as nothing)."""
+    return max((x['proc_max'] for x in samples if isinstance(x.get('proc_max'), int)), default=0)
+
+
+def check_baseline(real_max, floor=100000):
+    """Two amps with every effect cannot cost under 25% of a block: a lower reading is a failed read,
+    and padding from it would overload the pedal instead of testing a level."""
+    if real_max < floor:
+        raise SystemExit(f'baseline worst block {real_max} cycles is not plausible (< {floor}): stopping, nothing padded')
+
+
+def edit_level(runs, levels):
+    """The edit run repeats the highest passing level (it gates that level); the lowest if none passed."""
+    passed = [lv for lv in levels if runs.get(str(lv), {}).get('passed')]
+    return max(passed) if passed else min(levels)
 
 def status(lines):
     """Counters from one status burst (Q + sVST): DSP, [a, AUDIO and KS lines."""
@@ -114,15 +132,13 @@ def judge(samples, load_kcycles):
 
 
 def new_cap(results, levels):
-    """Highest passing level (all lower levels passing too) minus 5; 70 if only the lowest passes."""
+    """Highest passing level (all lower levels passing too) minus 5, never below 70; 70 if none passes."""
     best = None
     for lv in sorted(levels):
         if not results.get(str(lv), {}).get('passed'):
             break
         best = lv
-    if best is None or best == min(levels):
-        return 70
-    return best - 5
+    return 70 if best is None else max(70, best - 5)
 
 
 class App:
@@ -241,12 +257,17 @@ def main():
             samples_file.write(json.dumps(x) + '\n'); samples_file.flush()
             return x
 
-        # 3. the real worst cost (60 s), then each level
-        app.console('i000', seconds=60.0 if a.minutes >= 5 else 5.0)
-        base = sample('baseline')
-        real_max = base.get('proc_max', 0)
+        # 3. the real worst cost (60 s, sampled every 10 s: the app caps one console call at 10 s),
+        #    then each level. An unreadable baseline stops the soak instead of padding from zero.
+        app.console('i000', seconds=0.3)                        # no padding; resets the block statistics
+        real_max, end = 0, time.monotonic() + (60.0 if a.minutes >= 5 else 5.0)
+        while time.monotonic() < end:
+            app.console('Q', seconds=min(10.0, max(0.0, end - time.monotonic())))
+            real_max = max(real_max, baseline_max([sample('baseline') for _ in range(3)]))
         result['baseline'] = {'proc_max': real_max, 'max_percent': round(100 * real_max / DEADLINE, 2)}
         print('real worst block:', result['baseline'], flush=True)
+        save()
+        check_baseline(real_max)
         save()
 
         def run(name, level, edits):
@@ -287,7 +308,7 @@ def main():
             result['runs'][str(lv)] = run(str(lv), lv, False)
             print(lv, json.dumps(result['runs'][str(lv)]), flush=True)
             save()
-        top = max(levels)
+        top = edit_level(result['runs'], levels)               # the highest level that passed
         result['runs']['edits'] = run('edits', top, True)
         print('edits', json.dumps(result['runs']['edits']), flush=True)
         results = dict(result['runs'])
