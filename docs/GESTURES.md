@@ -1,7 +1,8 @@
 # ToneX One NAM: pedal cheatsheet
 
-**Installed** = on your pedal now (slot A firmware, 2026-11-30). **Next install** = in the test
-image (`deskkit/passthrough-dev.elf`), installed once its pedal tests pass.
+**Installed** = on your pedal now. Everything below is installed as of 2026-12-01 (the save gesture
+still saves to test memory until real-flash saving is made the default; the app/console save to
+flash after `!sPSA`).
 
 ## Footswitch
 | Gesture | Does | LEDs | Status |
@@ -9,7 +10,7 @@ image (`deskkit/passthrough-dev.elf`), installed once its pedal tests pass.
 | Tap | Next mode: A → B → stereo → A (skips modes whose captures are missing) | knobs show the mode colour | Installed |
 | ALT + tap (ALT held while tapping, under 2 s) | Bypass on / off (clean signal, same level and latency) | all dark while bypassed | Installed |
 | Hold 5 s (alone) | ToneX for this session (the next power-up is NAM again) | ALT LED blinks white from 1 s as a warning | Installed |
-| **ALT + footswitch held 2 s** | **Save settings** (mode, per-amp level/drive/bass/treble) | 3 green flashes = saved, 3 red = failed | Next install (saves to test memory until flash saving is enabled) |
+| **ALT + footswitch held 2 s** | **Save settings** (mode, per-amp level/drive/bass/treble) | 3 green flashes = saved, 3 red = failed | Installed (test memory until flash saving is made the default) |
 | Hold while plugging in USB | Recovery: the chip's ROM loader starts, whatever is in flash | none | Hardware, always |
 
 A long ALT + footswitch press that is let go before 2 s, or where ALT is released early, does nothing.
@@ -18,7 +19,7 @@ A long ALT + footswitch press that is let go before 2 s, or where ALT is release
 | Gesture | Does | LEDs | Status |
 |---|---|---|---|
 | Tap (under 1.5 s) | Edit layer: normal → amp A → amp B → normal (stereo), or normal ↔ the playing amp (A or B mode) | in an amp layer, the knob LEDs blink in that amp's colour and the ALT LED shows it | Installed |
-| **Hold 3 s** | **Freeze / unfreeze the knobs** | freeze: fast white flash; unfreeze: 3 flashes in the mode colour; a knob turned while frozen: short white flash | Next install |
+| **Hold 3 s** | **Freeze / unfreeze the knobs** | freeze: fast white flash; unfreeze: 3 flashes in the mode colour; a knob turned while frozen: short white flash | Installed |
 
 While frozen: knobs are ignored, ALT taps are ignored (nothing to edit), the footswitch works as
 usual. Every power-up starts unfrozen.

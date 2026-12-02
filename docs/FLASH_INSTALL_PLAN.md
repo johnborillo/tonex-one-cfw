@@ -1,3 +1,8 @@
+**New firmware (2026-12-01): INSTALLED** (`nam-a-dev.bin`, sha `9d1683ef…`): freeze mode, save gesture,
+parameter registry, effects (off by default), kernel options 7f (stereo ~60-63% vs ~76%). First real
+settings save from the running firmware passed and survived a power cycle. Backup before install:
+`89a7f69c…`. Evidence: `captures/flash/2026-12-01/install-and-first-save.json`.
+
 # Permanent install plan: NAM pedal with ToneX fallback — no brick
 
 **LEDs + ALT layers (2026-11-30): INSTALLED** (`nam-a-alt.bin`, sha `06b686f6…`): knob LEDs show

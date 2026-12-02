@@ -25,7 +25,14 @@ says so; **Start NAM** still loads a RAM copy for testing.
   same session (the settings belong to the stored captures; use Save amps).
 - `!sPSW` save to the RAM stand-in (default), `!sPSA` arm + `!sPSF` save to real flash.
 
-## Real flash: supervised session plan (not done yet)
+## Real flash: supervised session 2026-12-01: PASSED
+Backup (`89a7f69c…`), slot A install of the new firmware (readback ok, only slot A changed), `!sNOR`
+(init=1, 256 B pages, 4 KB sectors, no write), first real save `!sPSA !sPSF`: `save=0 seq=1`,
+**1.37 ms, no audio dropout**; after a power cycle every parameter was restored (user: "reverb is
+on"). Evidence: `captures/flash/2026-12-01/install-and-first-save.json`. Remaining: make real-flash
+saves the default for the gesture and the app (currently armed per session with `!sPSA`).
+
+## Real flash: the plan that was followed
 The ROM FlexSPI NOR driver code is in `fw/passthrough/pedal_settings_fw.h`, **disarmed at every
 start**, hard-limited to 0x18E000-0x18FFFF. Assumptions to confirm (ROM API tree at 0x0020001C,
 FlexSPI instance 0, IK's option words, 256 B pages / 4 KB sectors, flash offsets):
