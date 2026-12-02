@@ -2,7 +2,7 @@
 """Effects on QEMU's Cortex-M7: bit-exact against the x86 build and instructions per 32-frame
 stereo block, at the firmware's -Os and with an -O3 wrapper.
     python3 tools/qemu_a2/fx_cost.py reverb [--plugin icount.so]
-Effects: reverb, geq, gate, comp (see EFFECTS below)."""
+Effects: reverb, geq, ir, gate, comp (see EFFECTS below)."""
 import argparse, os, random, struct, subprocess, sys, tempfile
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -24,6 +24,10 @@ EFFECTS = {
             'static const int16_t G[GEQ_BANDS] = {35, -60, 120, -120, 77, -5, 90, -110, 60, 120};\n'
             '#define FX_INIT() do { geq_set(&P, G, true, 80.0f, true, 6500.0f, 48000.0f); geq_reset(&SL); geq_reset(&SR); } while (0)\n'
             '#define FX_PROCESS(l, r, n) do { geq_process(&P, &SL, l, n); geq_process(&P, &SR, r, n); } while (0)\n'),
+    'ir': ('#include "ir_check.h"\nstatic irc_filter H[2]; static irc_state S[2]; static float h[IRC_TAPS];\n'   # 1024 taps, two channels
+           '#define FX_INIT() do { ir_check_taps(h, 9u); irc_set(&H[0], h, IRC_TAPS); ir_check_taps(h, 11u); irc_set(&H[1], h, IRC_TAPS - 7u); '
+           'irc_reset(&S[0]); irc_reset(&S[1]); } while (0)\n'
+           '#define FX_PROCESS(l, r, n) do { irc_process(&H[0], &S[0], l, l, 1.0f, 0.0f); irc_process(&H[1], &S[1], r, r, 0.8f, 0.2f); (void)(n); } while (0)\n'),
     'gate': ('#include "dynamics.h"\nstatic dyn_gate_params P; static dyn_gate_state S;\n'
              '#define FX_INIT() do { dyn_gate_set(&P, -50.0f, 6.0f, 50.0f, 80.0f, -40.0f, 48000.0f); dyn_gate_reset(&S); } while (0)\n'
              '#define FX_PROCESS(l, r, n) dyn_gate_process(&P, &S, l, l, n)\n'),
@@ -79,7 +83,7 @@ def main():
             if a.plugin:
                 nm = subprocess.run(['arm-none-eabi-nm', '-S', str(elf)], capture_output=True, text=True).stdout
                 rng = [(int(x.split()[0], 16), int(x.split()[1], 16)) for x in nm.splitlines()
-                       if len(x.split()) == 4 and (x.split()[3] == 'fx_block' or x.split()[3].startswith(('rv_', 'dyn_', 'fx_', 'geq_')))]
+                       if len(x.split()) == 4 and (x.split()[3] == 'fx_block' or x.split()[3].startswith(('rv_', 'dyn_', 'fx_', 'geq_', 'irc_')))]
                 ins = sum(run.hot_insns(D / 'ic.txt', lo, lo + sz) for lo, sz in rng) / calls   # effect code wherever it landed
                 line += f', {ins:.0f} instructions per stereo 32-frame block ({ins / 4000:.2f}% of 400k cycles at ~1 IPC)'
             print(line, flush=True)
