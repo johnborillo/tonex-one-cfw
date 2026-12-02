@@ -301,10 +301,10 @@ class Library:
 class Pedal:
     """Owns the CFW serial port. Jobs run one at a time on the worker thread."""
 
-    def __init__(self, library, elf, real_flash=False):
+    def __init__(self, library, elf, real_flash=None):
         self.library = library
         self.elf = elf
-        self.real_flash = real_flash           # supervised session only: pedal saves to real flash
+        self.real_flash = real_flash           # None = flash when the NAM runs from flash; False = test memory
         self.last_prm = 0.0
         self.state = new_state()
         self.state_lock = threading.Lock()
@@ -629,14 +629,15 @@ class Pedal:
             raise ValueError('this firmware cannot save settings itself; use Save amps to pedal')
         if self.state.get('captures_changed'):
             raise ValueError('captures were loaded this session: use Save amps to pedal (writes captures and settings)')
-        tokens = ['sPSA', 'sPSF'] if self.real_flash else ['sPSW']
+        flash = self.real_flash if self.real_flash is not None else bool(self.state['dsp'].get('pedal_mode'))
+        tokens = ['sPSA', 'sPSF'] if flash else ['sPSW']
         self._send(*tokens)
         line = self._wait(lambda l: l.startswith('PS op=' + tokens[-1][-1]), 10)
         f = parse_fields(line)
         if f.get('save') != '0':
             hint = ' (start the pedal normally, from its own flash, so its captures are known)' if f.get('save') == '1' else ''
             raise RuntimeError(f'the pedal could not save its settings (code {f.get("save")}){hint}')
-        where = 'flash' if self.real_flash else 'test memory (RAM, until flash saving is enabled)'
+        where = 'flash' if flash else 'test memory (RAM test firmware)'
         self._set(message=f'Settings saved on the pedal ({where}), #{f.get("seq")}')
         return f
 
@@ -803,10 +804,10 @@ def main():
     parser.add_argument('--library', default=str(Path(os.environ.get('USERPROFILE', HERE)) / 'tonex' / 'nam_library'
                                                  if os.environ.get('USERPROFILE') else HERE / 'nam_library'))
     parser.add_argument('--no-browser', action='store_true')
-    parser.add_argument('--real-flash-saves', action='store_true',
-                        help='Save settings writes the pedal flash (supervised test only; default: RAM test memory)')
+    parser.add_argument('--test-memory-saves', action='store_true',
+                        help='Save settings goes to RAM test memory even when the NAM runs from flash')
     args = parser.parse_args()
-    pedal = Pedal(Library(args.library), args.elf, args.real_flash_saves)
+    pedal = Pedal(Library(args.library), args.elf, False if args.test_memory_saves else None)
     pedal.start()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(pedal, HERE / 'nam_app.html'))
     server.daemon_threads = True            # open event streams do not block Ctrl+C

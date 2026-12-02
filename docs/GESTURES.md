@@ -1,8 +1,7 @@
 # ToneX One NAM: pedal cheatsheet
 
-**Installed** = on your pedal now. Everything below is installed as of 2026-12-01 (the save gesture
-still saves to test memory until real-flash saving is made the default; the app/console save to
-flash after `!sPSA`).
+**Installed** = on your pedal now. Everything below is installed as of 2026-12-01; the save
+gesture and the app's Save settings write to the pedal's flash (verified with a power cycle).
 
 ## Footswitch
 | Gesture | Does | LEDs | Status |
@@ -10,7 +9,7 @@ flash after `!sPSA`).
 | Tap | Next mode: A → B → stereo → A (skips modes whose captures are missing) | knobs show the mode colour | Installed |
 | ALT + tap (ALT held while tapping, under 2 s) | Bypass on / off (clean signal, same level and latency) | all dark while bypassed | Installed |
 | Hold 5 s (alone) | ToneX for this session (the next power-up is NAM again) | ALT LED blinks white from 1 s as a warning | Installed |
-| **ALT + footswitch held 2 s** | **Save settings** (mode, per-amp level/drive/bass/treble) | 3 green flashes = saved, 3 red = failed | Installed (test memory until flash saving is made the default) |
+| **ALT + footswitch held 2 s** | **Save settings** (mode, per-amp level/drive/bass/treble, effects) | 3 green flashes = saved, 3 red = failed | Installed (saves to flash, ~1.4 ms, no dropout) |
 | Hold while plugging in USB | Recovery: the chip's ROM loader starts, whatever is in flash | none | Hardware, always |
 
 A long ALT + footswitch press that is let go before 2 s, or where ALT is released early, does nothing.

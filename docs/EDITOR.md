@@ -29,8 +29,10 @@ says so; **Start NAM** still loads a RAM copy for testing.
 Backup (`89a7f69c…`), slot A install of the new firmware (readback ok, only slot A changed), `!sNOR`
 (init=1, 256 B pages, 4 KB sectors, no write), first real save `!sPSA !sPSF`: `save=0 seq=1`,
 **1.37 ms, no audio dropout**; after a power cycle every parameter was restored (user: "reverb is
-on"). Evidence: `captures/flash/2026-12-01/install-and-first-save.json`. Remaining: make real-flash
-saves the default for the gesture and the app (currently armed per session with `!sPSA`).
+on"). Evidence: `captures/flash/2026-12-01/install-and-first-save.json`. Then made the default
+(slot A `f535de28…`): a flash boot arms real-flash saves; the ALT + footswitch gesture saved
+mode B (user: 3 green flashes) and the pedal booted back into B after a power cycle (`seq=2`).
+The app saves to flash when the NAM runs from flash (`--test-memory-saves` forces RAM).
 
 ## Real flash: the plan that was followed
 The ROM FlexSPI NOR driver code is in `fw/passthrough/pedal_settings_fw.h`, **disarmed at every

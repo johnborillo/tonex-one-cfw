@@ -9,9 +9,10 @@
  *   !sPSS status   !sPSW save to the RAM stand-in   !sPSE erase the RAM stand-in   !sPSR apply RAM
  *   !sPSL apply the flash copy (read-only)
  *   tests: !sPST per-amp bass/treble pattern + one mode cycle, !sPSZ zero per-amp values + cycle
- * Real flash (SUPERVISED ONLY, disarmed at every start; see docs/EDITOR.md):
- *   !sNOR   init the ROM NOR driver only (no write) and check the bank still reads back the same
- *   !sPSA   arm real-flash saves for this session      !sPSF  save to flash (needs !sPSA) */
+ * Real flash: armed automatically when the pedal boots from flash (pedal mode, since 2026-12-01 after the
+ * supervised test passed); RAM test sessions stay disarmed unless !sPSA. See docs/EDITOR.md.
+ *   !sNOR   init the ROM NOR driver only (no write); RAM sessions need it before flash reads
+ *   !sPSA   arm real-flash saves for this session      !sPSF  save to flash (needs to be armed) */
 #define DSP_PS_FLASH ((const uint8_t *)0x60180000u + PS_BANK_OFFSET)
 #define DSP_PS_RAM ((uint8_t *)0x20260000u + PS_BANK_OFFSET)
 static int g_ps_result = -1;              /* last save result (PS_SAVE_*), -1 none */
@@ -124,7 +125,7 @@ static bool dsp_ps_ram_program(void *ctx, uint32_t off, const uint8_t *p, uint32
   return true;
 }
 
-/* ---- real flash through the RT1062 ROM FlexSPI NOR driver (UNTESTED until the supervised session) ----
+/* ---- real flash through the RT1062 ROM FlexSPI NOR driver (verified on the pedal 2026-12-01) ----
  * Assumptions to confirm first with !sNOR (no write): ROM API tree at 0x0020001C (i.MX RT106x ROM),
  * FlexSPI instance 0, the same option words IK's updater and our verified flashloader use
  * (0xC1000207 / 0x40010000), 256-byte pages and 4 KB sectors, flash offsets (not XIP addresses).
@@ -150,7 +151,7 @@ typedef struct {
 #define DSP_PS_FLASH_OFF (0x180000u + PS_BANK_OFFSET)          /* flash offset of the settings area */
 static flexspi_nor_config_t g_nor_cfg;
 static int g_nor_state;          /* 0 not tried, 1 ready, <0 failed step */
-static bool g_ps_armed;          /* real-flash saves allowed (this session only) */
+static bool g_ps_armed;          /* real-flash saves allowed: set at a flash boot (pedal mode) or by !sPSA */
 static uint32_t dsp_ps_area_crc(void) { return ps_crc(DSP_PS_FLASH, PS_AREA) ^ ps_crc((const uint8_t *)0x60180000u, 64u); }
 static int dsp_nor_init(void) {
   if (g_nor_state == 1) return 1;

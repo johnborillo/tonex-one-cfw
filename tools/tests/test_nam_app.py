@@ -343,11 +343,14 @@ class AppWithFakePedalTest(unittest.TestCase):
         self.pedal._set(captures_changed=False)                       # ... fine after Save amps / a restart
         f = self.pedal.job_save_settings()
         self.assertEqual(f['save'], '0')
-        self.assertIn(b'!sPSW', self.fake.writes)                       # RAM test memory by default
-        self.assertNotIn(b'!sPSF', b''.join(self.fake.writes))
-        self.pedal.real_flash = True
+        self.assertIn(b'!sPSA!sPSF', self.fake.writes)                  # NAM from flash: saves go to flash
+        self.pedal.state['dsp']['pedal_mode'] = False                   # RAM test firmware: test memory
         self.pedal.job_save_settings()
-        self.assertIn(b'!sPSA!sPSF', self.fake.writes)                  # flash only with --real-flash-saves
+        self.assertIn(b'!sPSW', self.fake.writes)
+        self.pedal.real_flash = False; self.pedal.state['dsp']['pedal_mode'] = True
+        n = self.fake.writes.count(b'!sPSA!sPSF')
+        self.pedal.job_save_settings()                                  # --test-memory-saves wins
+        self.assertEqual(self.fake.writes.count(b'!sPSA!sPSF'), n)
 
     def test_editor_effects(self):
         self.fake.enable_registry()

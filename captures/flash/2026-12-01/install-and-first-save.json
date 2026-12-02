@@ -1,14 +1,43 @@
 {
   "date": "2026-12-01",
-  "backup": {"tool": "flash_readonly.py", "file": "backup-20261201-pre-install.bin (PC + server backups/, git-ignored)",
-             "sha256": "89a7f69cacad8c6ac0ad023d9b482ebe6b6951e53424e59230dbe70049b09396", "fcfb_matches": true},
-  "install": {"tool": "flash_install.py --image-a nam-a-dev.bin", "image_sha256": "9d1683ef17ce85057380554baa1fe59b85868fa3742d7fd97f011877e86cb5ff",
-              "readback_ok": true, "selector_accepts": true, "changed": "slot A sectors 0x60fc0000-0x60fd6000; 0x140000 = IK's unstable crash-log sector (classified, no real change)",
-              "result": "INSTALL STEP PASSED"},
-  "after_install": {"SEL": "pedal=1 bank=0 rearms=1", "kernel_opts": "7f", "stereo_proc_avg_cycles": 242343, "late": 0},
+  "backup": {
+    "tool": "flash_readonly.py",
+    "file": "backup-20261201-pre-install.bin (PC + server backups/, git-ignored)",
+    "sha256": "89a7f69cacad8c6ac0ad023d9b482ebe6b6951e53424e59230dbe70049b09396",
+    "fcfb_matches": true
+  },
+  "install": {
+    "tool": "flash_install.py --image-a nam-a-dev.bin",
+    "image_sha256": "9d1683ef17ce85057380554baa1fe59b85868fa3742d7fd97f011877e86cb5ff",
+    "readback_ok": true,
+    "selector_accepts": true,
+    "changed": "slot A sectors 0x60fc0000-0x60fd6000; 0x140000 = IK's unstable crash-log sector (classified, no real change)",
+    "result": "INSTALL STEP PASSED"
+  },
+  "after_install": {
+    "SEL": "pedal=1 bank=0 rearms=1",
+    "kernel_opts": "7f",
+    "stereo_proc_avg_cycles": 242343,
+    "late": 0
+  },
   "rom_nor_check_ram_session": "NOR init=1 page=256 sector=4096 (no write); flash reads work afterwards",
-  "first_real_save": {"commands": "!sPSA !sPSF", "result": "save=0 seq=1 flash=0/1 armed=1 nor=1", "took_us": 1373,
-                      "audio_during_save": "late 0, guard and SAI error counters unchanged",
-                      "params_saved": "PRM 01=3 10=0 11=11 12=6 13=0 18=0 19=-2 1a=0 1b=0 20=0 21=-60 22=-40 28=1 29=-24 2a=4 2b=3 30=1 31=-14 32=45 33=12 34=32"},
-  "power_cycle": {"user": "reverb is on", "PRM_after": "identical to params_saved", "PS": "seq=1 flash=0/1 armed=0 (disarmed at every start)"}
+  "first_real_save": {
+    "commands": "!sPSA !sPSF",
+    "result": "save=0 seq=1 flash=0/1 armed=1 nor=1",
+    "took_us": 1373,
+    "audio_during_save": "late 0, guard and SAI error counters unchanged",
+    "params_saved": "PRM 01=3 10=0 11=11 12=6 13=0 18=0 19=-2 1a=0 1b=0 20=0 21=-60 22=-40 28=1 29=-24 2a=4 2b=3 30=1 31=-14 32=45 33=12 34=32"
+  },
+  "power_cycle": {
+    "user": "reverb is on",
+    "PRM_after": "identical to params_saved",
+    "PS": "seq=1 flash=0/1 armed=0 (disarmed at every start)"
+  },
+  "flash_saves_default": {
+    "install": "slot A f535de28d2d13343d030ae89cb983adc058e1f11d76627c1a9f52adeca901090, INSTALL STEP PASSED, only slot A changed (+ IK unstable 0x140000)",
+    "after_boot": "armed=1 seq=1 flash=0/1",
+    "gesture": "user switched to mode B (red), ALT+footswitch 2 s: 3 green flashes",
+    "power_cycle": "booted into mode B; PS seq=2 flash=1/2 mode=2; other params kept",
+    "mono_B_comp_reverb_proc_avg": 136763
+  }
 }

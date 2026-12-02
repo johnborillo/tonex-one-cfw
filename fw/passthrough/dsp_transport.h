@@ -619,6 +619,7 @@ static void dsp_pedal_mode_start(void) {
   dsp_bank_load(DSP_BANK_FLASH);               /* your amps; invalid/absent bank = clean signal */
   dsp_ctl_start();                             /* knobs, ALT, footswitch */
   (void)dsp_ps_apply(DSP_PS_FLASH);            /* tweaks saved on the pedal for these amps */
+  g_ps_armed = true;                           /* flash boot: saves (gesture, editor) go to flash (verified 2026-12-01) */
 #endif
 }
 
