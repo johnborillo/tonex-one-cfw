@@ -55,6 +55,30 @@ static inline float fx_db_to_lin(float db) { return fx_exp2(FX_DB_TO_LOG2 * db);
 static inline float fx_expf(float x) { return fx_exp2(FX_LOG2E * x); }   /* e^x */
 /* one-pole smoothing coefficient for a time constant in ms */
 static inline float fx_coef(float ms, float fs) { return ms <= 0.0f ? 1.0f : 1.0f - fx_expf(-1000.0f / (ms * fs)); }
+/* sin and cos of w in [0, pi] (filter design, 2026-12-02): Taylor series around 0 (w <= pi/2) or
+ * around pi (w > pi/2: sin(w) = sin(pi - w), cos(w) = -cos(pi - w)); |x| <= pi/2 after that, where
+ * the series below are good to 6e-8 (sin, to x^11) and 7e-9 (cos, to x^12). */
+#define FX_PI 3.14159265358979f
+static inline void fx_sincos(float w, float *s, float *c) {
+  float sign = 1.0f;
+  if (w > 0.5f * FX_PI) { w = FX_PI - w; sign = -1.0f; }
+  float x2 = w * w;
+  float ps = -2.5052108385e-08f;                        /* -1/11! */
+  ps = ps * x2 + 2.7557319224e-06f;
+  ps = ps * x2 + -1.9841269841e-04f;
+  ps = ps * x2 + 8.3333333333e-03f;
+  ps = ps * x2 + -1.6666666667e-01f;
+  ps = ps * x2 + 1.0f;
+  float pc = 2.0876756988e-09f;                         /* 1/12! */
+  pc = pc * x2 + -2.7557319224e-07f;
+  pc = pc * x2 + 2.4801587302e-05f;
+  pc = pc * x2 + -1.3888888889e-03f;
+  pc = pc * x2 + 4.1666666667e-02f;
+  pc = pc * x2 + -0.5f;
+  pc = pc * x2 + 1.0f;
+  *s = ps * w;
+  *c = sign * pc;
+}
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
 #endif
