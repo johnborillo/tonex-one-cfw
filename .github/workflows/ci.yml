@@ -45,6 +45,7 @@ jobs:
           (cd fw/tinyusb && python tools/get_deps.py imxrt)
       - name: Build the pedal firmware (A2 runtime)
         run: |
+          set -o pipefail                           # a failed build must fail the step (tee hides it otherwise)
           python tools/build_audio.py --dsp-a2 --output nam-a.elf 2>&1 | tee build.log
           # our sources must build warning-free (one known TinyUSB-template redeclaration excepted)
           if grep -E "examples/device/passthrough/src/.*warning" build.log | grep -v "redundant redeclaration of 'dsp_cdc_room'"; then
