@@ -1,3 +1,6 @@
+**Update (2026-12-01, late night): slot A = `fdb43950…`** (commit `95f88d4`): hall modulation + low
+decay, reworked spring, MTR `chg=` change counter for the app. Install passed (readback ok, no real
+changes); boots NAM from flash, saved settings v3 restored (new 0x36-0x38 at defaults), tx=0, guard=0.
 **Update (2026-12-01, night): slot A = `8987a43e…`**: audio by eDMA (4x the stall margin) and the USB
 interrupt below audio: the start-up blip is gone (3 of 3 clean power-ups by ear; counters tx=0,
 guard=0, rearms=0; worst audio interrupt 4.3k cycles, was 35.7k). Before that, `4a394ba0…` (USB
