@@ -1,3 +1,5 @@
+**Handed to Codex (2026-12-01):** reverb upgrades + faster/native app: [2026-12-01-codex-handoff-reverb-app.md](2026-12-01-codex-handoff-reverb-app.md).
+
 # Next steps (written 2026-11-30)
 
 State today: the pedal powers up as NAM from flash with your saved stereo amps. The knobs,
