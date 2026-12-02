@@ -1,52 +1,132 @@
 # ToneX One NAM: pedal cheatsheet
 
-**Installed** = on your pedal now. Everything below is installed as of 2026-12-01; the save
-gesture and the app's Save settings write to the pedal's flash (verified with a power cycle).
+Everything on this page is on your pedal (firmware installed 2026-12-01).
+The effects (gate, compressor, reverb) are set from the desktop app; the pedal's own controls are below.
+
+---
+
+## The big picture
+
+The pedal has **two amps**, A and B, and **three modes**:
+
+| Mode | What you hear | Knob LEDs |
+|---|---|---|
+| **A** | amp A in both ears | green |
+| **B** | amp B in both ears | red |
+| **Stereo** | amp A left, amp B right | blue |
+
+The four knobs work on one of **two layers**:
+
+- **Normal layer** (ALT LED off): **master** controls for whatever is playing.
+- **Amp layer** (knob LEDs blinking in the amp's colour): **one amp's own** settings.
+
+Tap **ALT** to move between layers. Details below.
+
+---
 
 ## Footswitch
-| Gesture | Does | LEDs | Status |
-|---|---|---|---|
-| Tap | Next mode: A → B → stereo → A (skips modes whose captures are missing) | knobs show the mode colour | Installed |
-| ALT + tap (ALT held while tapping, under 2 s) | Bypass on / off (clean signal, same level and latency) | all dark while bypassed | Installed |
-| Hold 5 s (alone) | ToneX for this session (the next power-up is NAM again) | ALT LED blinks white from 1 s as a warning | Installed |
-| **ALT + footswitch held 2 s** | **Save settings** (mode, per-amp level/drive/bass/treble, effects; not bypass) | 3 green flashes = saved, 3 red = failed | Installed (saves to flash, ~1.4 ms, no dropout) |
-| Hold while plugging in USB | Recovery: the chip's ROM loader starts, whatever is in flash | none | Hardware, always |
 
-A long ALT + footswitch press that is let go before 2 s, or where ALT is released early, does nothing.
+| Do this | What happens | You see |
+|---|---|---|
+| **Tap** | Next mode: A → B → Stereo → A (skips a mode whose capture isn't loaded). Also leaves bypass and returns to the normal layer. | knob LEDs change colour |
+| **ALT + tap** (hold ALT, tap the footswitch, under 2 s) | **Bypass** on / off: clean guitar, same level and latency | all LEDs dark while bypassed |
+| **ALT + footswitch, both held 2 s** | **Save settings** (see "What gets saved") | 3 **green** flashes = saved, 3 **red** = failed |
+| **Hold 5 s** (footswitch alone) | Switch to **ToneX** until the next power-up (then it's NAM again) | ALT LED blinks white from 1 s as a warning |
+| **Hold while plugging in USB** | **Recovery**: the chip's built-in loader starts, whatever is in flash | no lights |
+
+- Holding ALT + footswitch but letting go before 2 s (or releasing ALT early) does **nothing**: no bypass, no save.
+- The 5 s ToneX hold never happens while ALT is pressed.
+
+---
 
 ## ALT button
-| Gesture | Does | LEDs | Status |
-|---|---|---|---|
-| Tap (under 1.5 s) | Edit layer: normal → amp A → amp B → normal (stereo), or normal ↔ the playing amp (A or B mode) | in an amp layer, the knob LEDs blink in that amp's colour and the ALT LED shows it | Installed |
-| **Hold 3 s** | **Freeze / unfreeze the knobs** | freeze: fast white flash; unfreeze: 3 flashes in the mode colour; a knob turned while frozen: short white flash | Installed |
 
-While frozen: knobs are ignored, ALT taps are ignored (nothing to edit), the footswitch works as
-usual. Every power-up starts unfrozen.
+| Do this | What happens | You see |
+|---|---|---|
+| **Tap** (under 1.5 s) | Next layer. **Stereo:** normal → amp A → amp B → normal. **Mode A or B:** normal ↔ the playing amp. | in an amp layer the knob LEDs **blink** in that amp's colour and the ALT LED lights in it |
+| **Hold 3 s** | **Freeze** the knobs (lock them). Hold 3 s again to **unfreeze**. Freezing returns to the normal layer. | freeze: fast white flash. Unfreeze: 3 slower flashes in the mode colour |
+
+ALT taps do nothing while **bypassed** or **frozen**. The footswitch keeps working while frozen.
+
+---
 
 ## Knobs
-| Knob | Normal layer | Amp layer (A or B) |
+
+### Normal layer (ALT LED off): master controls
+
+| Knob | Controls | Range |
 |---|---|---|
-| Big | Volume: far left = mute, 60 % of travel = native level (0 dB), far right = +6 dB | That amp's level, ±12 dB (noon = 0) |
-| Left | Drive (into both amps), ±12 dB (noon = 0) | That amp's drive, ±12 dB |
-| Middle | Bass, ±12 dB shelf at 120 Hz | That amp's bass, ±12 dB |
-| Right | Treble, ±12 dB shelf at 3.2 kHz | That amp's treble, ±12 dB |
+| **Big** | **Volume** | far left = mute · 60 % of travel = native level (0 dB) · far right = +6 dB |
+| **Left** | **Drive** into the amp(s) | ±12 dB, noon = 0 |
+| **Middle** | **Bass** (shelf at 120 Hz) | ±12 dB, noon = 0 |
+| **Right** | **Treble** (shelf at 3.2 kHz) | ±12 dB, noon = 0 |
 
-- The middle-position knobs have a small dead zone at noon (exactly 0 dB).
-- **Pickup:** after changing layer (or unfreezing), a knob only takes over once it reaches or
-  crosses the stored value, so nothing jumps.
-- Normal-layer bass/treble add to each amp's own bass/treble.
-- At power-up the knobs set the normal layer (where they are is what you get); amp-layer values
-  come from the saved settings.
+These follow where the knobs physically sit, also at power-up. They are **not saved**: they're
+your quick "for this song" tweaks.
 
-## LED colours
-| Colour | Meaning |
+### Amp layer (knob LEDs blinking): that amp's own settings
+
+| Knob | Controls | Range |
+|---|---|---|
+| **Big** | **That amp's level** | ±12 dB, noon = 0 |
+| **Left** | **That amp's drive** | ±12 dB, noon = 0 |
+| **Middle** | **That amp's bass** | ±12 dB, noon = 0 |
+| **Right** | **That amp's treble** | ±12 dB, noon = 0 |
+
+These belong to the amp: they **stay with it** when you change modes and are **saved** with
+ALT + footswitch (or Save settings in the app). In the app they go to ±24 dB (level/drive) and
+move in 0.1 dB steps; the knobs move in 0.5 dB steps.
+
+### How the two layers combine
+They **add up**: total bass = master bass + the amp's bass (same for treble, limited to ±18 dB in
+total), and total drive = master drive + the amp's drive. A good routine:
+1. Dial in each amp in its amp layer, then **save** (ALT + footswitch, 2 s).
+2. Use the normal layer for quick changes while playing; turn the knob back to undo.
+
+### Knob behaviour
+- **Pickup:** after you change layer (or unfreeze), a knob only takes over once it reaches the
+  current value, so nothing jumps. Sweep it past that point and it follows from there.
+- The middle-position knobs have a small **dead zone at noon** (exactly 0 dB).
+- **Frozen:** knobs are ignored; turning one gives a short white flash as a reminder.
+
+---
+
+## What gets saved (ALT + footswitch 2 s, or Save settings in the app)
+
+**Saved:** the mode (A / B / Stereo) · each amp's level, drive, bass, treble · the effects
+(gate, compressor, reverb: on/off and their settings).
+
+**Not saved:** the normal-layer knobs (they're wherever the knobs are) · bypass (every power-up
+starts active) · freeze (every power-up starts unfrozen).
+
+Saving takes about 1 ms and never interrupts the sound. Captures themselves are stored with
+**Save amps to pedal** in the app (about 3 minutes).
+
+---
+
+## Power-up
+
+The pedal starts in your **saved** mode, amp settings and effects; normal layer, not frozen, not
+bypassed; the volume fades in briefly.
+
+---
+
+## LED guide
+
+| You see | Means |
 |---|---|
-| Green | amp A (mode A, or the amp A layer) |
-| Red | amp B |
-| Blue | stereo (A left, B right) |
-| Dark | bypass |
-| White blinking on ALT | footswitch held: ToneX coming at 5 s |
+| Knob LEDs **green / red / blue** | mode A / B / Stereo |
+| Knob LEDs **blinking** green or red, ALT LED in that colour | amp A / amp B layer |
+| All **dark** | bypass |
+| ALT LED **blinking white** | footswitch held: ToneX at 5 s |
+| All flash **white fast** | frozen |
+| **3 slower flashes** in the mode colour | unfrozen |
+| **Short white flash** | a knob was turned while frozen |
+| **3 green flashes** | settings saved |
+| **3 red flashes** | save failed |
 
-## From the desktop editor (`nam_app.py`)
-Everything above can also be set live from the app, plus loading/removing captures. **Save
-settings** = the same save as ALT + footswitch; **Save amps to pedal** = new captures (about 3 minutes).
+---
+
+## Not on the pedal (app only)
+Loading and removing captures, the gate / compressor / reverb (hall or spring), input
+calibration, and **Save amps to pedal**.
