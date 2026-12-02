@@ -18,9 +18,8 @@ import zlib
 
 WINDOW = 65536
 CHUNK = 64
-STOCK_PREFIX = bytes.fromhex(
-    ""  # this unit's 25-byte boot record (not published)
-)
+# Each pedal's EEPROM boot record is unit-specific. Pass the bytes you captured independently
+# (e.g. from a logic-analyzer capture of stock boot) with --expect-prefix to cross-check the dump.
 
 
 def read_image(lines, progress=None):
@@ -77,6 +76,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", help="CFW CDC port; otherwise detect VID cafe/PID 4007")
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--expect-prefix", type=bytes.fromhex, default=b"",
+                        help="hex bytes the dump must start with (your own unit's boot record)")
     parser.add_argument("--timeout", type=float, default=180,
                         help="maximum seconds for each complete pass")
     args = parser.parse_args()
@@ -99,8 +100,8 @@ def main():
                 serial_lines(port, args.timeout),
                 lambda count: print(f"Pass {number}: {count}/{WINDOW} bytes", flush=True),
             )
-            if not image.startswith(STOCK_PREFIX):
-                raise ValueError("Read does not match the independently captured stock boot prefix")
+            if not image.startswith(args.expect_prefix):
+                raise ValueError("Read does not match the --expect-prefix bytes")
             target = args.output_dir / f"eeprom-53-window-pass{number}.bin"
             with target.open("xb") as output:
                 output.write(image)
