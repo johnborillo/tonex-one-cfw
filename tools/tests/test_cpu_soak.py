@@ -62,6 +62,17 @@ class Soak(unittest.TestCase):
         self.assertFalse(j['passed'])
         self.assertTrue(any('incomplete' in w for w in j['why']), j['why'])
         self.assertFalse(soak.judge(ok[:1], 50)['passed'])
+        j = soak.judge(real, 50, floor_cycles=340000)              # worst block 75%: the level was not reached
+        self.assertFalse(j['passed'])
+        self.assertTrue(any('not reached' in w for w in j['why']), j['why'])
+        self.assertTrue(soak.judge(real, 50, floor_cycles=290000)['passed'])
+
+    def test_lost_image(self):
+        self.assertTrue(soak.lost_image({'why': ['load injector was cleared (guard trip or mode restart)',
+                                                 'pedal dropped off USB / app lost it']}))
+        self.assertTrue(soak.lost_image({'why': ['reset (uptime went back)']}))
+        self.assertFalse(soak.lost_image({'why': ['late +1']}))
+        self.assertFalse(soak.lost_image({'passed': True, 'why': []}))
 
     def test_new_cap(self):
         P, F = {'passed': True}, {'passed': False}

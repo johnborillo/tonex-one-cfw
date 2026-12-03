@@ -104,6 +104,16 @@ def status(lines):
             for k in ('proc_avg', 'proc_max', 'isr_max'):
                 if f.get(k, '').isdigit():
                     s['ks_' + k] = int(f[k])
+        elif line.startswith('LOOP '):                         # longest main-loop pass (watchdog: 8 s)
+            for k in ('max_ms', 'tud', 'rx', 'ticks', 'status'):
+                if f.get(k, '').isdigit():
+                    s['loop_' + k] = int(f[k])
+            s['loop_last_rx'] = f.get('last_rx')
+        elif line.startswith('LOOP2 '):                        # longest single command, USB send waits
+            for k in ('byte_max_ms', 'bytes_max', 'send_max_ms', 'timeouts', 'drops'):
+                if f.get(k, '').isdigit():
+                    s['loop2_' + k] = int(f[k])
+            s['loop2_byte_tag'] = f.get('byte_tag')
     return s
 
 
@@ -115,8 +125,9 @@ def complete(sample):
     return all(k in sample for k in NEED)
 
 
-def judge(samples, load_kcycles):
-    """Pass/fail of one run from its status samples (first sample = the start)."""
+def judge(samples, load_kcycles, floor_cycles=0):
+    """Pass/fail of one run from its status samples (first sample = the start). A run whose worst
+    block stays under floor_cycles never reached its level (e.g. the pedal reset into other firmware)."""
     good = [x for x in samples if complete(x)]
     if len(good) < 2:
         return {'passed': False, 'why': ['too few complete status samples']}
@@ -139,8 +150,15 @@ def judge(samples, load_kcycles):
     if any(x.get('dropped') for x in samples):
         why.append('pedal dropped off USB / app lost it')
     peak = max(x.get('proc_max', 0) for x in good)
+    if peak < floor_cycles:
+        why.append(f'level not reached (worst block {100 * peak / DEADLINE:.1f}%)')
     return {'passed': not why, 'why': why, 'max_percent': round(100 * peak / DEADLINE, 2),
             'samples': len(samples), 'incomplete': incomplete, 'deltas': {k: z[k] - a[k] for k in ('late', 'guard', 'rx', 'tx')}}
+
+
+def lost_image(run):
+    """After a reset or a USB drop the pedal runs its flash firmware, not the soak image: stop."""
+    return any(w.startswith(('reset', 'pedal dropped')) for w in run.get('why', []))
 
 
 def new_cap(results, levels):
@@ -312,7 +330,7 @@ def main():
                     else:
                         time.sleep(min(1.0, max(0.0, tick - time.monotonic())))
                 xs.append(sample(name))
-            j = judge(xs, k)
+            j = judge(xs, k, (level - 3) / 100 * DEADLINE)
             j.update(level=level, padding_kcycles=k, app_events=app.events)
             if edits:
                 j.update(edits=n, saves=saves, edit_errors=edit_errors[:10])
@@ -326,6 +344,12 @@ def main():
             result['runs'][str(lv)] = run(str(lv), lv, False)
             print(lv, json.dumps(result['runs'][str(lv)]), flush=True)
             save()
+            if lost_image(result['runs'][str(lv)]):
+                result['stopped'] = f'the pedal reset or dropped off USB at {lv}%: later levels and the edit run not run'
+                result['new_cap_percent'] = new_cap(result['runs'], levels)
+                save()
+                print('STOPPED:', result['stopped'], '- NEW CAP:', result['new_cap_percent'], '%', flush=True)
+                return
         top = edit_level(result['runs'], levels)               # the highest level that passed
         result['runs']['edits'] = run('edits', top, True)
         print('edits', json.dumps(result['runs']['edits']), flush=True)

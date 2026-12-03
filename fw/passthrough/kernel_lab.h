@@ -26,6 +26,14 @@ static void dsp_lab_stats(void) {
                    (unsigned long)g_proc_max, (unsigned long)(ic ? is / ic : 0u), (unsigned long)g_isr_max,
                    (unsigned long)g_dsp_skipped, (unsigned long)g_dsp_guard);
   dsp_lab_send(line, n);
+  n = snprintf(line, sizeof line, "LOOP max_ms=%lu tud=%lu rx=%lu ticks=%lu status=%lu last_rx=%s\r\n",
+               (unsigned long)g_loop_max_ms, (unsigned long)g_loop_phase_ms[0], (unsigned long)g_loop_phase_ms[1],
+               (unsigned long)g_loop_phase_ms[2], (unsigned long)g_loop_phase_ms[3], g_loop_tag);
+  dsp_lab_send(line, n);
+  n = snprintf(line, sizeof line, "LOOP2 byte_max_ms=%lu byte_tag=%s bytes_max=%lu send_max_ms=%lu timeouts=%lu drops=%lu\r\n",
+               (unsigned long)g_loop_byte_max_ms, g_loop_btag, (unsigned long)g_loop_bytes_max,
+               (unsigned long)g_cdc_send_max_ms, (unsigned long)g_cdc_timeouts, (unsigned long)g_cdc_drops);
+  dsp_lab_send(line, n);
 }
 #define DSP_LAB_BLOCKS 64u
 /* bench input in ITCM (FlexRAM-checked use, like the right amp's state): DTCM is nearly full */

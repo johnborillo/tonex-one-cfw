@@ -404,6 +404,52 @@ static void dsp_stall_test(uint32_t tens_us) {
   while ((uint32_t)(DWT->CYCCNT - t0) < cycles) {}
   __enable_irq();
 }
+/* Main-loop pass timing (the watchdog needs a feed every 8 s): the longest wall time spent in
+ * each part of one pass (0 tud_task, 1 console bytes, 2 ticks, 3 status lines), the longest whole
+ * pass, and the last 16 console bytes received when that pass ended. Shown by !sVST. */
+static uint32_t g_loop_t, g_loop_pass0, g_loop_phase_ms[4], g_loop_max_ms, g_loop_rxn;
+static char g_loop_rx[16], g_loop_tag[17];
+/* longest handling of one console byte (its command) and the 16 bytes up to it; bytes per pass */
+static uint32_t g_loop_b0, g_loop_byte_max_ms, g_loop_pass_bytes, g_loop_bytes_max;
+static char g_loop_btag[17];
+static void dsp_loop_byte_end(uint32_t now) {
+  if (g_loop_b0 && now - g_loop_b0 > g_loop_byte_max_ms) {
+    g_loop_byte_max_ms = now - g_loop_b0;
+    for (unsigned k = 0; k < 16u; k++) {
+      char c = g_loop_rx[(g_loop_rxn + k) & 15u];
+      g_loop_btag[k] = (c > ' ' && c < 127 && c != '"') ? c : '.';
+    }
+  }
+  g_loop_b0 = 0;
+}
+static void dsp_loop_byte(char c) {
+  uint32_t now = tusb_time_millis_api();
+  dsp_loop_byte_end(now);
+  g_loop_rx[g_loop_rxn++ & 15u] = c;
+  g_loop_pass_bytes++;
+  g_loop_b0 = now;
+}
+static void dsp_loop_mark(unsigned phase) {
+  uint32_t now = tusb_time_millis_api();
+  unsigned prev = phase ? phase - 1u : 3u;
+  if (phase == 2u) {                       /* the console loop ended: close its last byte */
+    dsp_loop_byte_end(now);
+    if (g_loop_pass_bytes > g_loop_bytes_max) g_loop_bytes_max = g_loop_pass_bytes;
+    g_loop_pass_bytes = 0;
+  }
+  if (g_loop_t && now - g_loop_t > g_loop_phase_ms[prev]) g_loop_phase_ms[prev] = now - g_loop_t;
+  if (phase == 0u) {
+    if (g_loop_pass0 && now - g_loop_pass0 > g_loop_max_ms) {
+      g_loop_max_ms = now - g_loop_pass0;
+      for (unsigned k = 0; k < 16u; k++) {
+        char c = g_loop_rx[(g_loop_rxn + k) & 15u];
+        g_loop_tag[k] = (c > ' ' && c < 127 && c != '"') ? c : '.';
+      }
+    }
+    g_loop_pass0 = now;
+  }
+  g_loop_t = now;
+}
 static void dsp_guard_trip(void) {
   if (g_dsp_load || g_proc_nam) { g_dsp_load = 0; g_proc_nam = 0; g_dsp_guard++; }
 }

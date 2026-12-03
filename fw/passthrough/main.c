@@ -102,6 +102,10 @@ static int lpi2c_rdreg(LPI2C_Type *L, uint8_t addr, uint8_t reg) {
   L->MTDR = LPI2C_MTDR_CMD(0) | LPI2C_MTDR_DATA(reg);                          // TX reg index
   L->MTDR = LPI2C_MTDR_CMD(4) | LPI2C_MTDR_DATA((uint32_t)((addr << 1) | 1u)); // repeated START + addr(R)
   L->MTDR = LPI2C_MTDR_CMD(1) | LPI2C_MTDR_DATA(0);                            // RX 1 byte
+  // The TX FIFO holds 4 commands: a 5th write while it is full is lost, and before 2026-12-03 the
+  // STOP was, so every read ran to its loop timeout (~17 ms idle, 2-3 s per !Q at 85-90% DSP load).
+  for (uint32_t to = 0; (L->MFSR & LPI2C_MFSR_TXCOUNT_MASK) >= 4u && !(L->MSR & LPI2C_MSR_NDF_MASK)
+       && ++to < 400000u;) {}
   L->MTDR = LPI2C_MTDR_CMD(2);                                                 // STOP
   uint32_t to = 0; int val = -1;
   for (;;) {
@@ -115,6 +119,9 @@ static int lpi2c_rdreg(LPI2C_Type *L, uint8_t addr, uint8_t reg) {
   L->MSR = 0x00007F00u;
   return val;
 }
+#ifdef TONEX_DSP   /* WDOG1 service sequence (dsp_wdog_feed, defined later in dsp_transport.h) */
+#define CDC_WAIT_FEED() do { *(volatile uint16_t *)0x400B8002u = 0x5555u; *(volatile uint16_t *)0x400B8002u = 0xAAAAu; } while (0)
+#endif
 #include "eeprom_readonly.h"
 // ================= Milestone 3: SAI1 <-> AK4619 audio passthrough =================
 // IK's design (from snapshots): SAI1 is clock master. Audio PLL -> SAI1 clock root ->
@@ -551,9 +558,13 @@ int main(void) {
 
   uint32_t last = 0, t0 = tusb_time_millis_api(); char ln[640];
   while (1) {
+#ifdef TONEX_DSP
+    dsp_loop_mark(0);
+#endif
     tud_task();
 #ifdef TONEX_DSP
     dsp_wdog_feed();
+    dsp_loop_mark(1);
 #endif
     static int armed = 0; static char pend = 0; static char wbuf[8]; static int wn = 0;
 #ifdef TONEX_A2_RUNTIME
@@ -566,6 +577,9 @@ int main(void) {
 #endif
     ) {
       char c = (char)tud_cdc_read_char(); int re = 0;
+#ifdef TONEX_DSP
+      dsp_loop_byte(c);
+#endif
 #ifdef TONEX_A2_RUNTIME
       if (dsp_upload_byte((uint8_t)c, &armed, &pend, &wn)) continue;
 #endif
@@ -803,6 +817,7 @@ int main(void) {
     }
     uint32_t now = tusb_time_millis_api();
 #ifdef TONEX_DSP
+    dsp_loop_mark(2);
     dsp_meter_tick(now);   // optional 20 Hz UI meters (!sMT1), default off
     dsp_boot_tick(now);    // flash boot selector: clear the failed-start counter after 3 s
 #ifdef TONEX_A2_RUNTIME
@@ -810,6 +825,9 @@ int main(void) {
     dsp_ir_tick();         // cab IRs: rebuild the spectra when the amps or IRs change
     dsp_ctl_tick(now);     // pedal knobs, ALT and footswitch (pedal mode / !sCT1)
 #endif
+#endif
+#ifdef TONEX_DSP
+    dsp_loop_mark(3);
 #endif
     if (now - last >= 500 && tud_cdc_connected()) {
       last = now;
