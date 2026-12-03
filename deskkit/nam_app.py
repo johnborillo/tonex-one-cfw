@@ -144,6 +144,12 @@ def apply_line(state, line):
                 state['dsp'][key] = [int(p) / 10 for p in fine]
             elif len(parts) == 2 and all(p.lstrip('-').isdigit() for p in parts):
                 state['dsp'][key] = [int(p) / 2 for p in parts]       # half-dB -> dB
+    elif line.startswith('IRSLOT {'):
+        try:
+            slot = json.loads(line[7:])
+            state['irs']['ab'.index(slot['slot'])] = slot
+        except (ValueError, KeyError, TypeError):
+            pass
     elif line.startswith('A2SLOT '):
         try:
             slot = json.loads(line[7:])
@@ -203,7 +209,7 @@ def new_state():
             'slots': {}, 'ui': {'mode': None, 'bypass': False, 'muted': True, 'output_db': 0.0,
                                 'trim_db': 0.0},
             'calibration': {}, 'library': [], 'assigned': {}, 'error': None,
-            'params': {}, 'pedal_save': {}, 'captures_changed': False, 'master': {}}
+            'params': {}, 'pedal_save': {}, 'captures_changed': False, 'master': {}, 'irs': {}}
 
 
 AMP_KEYS = ('input_db', 'output_db', 'bass_db', 'treble_db')     # optional per-capture amp settings
@@ -225,6 +231,8 @@ class Library:
         self.index.setdefault('captures', [])
         self.index.setdefault('assigned', {})
         self.index.setdefault('mode', None)
+        self.index.setdefault('irs', [])
+        self.index.setdefault('ir_assigned', {})
 
     def save(self):
         tmp = self.index_path.with_suffix('.tmp')
@@ -313,6 +321,77 @@ class Library:
             self.save()
             return entry
 
+    # --- cab IRs: stored prepared (48 kHz, trimmed, <= 1024 taps, normalised) as NIR1 payloads
+    def list_irs(self):
+        return [dict(c) for c in self.index['irs']]
+
+    def get_ir(self, ir_id):
+        for c in self.index['irs']:
+            if c['id'] == ir_id:
+                return c
+        raise ValueError('IR not in library')
+
+    def add_ir(self, raw, filename):
+        import ir_files
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise ValueError('file too large for an IR')
+        stem = Path(filename or 'ir.wav').stem
+        name = ''.join(ch if 32 <= ord(ch) <= 126 else '_' for ch in stem)[:32] or 'IR'
+        chans = ir_files.from_wav(raw)                    # ValueError for anything that is not a usable WAV
+        sha = hashlib.sha256(raw).hexdigest()
+        with self.lock:
+            for c in self.index['irs']:
+                if c['sha256'] == sha:
+                    return c
+            ir_id = 'ir' + sha[:10]
+            payload = ir_files.encode(name, chans)
+            path = self.root / f'{ir_id}.nir'
+            path.write_bytes(payload)
+            entry = {'id': ir_id, 'name': name, 'file': path.name, 'sha256': sha, 'channels': len(chans),
+                     'taps': len(chans[0]), 'added': time.strftime('%Y-%m-%d %H:%M')}
+            self.index['irs'].append(entry)
+            self.save()
+            return entry
+
+    def ir_payload(self, ir_id):
+        """The upload payload, with the library's current name."""
+        import ir_files
+        entry = self.get_ir(ir_id)
+        d = ir_files.decode((self.root / entry['file']).read_bytes())
+        return ir_files.encode(entry['name'], d['data'])
+
+    def rename_ir(self, ir_id, name):
+        name = (name or '').strip()
+        if not name or len(name) > 32 or any(ord(ch) < 32 or ord(ch) > 126 for ch in name):
+            raise ValueError('name must be 1..32 printable ASCII characters')
+        with self.lock:
+            self.get_ir(ir_id)['name'] = name
+            self.save()
+
+    def remove_ir(self, ir_id):
+        with self.lock:
+            entry = self.get_ir(ir_id)
+            self.index['irs'].remove(entry)
+            for slot, assigned in list(self.index['ir_assigned'].items()):
+                if assigned == ir_id:
+                    del self.index['ir_assigned'][slot]
+            self.save()
+            try:
+                (self.root / entry['file']).unlink()
+            except OSError:
+                pass
+
+    def assign_ir(self, slot, ir_id):
+        with self.lock:
+            if ir_id is None:
+                self.index['ir_assigned'].pop(str(slot), None)
+            else:
+                self.index['ir_assigned'][str(slot)] = ir_id
+            self.save()
+
+    def assigned_irs(self):
+        return {int(k): v for k, v in self.index['ir_assigned'].items()}
+
     def set_mode(self, mode):
         with self.lock:
             self.index['mode'] = mode
@@ -327,13 +406,21 @@ class Library:
 class Pedal:
     """Owns the CFW serial port. Jobs run one at a time on the worker thread."""
 
-    def __init__(self, library, elf, real_flash=None):
+    def __init__(self, library, elf, real_flash=None, lab=False, lab_spectrum=False):
         self.library = library
         self.elf = elf
+        # --lab-spectrum (cpu_soak.py): keep the EQ analyzer running as the editor does (!sSP1
+        # ~10x/s, the next one when a frame arrives), counting frames; firmware without it ignores !sSP
+        self.lab_spectrum = lab_spectrum
+        self.spx = {'asked': 0, 'frames': 0, 'none': 0}
+        self.spx_t = 0.0
+        self.spx_outstanding = False
+        self.lab = lab                         # --lab: /api/lab/console for test scripts (cpu_soak.py)
         self.real_flash = real_flash           # None = flash when the NAM runs from flash; False = test memory
         self.last_prm = 0.0
         self.state = new_state()
         self.state_lock = threading.Lock()
+        self.prm_asked = False
         self.jobs = queue.Queue()
         self.live_jobs = queue.Queue()
         self.refresh_requested = False
@@ -351,7 +438,11 @@ class Pedal:
             s = json.loads(json.dumps(self.state))
         s['library'] = self.library.list()
         s['assigned'] = {str(k): v for k, v in self.library.assigned().items()}
+        s['ir_library'] = self.library.list_irs()
+        s['ir_assigned'] = {str(k): v for k, v in self.library.assigned_irs().items()}
         s['runtime'] = bool(s['slots'])          # runtime-slot firmware answers A2SLOT
+        if self.lab_spectrum:
+            s['lab_spectrum'] = dict(self.spx)
         return s
 
     def submit(self, name, fn, *args, live=False):
@@ -402,6 +493,9 @@ class Pedal:
         raw, self.pending = self.pending.split(b'\n', 1)
         line = raw.decode('ascii', errors='replace').strip()
         if line:
+            if self.lab_spectrum and line.startswith(('SPA ', 'SPX none')):
+                self.spx['frames' if line[2] == 'A' else 'none'] += 1
+                self.spx_outstanding = False
             self._line(line)
         return line or None
 
@@ -425,6 +519,7 @@ class Pedal:
             return False
         self.serial = serial.Serial(port, 115200, timeout=0.01, write_timeout=5)
         self.serial.dtr = True
+        self.prm_asked = False
         return True
 
     def _detect(self):
@@ -450,6 +545,13 @@ class Pedal:
             self.refresh_requested = False
             self.last_prm = time.monotonic()
             self._send('sPRM', 'sCTS')
+        if self.serial and self.lab_spectrum:
+            since = time.monotonic() - self.spx_t
+            if (not self.spx_outstanding and since > 0.09) or since > 1.5:
+                self.spx_t = time.monotonic()
+                self.spx_outstanding = True
+                self.spx['asked'] += 1
+                self._send('sSP1')
 
     def _run(self):
         last_detect = 0.0
@@ -524,6 +626,7 @@ class Pedal:
         self._ui(mode=None, bypass=False, muted=True, output_db=0.0, trim_db=0.0)
         with self.state_lock:
             self.state['calibration'] = {}
+            self.state['params'] = {}                # new image: its own registry (asked before the restore)
         self._set(device='nam', message='NAM firmware running (muted)')
         restored = []
         for slot, capture_id in sorted(self.library.assigned().items()):
@@ -539,8 +642,21 @@ class Pedal:
                 self.job_mode(last)
             else:
                 self.job_mode('ab'[restored[0]])
+        restored_irs = []
+        if self.library.assigned_irs():
+            self._send('sULS')
+            try:
+                self._wait(lambda l: l.startswith('IRSLOT {'), 3)
+            except TimeoutError:
+                pass                                 # firmware without cab IRs: job_ir_load says so
+            for slot, ir_id in sorted(self.library.assigned_irs().items()):
+                try:
+                    self.job_ir_load(slot, ir_id)
+                    restored_irs.append(slot)
+                except Exception as error:
+                    self._set(message=f'Could not restore IR {"AB"[slot]}: {error}')
         self._send('O0')
-        return {'restored': restored}
+        return {'restored': restored, 'restored_irs': restored_irs}
 
     def job_back_to_tonex(self):
         import desk_load
@@ -548,19 +664,14 @@ class Pedal:
         desk_load.leave_cfw()          # 'ToneX next' + reset (works with the NAM boot sector too)
         self._set(device='tonex', message='Returned to stock ToneX firmware')
 
-    def job_save_to_pedal(self):
-        """Write the assigned A/B captures, their per-amp settings and the mode to the pedal's
-        capture bank (flash 0x180000) so it powers up with them. Uses the verified installer:
-        whitelisted range only, read back, full before/after comparison. Output level and input
-        trim are saved native (0 dB): calibration stays a per-session choice."""
+    def bank_image(self):
+        """The 64 KB image Save amps writes: the A/B captures (capture_bank.py), the cab IRs at
+        +0x8000 (ir_files.py) and the editor's values as the first settings record at +0xE000."""
         import capture_bank
-        import subprocess
-        root = Path(__file__).resolve().parent
-        needed = ['flash_install.py', 'imxrt106x-flashloader.bin', 'fcfb.bin', 'boot-sector-original.bin']
-        missing = [n for n in needed if not (root / n).exists()]
-        if missing:
-            raise ValueError('missing next to nam_app.py: ' + ', '.join(missing))
+        import ir_files
         bank = capture_bank.from_library(self.library)
+        irs = {slot: self.library.ir_payload(ir_id) for slot, ir_id in self.library.assigned_irs().items()}
+        bank = ir_files.with_irs(bank, irs)           # cab IRs at +0x8000, keyed to this bank
         summary = capture_bank.parse(bank)
         if self.state.get('params'):                 # the editor's values ride along as the first record
             import pedal_settings as ps
@@ -572,6 +683,20 @@ class Pedal:
                 except (KeyError, ValueError):
                     pass
             bank = ps.with_bank(bank, ps.Settings(params=regs))
+        return bank, summary
+
+    def job_save_to_pedal(self):
+        """Write the assigned A/B captures, their per-amp settings, the cab IRs and the mode to the pedal's
+        capture bank (flash 0x180000) so it powers up with them. Uses the verified installer:
+        whitelisted range only, read back, full before/after comparison. Output level and input
+        trim are saved native (0 dB): calibration stays a per-session choice."""
+        import subprocess
+        root = Path(__file__).resolve().parent
+        needed = ['flash_install.py', 'imxrt106x-flashloader.bin', 'fcfb.bin', 'boot-sector-original.bin']
+        missing = [n for n in needed if not (root / n).exists()]
+        if missing:
+            raise ValueError('missing next to nam_app.py: ' + ', '.join(missing))
+        bank, summary = self.bank_image()
         if not summary['entries']:
             raise ValueError('load a capture into A or B first')
         stamp, n = time.strftime('%Y%m%d-%H%M%S'), 0
@@ -603,10 +728,11 @@ class Pedal:
         if slot not in (0, 1):
             raise ValueError('slot must be A or B')
         entry = self.library.get(capture_id)
+        amp = self._amp_tokens(slot, entry.get('input_db', 0.0), entry.get('output_db', 0.0))   # check before uploading
         blob, metadata, _ = convert_model(self.library.raw(capture_id), entry['name'], entry['name'])
         self._client().add(slot, blob, metadata)
         self.library.assign(slot, capture_id)
-        self._send(*self._amp_tokens(slot, entry.get('input_db', 0.0), entry.get('output_db', 0.0)))
+        self._send(*amp)
         if self._params_ok():
             self._send(*self._eq_tokens(slot, entry.get('bass_db', 0.0), entry.get('treble_db', 0.0)))
         self._client().slots()
@@ -642,6 +768,63 @@ class Pedal:
                     client.action(slot, 'E')
         client.slots()
 
+    def _irs_ok(self):
+        """The firmware has cab IRs (answers !sULS with IRSLOT lines)."""
+        if not self.serial:
+            raise ValueError('NAM firmware is not running; press Start NAM')
+        if not self.state.get('irs'):
+            raise ValueError('this firmware has no cab IRs; update the pedal firmware')
+
+    def job_ir_load(self, slot, ir_id):
+        """Upload a library IR into pedal IR slot A/B and make it live (it plays when IRs are on)."""
+        import ir_files
+        import zlib
+        if slot not in (0, 1):
+            raise ValueError('IR slot must be A or B')
+        payload = self.library.ir_payload(ir_id)
+        self._irs_ok()
+        side = 'ab'[slot]
+
+        def reply():
+            return self._wait(lambda l: l.startswith(f'IRUPLOAD slot={side} '))
+        self.serial.write(ir_files.frame_header(slot, payload))
+        line = reply()
+        if ' ready ' not in line:
+            raise ValueError('IR upload refused: ' + line)
+        for offset in range(0, len(payload), 256):
+            self.serial.write(payload[offset:offset + 256])
+        line = reply()
+        if ' ok ' not in line or not line.endswith(f'crc={zlib.crc32(payload):08x}'):
+            raise ValueError('IR upload failed: ' + line)
+        self._send(f'sU{side}A')
+        line = self._wait(lambda l: l.startswith(f'IRSLOT slot={side} action=A '))
+        if not line.endswith(' ok'):
+            raise ValueError('IR not taken: ' + line)
+        self.library.assign_ir(slot, ir_id)
+        self._send('sULS')
+        self._set(captures_changed=True)
+        return {'slot': slot}
+
+    def job_ir_remove(self, slot):
+        if slot not in (0, 1):
+            raise ValueError('IR slot must be A or B')
+        self._irs_ok()
+        side = 'ab'[slot]
+        self._send(f'sU{side}X')
+        line = self._wait(lambda l: l.startswith(f'IRSLOT slot={side} action=X '))
+        if not line.endswith(' ok'):
+            raise ValueError('IR not removed: ' + line)
+        self.library.assign_ir(slot, None)
+        self._send('sULS')
+        self._set(captures_changed=True)
+
+    def job_ir_rename(self, ir_id, name):
+        self.library.rename_ir(ir_id, name)
+        if self.serial and self.state.get('irs'):
+            for slot, assigned in self.library.assigned_irs().items():
+                if assigned == ir_id:
+                    self.job_ir_load(slot, ir_id)        # the name travels in the payload
+
     def _params_ok(self):
         """The firmware has the parameter registry (answers !sPRM)."""
         return bool(self.state.get('params'))
@@ -651,8 +834,21 @@ class Pedal:
         import pedal_settings as ps
         return self._wait(lambda l: l.startswith('PRM') and all(ps.parse_prm(l).get(k) == v for k, v in expected.items()), seconds)
 
+    def _ensure_params(self, seconds=1.5):
+        """Ask for the registry once if it has not arrived yet (right after a RAM load or connect),
+        so drive/level go in 0.1 dB steps instead of falling back to the half-dB commands."""
+        if self._params_ok() or not self.serial or self.prm_asked:
+            return
+        self.prm_asked = True                        # once per connection: no wait per load on old firmware
+        self._send('sPRM')
+        try:
+            self._wait(lambda l: l.startswith('PRM'), seconds)
+        except TimeoutError:
+            pass                                     # older firmware without the registry
+
     def _amp_tokens(self, slot, input_db, output_db):
         """Drive / level: registry (0.1 dB) when the firmware has it, else the half-dB commands."""
+        self._ensure_params()
         if not self._params_ok():
             return amp_tokens(slot, input_db, output_db)
         import pedal_settings as ps
@@ -699,15 +895,33 @@ class Pedal:
         return self.state['params']
 
     def job_fx_reset(self):
-        """Every effect parameter (gate, compressor, reverb) back to its default; effects off."""
+        """Every effect parameter (gate, compressor, reverb, EQ, cab IR) back to its default; effects off."""
         import pedal_settings as ps
         if not self._params_ok():
             raise ValueError('this firmware has no effects')
         want = {pid: d[3] for pid, d in ps.PARAMS.items()
-                if 0x20 <= pid <= 0x3F and d[0] in self.state['params']}
+                if 0x20 <= pid <= 0x5B and d[0] in self.state['params']}
         self._send(*[ps.set_token(pid, v) for pid, v in sorted(want.items())])
         self._wait_params(want)
         return self.state['params']
+
+    def job_lab_console(self, tokens, seconds):
+        """--lab only: send allowlisted console tokens (LAB_TOKENS: status, the load injector, kernel
+        stats, effect/EQ parameters, bank read) and return the lines seen for `seconds` (max 10).
+        Nothing that writes flash, uploads or resets can pass. The app keeps polling as usual."""
+        if not self.lab:
+            raise ValueError('the lab console needs nam_app.py --lab')
+        tokens = [str(t) for t in tokens]
+        bad = [t for t in tokens if not LAB_TOKENS.fullmatch(t)]
+        if bad or not tokens:
+            raise ValueError('lab console refuses: ' + ' '.join(bad or ['(no tokens)']))
+        self._send(*tokens)
+        lines, end = [], time.monotonic() + max(0.0, min(10.0, float(seconds)))
+        while time.monotonic() < end:
+            line = self._readline()
+            if line:
+                lines.append(line)
+        return {'lines': lines}
 
     def job_save_settings(self):
         """Instant save: the running firmware writes its own settings log (no installer, no reboot).
@@ -912,6 +1126,8 @@ def make_handler(pedal, page):
                 if self.path == '/api/library/add':
                     name = self.headers.get('X-Filename', 'capture.nam')
                     return self._json(200, pedal.library.add(body, name))
+                if self.path == '/api/ir/add':
+                    return self._json(200, pedal.library.add_ir(body, self.headers.get('X-Filename', 'ir.wav')))
                 args = json.loads(body or b'{}')
                 routes = {
                     '/api/start': ('Starting NAM', pedal.job_start_nam, (), 90),
@@ -921,6 +1137,9 @@ def make_handler(pedal, page):
                                        (int(args.get('slot', -1)), str(args.get('id'))), 30),
                     '/api/slot/remove': ('Removing capture', pedal.job_remove_slot, (int(args.get('slot', -1)),), 10),
                     '/api/library/rename': ('Renaming', pedal.job_rename, (str(args.get('id')), str(args.get('name', ''))), 20),
+                    '/api/ir/load': ('Uploading IR', pedal.job_ir_load, (int(args.get('slot', -1)), str(args.get('id'))), 20),
+                    '/api/ir/remove': ('Removing IR', pedal.job_ir_remove, (int(args.get('slot', -1)),), 10),
+                    '/api/ir/rename': ('Renaming IR', pedal.job_ir_rename, (str(args.get('id')), str(args.get('name', ''))), 20),
                     '/api/mode': ('Switching', pedal.job_mode, (str(args.get('mode')),), 15),
                     '/api/bypass': ('Bypass', pedal.job_bypass, (bool(args.get('on')),), 10),
                     '/api/mute': ('Mute', pedal.job_mute, (bool(args.get('muted', True)),), 10),
@@ -939,8 +1158,14 @@ def make_handler(pedal, page):
                     '/api/calibrate/measure': ('Calibrating', pedal.job_calibrate_measure, (args.get('seconds', 5),), 20),
                     '/api/calibrate/apply': ('Applying input gain', pedal.job_calibrate_apply, (int(args.get('gain_db', 0)),), 15),
                 }
+                if pedal.lab:
+                    routes['/api/lab/console'] = ('Lab console', pedal.job_lab_console,
+                                                  (list(args.get('tokens', [])), float(args.get('seconds', 0.5))), 20)
                 if self.path == '/api/library/remove':
                     pedal.library.remove(str(args.get('id')))
+                    return self._json(200, {'ok': True})
+                if self.path == '/api/ir/delete':
+                    pedal.library.remove_ir(str(args.get('id')))
                     return self._json(200, {'ok': True})
                 if self.path not in routes:
                     return self._json(404, {'error': 'not found'})
@@ -956,6 +1181,12 @@ def make_handler(pedal, page):
     return Handler
 
 
+# --lab console allowlist: read-only status/stats, the synthetic load (!iNNN), kernel mask, mode
+# set-up as kernel_lab.py does it, the flash bank READ (sNOR/sCBL: ROM driver init + read, no write)
+# and registry parameters (#IIVVVV). Never sPSA/sPSF (flash saves), U/u (uploads), q/sBT*/sROM (resets).
+LAB_TOKENS = re.compile(r'Q|i\d{3}|sVST|sBTS|sPRM|sCTS|sO[0-9a-f]{2}|sA2S|sNOR|sCBL|r0|m1|O0|l-18|z120|s\+00|#[0-9a-f]{6}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--port', type=int, default=8765)
@@ -965,8 +1196,13 @@ def main():
     parser.add_argument('--no-browser', action='store_true')
     parser.add_argument('--test-memory-saves', action='store_true',
                         help='Save settings goes to RAM test memory even when the NAM runs from flash')
+    parser.add_argument('--lab', action='store_true',
+                        help='enable /api/lab/console (allowlisted console tokens) for deskkit/cpu_soak.py')
+    parser.add_argument('--lab-spectrum', action='store_true',
+                        help='with --lab: keep the EQ analyzer streaming the whole time (cpu_soak.py --spectrum)')
     args = parser.parse_args()
-    pedal = Pedal(Library(args.library), args.elf, False if args.test_memory_saves else None)
+    pedal = Pedal(Library(args.library), args.elf, False if args.test_memory_saves else None, lab=args.lab,
+                  lab_spectrum=args.lab and args.lab_spectrum)
     pedal.start()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(pedal, HERE / 'nam_app.html'))
     server.daemon_threads = True            # open event streams do not block Ctrl+C

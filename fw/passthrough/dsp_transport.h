@@ -404,6 +404,52 @@ static void dsp_stall_test(uint32_t tens_us) {
   while ((uint32_t)(DWT->CYCCNT - t0) < cycles) {}
   __enable_irq();
 }
+/* Main-loop pass timing (the watchdog needs a feed every 8 s): the longest wall time spent in
+ * each part of one pass (0 tud_task, 1 console bytes, 2 ticks, 3 status lines), the longest whole
+ * pass, and the last 16 console bytes received when that pass ended. Shown by !sVST. */
+static uint32_t g_loop_t, g_loop_pass0, g_loop_phase_ms[4], g_loop_max_ms, g_loop_rxn;
+static char g_loop_rx[16], g_loop_tag[17];
+/* longest handling of one console byte (its command) and the 16 bytes up to it; bytes per pass */
+static uint32_t g_loop_b0, g_loop_byte_max_ms, g_loop_pass_bytes, g_loop_bytes_max;
+static char g_loop_btag[17];
+static void dsp_loop_byte_end(uint32_t now) {
+  if (g_loop_b0 && now - g_loop_b0 > g_loop_byte_max_ms) {
+    g_loop_byte_max_ms = now - g_loop_b0;
+    for (unsigned k = 0; k < 16u; k++) {
+      char c = g_loop_rx[(g_loop_rxn + k) & 15u];
+      g_loop_btag[k] = (c > ' ' && c < 127 && c != '"') ? c : '.';
+    }
+  }
+  g_loop_b0 = 0;
+}
+static void dsp_loop_byte(char c) {
+  uint32_t now = tusb_time_millis_api();
+  dsp_loop_byte_end(now);
+  g_loop_rx[g_loop_rxn++ & 15u] = c;
+  g_loop_pass_bytes++;
+  g_loop_b0 = now;
+}
+static void dsp_loop_mark(unsigned phase) {
+  uint32_t now = tusb_time_millis_api();
+  unsigned prev = phase ? phase - 1u : 3u;
+  if (phase == 2u) {                       /* the console loop ended: close its last byte */
+    dsp_loop_byte_end(now);
+    if (g_loop_pass_bytes > g_loop_bytes_max) g_loop_bytes_max = g_loop_pass_bytes;
+    g_loop_pass_bytes = 0;
+  }
+  if (g_loop_t && now - g_loop_t > g_loop_phase_ms[prev]) g_loop_phase_ms[prev] = now - g_loop_t;
+  if (phase == 0u) {
+    if (g_loop_pass0 && now - g_loop_pass0 > g_loop_max_ms) {
+      g_loop_max_ms = now - g_loop_pass0;
+      for (unsigned k = 0; k < 16u; k++) {
+        char c = g_loop_rx[(g_loop_rxn + k) & 15u];
+        g_loop_tag[k] = (c > ' ' && c < 127 && c != '"') ? c : '.';
+      }
+    }
+    g_loop_pass0 = now;
+  }
+  g_loop_t = now;
+}
 static void dsp_guard_trip(void) {
   if (g_dsp_load || g_proc_nam) { g_dsp_load = 0; g_proc_nam = 0; g_dsp_guard++; }
 }
@@ -642,6 +688,7 @@ static void dsp_init(void) {
   g_a2_ok = dsp_flexram_ok();
   if (g_a2_ok) dsp_a2_itcm_init();
 #ifdef TONEX_A2_RUNTIME
+  ir_store_init(&g_ir_store);                  /* OCRAM .ncache is not zeroed at start-up */
   if (g_a2_ok) {
     a2_upload_init(&g_a2_slots, g_a2_slot_buffers);
     for (unsigned i=0;i<NAM_A2_SLOTS;i++)
@@ -699,6 +746,9 @@ static bool dsp_a2_select(char k) {
  *   !sBTC  clear the counter    !sBTI  IK's USB-loader request + reset   !sBTH  hang (watchdog test)
  * Without the NAM boot sector in flash a reset simply boots stock ToneX as before. */
 static void dsp_cdc_room(uint32_t need);
+#ifdef TONEX_A2_RUNTIME
+static void dsp_spx_command(char c);   /* EQ view spectrum, below */
+#endif
 #define DSP_SNVS_LPGPR1 (*(volatile uint32_t *)0x400D4094u)
 #define DSP_SNVS_LPGPR3 (*(volatile uint32_t *)0x400D409Cu)
 #define DSP_SEL_MAGIC 0x5E1C0000u
@@ -989,6 +1039,7 @@ static bool dsp_console(char c, char *pend, int *armed, char *wbuf, int *wn) {
     dsp_stall_test((uint32_t)(wbuf[1] - '0') * 10u + (uint32_t)(wbuf[2] - '0'));
   if (*pend == 's' && wbuf[0] == 'P' && wbuf[1] == 'S') dsp_ps_command(wbuf[2]);
   if (*pend == 's' && wbuf[0] == 'P' && wbuf[1] == 'R' && wbuf[2] == 'M') dsp_param_report();
+  if (*pend == 's' && wbuf[0] == 'S' && wbuf[1] == 'P') dsp_spx_command(wbuf[2]);
   if (*pend == 's' && wbuf[0] == 'N' && wbuf[1] == 'O' && wbuf[2] == 'R') dsp_nor_check();
   if (*pend == '#') dsp_param_command(wbuf);
 #endif         /* all DSP builds */
@@ -1040,6 +1091,61 @@ static void dsp_meter_tick(uint32_t now) {   /* main loop, thread mode */
   /* leave room for a status line: drop this reading rather than crowd the FIFO */
   if (n > 0 && tud_cdc_write_available() >= (uint32_t)n + 384u) { tud_cdc_write(line, (uint32_t)n); tud_cdc_write_flush(); }
 }
+
+#ifdef TONEX_A2_RUNTIME
+/* Spectrum frames for the editor's EQ view (fw/dsp/spectrum.h): !sSP1 asks for one frame (and
+ * starts the taps), !sSP0 stops them; without a request for 3 s they stop by themselves. Reply:
+ *   SPA seq=<n> pos=<0 pre|1 post> eq=<0|1> <120 bins, 2 hex digits each, before the EQ>
+ *   SPB seq=<n> <120 bins after the EQ>
+ * or "SPX none pos=<p>" when no audio passes the EQ's place within 0.5 s (no amp running).
+ * Analysis in thread mode (~0.7 M cycles a frame); the work area is in ITCM (FlexRAM-checked). */
+__attribute__((section(".itcm_bss"), aligned(8))) static spx_work g_spx_work;
+static volatile bool g_spx_req;
+static uint32_t g_spx_req_ms, g_spx_from, g_spx_last, g_spx_seq;
+static unsigned g_spx_pos_seen = 2u;
+static void dsp_spx_command(char c) {
+  if (c == '0') { g_spx_on = false; g_spx_req = false; return; }
+  if (c != '1') return;
+  if (!g_spx_on) { g_spx_from = g_spx_w; g_spx_last = g_spx_w - SPX_N; __DSB(); g_spx_on = true; }
+  g_spx_req_ms = tusb_time_millis_api();
+  g_spx_req = true;
+}
+static void dsp_spx_send(const char *head, const uint8_t *bins) {
+  static const char hex[] = "0123456789abcdef";
+  __attribute__((section("NonCacheable"))) static char line[300];   /* OCRAM: the DTCM image is near its cap */
+  int n = snprintf(line, sizeof line, "%s", head);
+  for (unsigned i = 0; i < SPX_BINS && n < (int)sizeof line - 3; i++) { line[n++] = hex[bins[i] >> 4]; line[n++] = hex[bins[i] & 15u]; }
+  line[n++] = '\r'; line[n++] = '\n';
+  dsp_cdc_room((uint32_t)n);
+  if (tud_cdc_write_available() >= (uint32_t)n) { tud_cdc_write(line, (uint32_t)n); tud_cdc_write_flush(); }
+}
+static void dsp_spx_tick(uint32_t now) {   /* main loop, thread mode */
+  if (!g_spx_on) return;
+  if (!g_spx_req) { if ((uint32_t)(now - g_spx_req_ms) > 3000u) g_spx_on = false; return; }
+  const unsigned pos = g_geq_pos;
+  if (pos != g_spx_pos_seen) { g_spx_pos_seen = pos; g_spx_from = g_spx_w; g_spx_last = g_spx_w - SPX_N; }
+  const uint32_t end = g_spx_w;
+  if (!g_a2_ok || (uint32_t)(end - g_spx_from) < SPX_SPAN || (uint32_t)(end - g_spx_last) < SPX_N) {
+    if ((uint32_t)(now - g_spx_req_ms) < 500u || !tud_cdc_connected()) return;
+    char line[32];
+    int n = snprintf(line, sizeof line, "SPX none pos=%u\r\n", pos);
+    dsp_cdc_room((uint32_t)n);
+    if (tud_cdc_write_available() >= (uint32_t)n) { tud_cdc_write(line, (uint32_t)n); tud_cdc_write_flush(); }
+    g_spx_req = false;
+    return;
+  }
+  __attribute__((section("NonCacheable"))) static uint8_t a[SPX_BINS], b[SPX_BINS];
+  spx_analyse(g_spx_ring[0], g_spx_ring[1], end, &g_spx_work, a, b);
+  if ((uint32_t)(g_spx_w - end) > SPX_RING - SPX_SPAN) return;   /* overwritten while reading: next tick retries */
+  g_spx_last = end; g_spx_req = false; g_spx_seq++;
+  if (!tud_cdc_connected()) return;
+  char head[48];
+  snprintf(head, sizeof head, "SPA seq=%lu pos=%u eq=%u ", (unsigned long)g_spx_seq, pos, g_geq_on ? 1u : 0u);
+  dsp_spx_send(head, a);
+  snprintf(head, sizeof head, "SPB seq=%lu ", (unsigned long)g_spx_seq);
+  dsp_spx_send(head, b);
+}
+#endif
 
 /* Status: writes the DSP line itself (each CDC write must stay < 512 B, the TinyUSB
  * TX FIFO), then formats the model line into `line` for main.c to send. */

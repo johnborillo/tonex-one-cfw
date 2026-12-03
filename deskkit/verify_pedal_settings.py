@@ -6,7 +6,7 @@
 Loads the image and starts it like a flash boot (your amps from the flash bank, output muted).
 Saves go to a RAM copy of the settings area (bank RAM test + 0xE000) with NOR semantics.
 Checks: live parameter edits (!#IIVV / !sPRM), save -> scramble -> restore gives back the exact
-per-amp values and mode, the log wraps across both sectors over 130 saves, the flash copy is only read, and audio keeps
+per-amp values and mode (and the EQ), the log wraps across both sectors over 130 saves, the flash copy is only read, and audio keeps
 running without errors meanwhile. Results: OUTPUT_DIR/summary.json.
 """
 import argparse
@@ -100,14 +100,25 @@ def main():
         time.sleep(2.0)                                # effects running on your amps (output muted)
         err_b = sai_errors()
         record('effects running: no new SAI errors', err_a is not None and err_a == err_b, before=err_a, after=err_b)
-        record('spring reverb selected', prm('#350001').get(0x35) == 1)
-        err_c = sai_errors()
-        time.sleep(2.0)                                # spring running
-        record('spring running: no new SAI errors', err_c is not None and err_c == sai_errors())
+        p = prm('#350001')                             # 0x35 is reserved (the spring was removed): refused
+        record('reverb type 1 (old spring) refused, hall keeps running', 0x35 not in p and p.get(0x30) == 1, prm=p)
         mtr = re.findall(r'^MTR [^\r\n]*', send('sMT1', wait=1.0), re.M)
         record('meter line carries compressor gain reduction', bool(mtr) and 'gr=' in mtr[-1] and 'gate=' in mtr[-1], line=mtr[-1] if mtr else None)
         send('sMT0', wait=0.2)
-        record('effects off again', all(prm(t).get(k) == 0 for t, k in (('#350000', 0x35), ('#300000', 0x30), ('#200000', 0x20), ('#280000', 0x28))))
+        record('effects off again', all(prm(t).get(k) == 0 for t, k in (('#300000', 0x30), ('#200000', 0x20), ('#280000', 0x28))))
+        eq0 = prm('sPRM')
+        record('EQ registered, off by default', all(k in eq0 for k in range(0x40, 0x46)) and all(k in eq0 for k in range(0x48, 0x52))
+               and eq0.get(0x40) == 0 and eq0.get(0x41) == 1, prm=eq0)
+        e_a = sai_errors()
+        for pos in ('0000', '0001'):                    # every stage on, pre then post, on your amps (muted)
+            prm('#4d' + 'ffdd'); prm('#480078'); prm('#510078'); prm('#420001'); prm('#430078'); prm('#440001'); prm('#450041')
+            q = prm('#41' + pos); q = prm('#400001')
+            record(f'EQ on, position {int(pos)}', q.get(0x40) == 1 and q.get(0x41) == int(pos) and q.get(0x4D) == -35 and q.get(0x45) == 65, prm=q)
+            time.sleep(1.5)
+        e_b = sai_errors()
+        record('EQ running: no new SAI errors', e_a is not None and e_a == e_b, before=e_a, after=e_b)
+        record('EQ out-of-range refused', prm('#4d0079').get(0x4D) == -35 and prm('#430013').get(0x43) == 120)
+        eq_saved = {0x40: 1, 0x41: 1, 0x42: 1, 0x43: 120, 0x44: 1, 0x45: 65, 0x48: 120, 0x4D: -35, 0x51: 120}
 
         f = ps('S')
         flash0 = f['flash']                            # whatever real saves the pedal holds: must stay as is
@@ -132,10 +143,18 @@ def main():
             if w['save'] != '0':
                 record(f'save #{i + 2}', False, ps=w)
                 break
-        record('130 saves wrap both sectors', w['save'] == '0' and w['seq'] == '130' and w['ram'] == '1/130', ps=w)
+        record('130 saves wrap both sectors', w['save'] == '0' and w['seq'] == '130' and w['ram'] == '2/130', ps=w)   # v4: 16 pages per sector; #130 = page 1 of sector 0 = slot 2
         ps('Z')
         r = ps('R')
         record('restore after the wrap', r['applied'] == '1' and amps(r) == want and r['seq'] == '130', got=amps(r))
+        for t in ('#400000', '#410000', '#420000', '#430050', '#440000', '#450050', '#480000', '#4d0000', '#510000'):
+            prm(t)                                      # EQ back to defaults, then restore the saved record
+        ps('R')
+        got = prm('sPRM')
+        record('EQ restored from the saved record (v4)', all(got.get(k) == v for k, v in eq_saved.items()),
+               want=eq_saved, got={k: got.get(k) for k in eq_saved})
+        for t in ('#400000', '#420000', '#440000', '#480000', '#4d0000', '#510000', '#430050', '#450050'):
+            prm(t)
         f = ps('S')
         record('flash copy still untouched', f['flash'] == flash0, before=flash0, after=f['flash'])
 

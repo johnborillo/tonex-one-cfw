@@ -21,6 +21,17 @@ static void dsp_output_hd(int32_t hd) {
   if (ok1 && ok2) g_output_volume = (uint8_t)reg;
   else { g_audio_ready = false; g_out = 0; cp_set(AUDIO_OUTPUT_MUTE_CP, 'H'); }
 }
+/* The bank's cab IRs (fw/dsp/ir_store.h block at +0x8000, keyed to the bank CRC): replace both IR
+ * slots, so the pedal plays exactly what was saved; an absent or bad block leaves them empty. */
+static int g_ir_bank_result = -1;        /* IR_BLOCK_*, -1 not loaded */
+static void dsp_bank_load_irs(const uint8_t *addr) {
+  ir_block_entry ie[IR_SLOTS]; unsigned n = 0;
+  for (unsigned k = 0; k < IR_SLOTS; k++) (void)ir_remove(&g_ir_store, k);
+  g_ir_bank_result = ir_block_parse(addr + IR_BLOCK_OFFSET, g_bank_crc, ie, &n);
+  for (unsigned k = 0; k < n; k++)
+    if (!ir_load_slot(&g_ir_store.slots[ie[k].slot], ie[k].payload, ie[k].len, ie[k].crc)) g_ir_bank_result = IR_BLOCK_ENTRY;
+  g_ir_key = 0xFFFFFFFFu; dsp_ir_tick();
+}
 static int dsp_bank_load(const uint8_t *addr) {
   a2_bank_info info; a2_bank_entry e[NAM_A2_SLOTS];
   int r = g_a2_ok ? a2_bank_parse(addr, &info, e) : A2_BANK_HEADER;
@@ -40,6 +51,7 @@ static int dsp_bank_load(const uint8_t *addr) {
   if (info.mode) dsp_set_mode(1, 0);
   g_bank_mode = info.mode; g_bank_count = info.count; g_bank_guard_seen = g_dsp_guard;
   g_bank_crc = a2_get_u32(addr + 60);
+  dsp_bank_load_irs(addr);
   return g_bank_result = A2_BANK_OK;
 }
 /* After the bank started your amps, a guard trip (one late block or SAI FIFO error, e.g. a

@@ -1,8 +1,8 @@
 """Pedal parameters and saved settings (twins of fw/dsp/pedal_params.h and fw/dsp/pedal_settings.h).
 
 Parameters: one stable ID per editable setting; the desktop editor sets them live (`!#IIVVVV`, int16)
-and reads them all back (`!sPRM`). The pedal saves them as (id, value) pairs: 128-byte records appended
-to flash 0x18E000-0x18FFFF (the last 8 KB of the capture bank region), tied to the bank they were
+and reads them all back (`!sPRM`). The pedal saves them as (id, value) pairs: 256-byte records (v4; older
+128-byte v2/v3 records are still read) appended to flash 0x18E000-0x18FFFF (the last 8 KB of the capture bank region), tied to the bank they were
 made for by the bank header's CRC. An app "Save amps" (new captures) erases the region, so a first
 record can be written together with the bank (with_bank).
 """
@@ -19,11 +19,20 @@ PARAMS = {
     0x28: ('comp_on', 0, 1, 0), 0x29: ('comp_threshold', -60, 0, -24), 0x2A: ('comp_ratio', 1, 20, 4), 0x2B: ('comp_makeup', 0, 24, 0),
     0x30: ('rev_on', 0, 1, 0), 0x31: ('rev_mix', -40, 0, -12), 0x32: ('rev_decay', 2, 100, 18), 0x33: ('rev_tone', 1, 20, 6),
     0x36: ('rev_mod', 0, 100, 30), 0x37: ('rev_mod_rate', 1, 30, 10), 0x38: ('rev_low', 5, 20, 10),
-    0x34: ('rev_predelay', 0, 39, 10), 0x35: ('rev_type', 0, 1, 0),
+    0x34: ('rev_predelay', 0, 39, 10), 0x35: ('rev_type', 0, 0, 0),   # reserved: was the spring (1)
+    # EQ (fw/dsp/geq.h): position 0 pre (guitar input), 1 post (outputs); low cut in Hz, high cut in 100 Hz
+    0x40: ('eq_on', 0, 1, 0), 0x41: ('eq_position', 0, 1, 1), 0x42: ('eq_lowcut_on', 0, 1, 0), 0x43: ('eq_lowcut_hz', 20, 300, 80),
+    0x44: ('eq_highcut_on', 0, 1, 0), 0x45: ('eq_highcut', 20, 200, 80),
+    0x48: ('eq_31', -120, 120, 0), 0x49: ('eq_62', -120, 120, 0), 0x4A: ('eq_125', -120, 120, 0), 0x4B: ('eq_250', -120, 120, 0),
+    0x4C: ('eq_500', -120, 120, 0), 0x4D: ('eq_1k', -120, 120, 0), 0x4E: ('eq_2k', -120, 120, 0), 0x4F: ('eq_4k', -120, 120, 0),
+    0x50: ('eq_8k', -120, 120, 0), 0x51: ('eq_16k', -120, 120, 0),
+    # cab IRs (fw/dsp/ir_conv.h): mix in % wet, levels in 0.1 dB; the IR data is in the bank's IR block
+    0x58: ('ir_on', 0, 1, 0), 0x59: ('ir_mix', 0, 100, 100), 0x5A: ('ir_a_level', -240, 120, 0), 0x5B: ('ir_b_level', -240, 120, 0),
 }
+EQ_BANDS = tuple(range(0x48, 0x52))
 BY_NAME = {v[0]: k for k, v in PARAMS.items()}
 AMP_DB = {0x10, 0x11, 0x12, 0x13, 0x18, 0x19, 0x1A, 0x1B}          # per-amp dB: 0.1 dB units (half-dB in v2 records)
-TENTHS = AMP_DB | {0x32, 0x37, 0x38}                                            # 0.1 units (dB, or s for the reverb decay)
+TENTHS = AMP_DB | {0x32, 0x37, 0x38, 0x45, 0x5A, 0x5B} | set(EQ_BANDS)                  # 0.1 units (dB, s, Hz, x; the high cut in kHz)
 # the rest are plain integers: on/off, mode, whole dB, ratio, kHz, ms
 MODES = {'a': 1, 'b': 2, 'stereo': 3}
 
@@ -74,8 +83,9 @@ def parse_prm(line):
     return out
 
 
-# ---- saved settings v3 (fw/dsp/pedal_settings.h); v2 records are still read
-MAGIC, VERSION, REC, SECTOR, MAX_PAIRS, MAX_V3 = 0x3253504E, 3, 128, 0x1000, 54, 36
+# ---- saved settings v4 (fw/dsp/pedal_settings.h); v2 and v3 (128-byte) records are still read
+MAGIC, VERSION, REC, SLOT, SECTOR = 0x3253504E, 4, 256, 128, 0x1000
+MAX_PAIRS, MAX_V3, MAX_V4 = 54, 36, 78                     # v2, v3, v4 capacity
 AREA = 2 * SECTOR
 BANK_OFFSET = 0xE000
 
@@ -94,7 +104,7 @@ def normalised(s):
 
 
 def encode(s, seq):
-    if not 0 < seq < 0xFFFFFFFF or len(s.params) > MAX_V3:
+    if not 0 < seq < 0xFFFFFFFF or len(s.params) > MAX_V4:
         raise ValueError('bad settings')
     pairs = b''
     for pid, v in s.params.items():
@@ -109,18 +119,24 @@ def encode(s, seq):
 
 
 def decode(rec):
-    """Settings from one record, or None if it is not a valid record."""
-    if len(rec) != REC or zlib.crc32(rec[:-4]) != struct.unpack('<I', rec[-4:])[0]:
+    """Settings from the record at the start of `rec` (bytes up to the end of its sector), or None."""
+    if len(rec) < SLOT:
         return None
     magic, seq, crc, ver, count, pad = struct.unpack('<IIIBBH', rec[:16])
-    width = 3 if ver == 3 else 2
-    if magic != MAGIC or ver not in (2, 3) or pad or count > (MAX_V3 if ver == 3 else MAX_PAIRS) or seq in (0, 0xFFFFFFFF):
+    if magic != MAGIC or ver not in (2, 3, 4):
+        return None
+    n = REC if ver == 4 else SLOT
+    width = 2 if ver == 2 else 3
+    rec = rec[:n]
+    if len(rec) != n or zlib.crc32(rec[:-4]) != struct.unpack('<I', rec[-4:])[0]:
+        return None
+    if pad or count > {2: MAX_PAIRS, 3: MAX_V3, 4: MAX_V4}[ver] or seq in (0, 0xFFFFFFFF):
         return None
     if any(rec[16 + width * count:-4]):
         return None
     params = {}
     for i in range(count):
-        pid, v = struct.unpack('<Bh' if ver == 3 else '<Bb', rec[16 + width * i:16 + width * (i + 1)])
+        pid, v = struct.unpack('<Bb' if ver == 2 else '<Bh', rec[16 + width * i:16 + width * (i + 1)])
         if not pid or pid in params:
             return None
         params[pid] = v
@@ -129,8 +145,10 @@ def decode(rec):
 
 def latest(area):
     best = None
-    for i in range(0, min(len(area), AREA), REC):
-        s = decode(area[i:i + REC])
+    for off in range(0, min(len(area), AREA) - SLOT + 1, SLOT):
+        if off % REC and area[off + 12] == 4:          # v4 records are 256-aligned
+            continue
+        s = decode(area[off:(off // SECTOR + 1) * SECTOR])
         if s and (best is None or s.seq > best.seq):
             best = s
     return best

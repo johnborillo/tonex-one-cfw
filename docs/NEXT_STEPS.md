@@ -1,3 +1,11 @@
+**Work in progress (2026-12-02, branch `eq-cab-ir`, [plan](2026-12-02-plan-eq-cab-ir.md)):**
+spring removed; CPU soak tooling (`deskkit/cpu_soak.py`) ready, the soak itself waits for the
+desk PC; settings records v4 (256 B, room for 78 values); EQ module (pre/post, low/high cut,
+10 bands) in the firmware and the app, host + QEMU verified, pedal checks pending; cab IRs
+(1024 taps, A/B or one amp with a stereo IR, saved in the bank's IR block) in the firmware and the
+app, host + QEMU verified, pedal checks pending. CPU: the IRs cost ~9% in two-amp mode (plan
+estimate ~3%); the owner keeps the full 1024 taps and that cost, and the soak at 85% has to pass.
+
 **Handed to Codex (2026-12-01):** reverb upgrades + faster/native app: 2026-12-01-codex-handoff-reverb-app.md (private working notes, not published).
 
 **Current focus: sound retune (2026-12-01).** The wider hall and less metallic spring are
@@ -13,14 +21,9 @@ were Mod 60%, rate 1.5×, low 1×; registry defaults remain 30%, 1×, 1×. Nothi
 the new firmware. Knobs/sliders were confirmed prompt; change-counter readback measured
 54.7 ms average / 94 ms maximum at the backend. See [NAM_APP.md](NAM_APP.md).
 
-**Awaiting explicit requests:** commit(s), then a slot A install with `flash_install.py`; no
-commits, flash writes, or pushes have been made. Current local prepared image:
-`/tmp/nam-a-reverb-retune.bin`, SHA256
-`fdb43950805a308421eb8354e89ab881fa0d9adfb000a6e8b507582cb8a09588`.
-The earlier `nam-a-hall-live.bin` is superseded. Installed firmware remains the version
-recorded in [FLASH_INSTALL_PLAN.md](FLASH_INSTALL_PLAN.md). After an approved install,
-verify a power cycle restores settings and update that installed hash. The desk kit's
-**Start NAM** still loads its older ELF; connect to the current RAM session for this trial.
+**Installed:** slot A = `fdb43950…` (hall modulation + low decay, app change counter), installed
+2026-12-01 and verified on power-up; see [FLASH_INSTALL_PLAN.md](FLASH_INSTALL_PLAN.md). The EQ and
+cab IR work above is RAM-tested only until its pedal checks pass and the owner approves an install.
 
 **Still to implement:** Part B Phase 2 native Tauri app in `app/`, live control first, then
 capture upload with Python byte-vector conformance, then calibration; Mac availability needs
@@ -79,6 +82,10 @@ current mode, so they come back after a power cycle without the PC.
   flash), then a supervised test on the pedal.
 
 ## 3. App catches up with the pedal
+**Status 2026-12-03: native Tauri app built** (`app/`, [app/README.md](../app/README.md)): signal-chain
+view, EQ with live before/after spectrum, cab IR pickers with response plots, drag-and-drop library,
+live pedal knobs. Spectrum firmware soaked and installed in slot A (2026-12-03); freeze and pedal save
+re-tested on it.
 **Status 2026-12-01: editor-style app built** (live per-amp bass/treble, read-back of knob tweaks,
 connects to the flash NAM, instant Save settings via the pedal's own log, Save amps also writes
 bass/treble). Real-flash self-save waits for the supervised test: [EDITOR.md](EDITOR.md).
@@ -157,8 +164,9 @@ noise gate / compressor (on the guitar input, before the amp).**
 IK's effects can't be ported: their firmware is encrypted, and copying it would be copyright
 infringement and block a public release. Writing our own is fine (standard DSP).
 Budget per 48 kHz block: stereo A2 ~77 %, mono A2 ~36 %.
-- **EQ** (more bands, parametric mid): biquads like the current bass/treble shelves, about
-  0.5-1 % each per channel. Cheap.
+- **EQ**: done 2026-12-02 (10 bands + low/high cut, pre or post; [EFFECTS.md](EFFECTS.md)).
+- **Cab IRs**: built 2026-12-02 (up to 1024 taps, no latency; [EFFECTS.md](EFFECTS.md)); pedal checks
+  and the CPU soak pending.
 - **Noise gate / compressor:** envelope follower + gain computer, about 1-3 %. A gate
   pre-amp (before NAM) is the most useful for high gain.
 - **Reverb:** a small Schroeder/FDN reverb fits in mono mode; in stereo there is ~20 % left,

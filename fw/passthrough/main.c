@@ -102,6 +102,10 @@ static int lpi2c_rdreg(LPI2C_Type *L, uint8_t addr, uint8_t reg) {
   L->MTDR = LPI2C_MTDR_CMD(0) | LPI2C_MTDR_DATA(reg);                          // TX reg index
   L->MTDR = LPI2C_MTDR_CMD(4) | LPI2C_MTDR_DATA((uint32_t)((addr << 1) | 1u)); // repeated START + addr(R)
   L->MTDR = LPI2C_MTDR_CMD(1) | LPI2C_MTDR_DATA(0);                            // RX 1 byte
+  // The TX FIFO holds 4 commands: a 5th write while it is full is lost, and before 2026-12-03 the
+  // STOP was, so every read ran to its loop timeout (~17 ms idle, 2-3 s per !Q at 85-90% DSP load).
+  for (uint32_t to = 0; (L->MFSR & LPI2C_MFSR_TXCOUNT_MASK) >= 4u && !(L->MSR & LPI2C_MSR_NDF_MASK)
+       && ++to < 400000u;) {}
   L->MTDR = LPI2C_MTDR_CMD(2);                                                 // STOP
   uint32_t to = 0; int val = -1;
   for (;;) {
@@ -115,6 +119,9 @@ static int lpi2c_rdreg(LPI2C_Type *L, uint8_t addr, uint8_t reg) {
   L->MSR = 0x00007F00u;
   return val;
 }
+#ifdef TONEX_DSP   /* WDOG1 service sequence (dsp_wdog_feed, defined later in dsp_transport.h) */
+#define CDC_WAIT_FEED() do { *(volatile uint16_t *)0x400B8002u = 0x5555u; *(volatile uint16_t *)0x400B8002u = 0xAAAAu; } while (0)
+#endif
 #include "eeprom_readonly.h"
 // ================= Milestone 3: SAI1 <-> AK4619 audio passthrough =================
 // IK's design (from snapshots): SAI1 is clock master. Audio PLL -> SAI1 clock root ->
@@ -126,7 +133,7 @@ static int lpi2c_rdreg(LPI2C_Type *L, uint8_t addr, uint8_t reg) {
 //   a/b/c/d/e/f = frame variants (see fmt[]), p = flip BCLK polarity, o = output on/off,
 //   1..8 = route input slot N to every output slot, 0 = straight slot-to-slot,
 //   g/] = louder, [ = quieter; l+06/l-12 = explicit gain, O0/O1 = output off/on,
-//   v18..v90 = paired DAC volume (0..-60 dB), z001..z120 = timeout minutes,
+//   v18..v90 = paired DAC volume (0..-60 dB), z001..z999 = timeout minutes,
 //   A/R = reapply verified board profile (muted), q = quit (reset to stock)
 #include "fsl_device_registers.h"
 #include "fsl_clock.h"
@@ -551,9 +558,13 @@ int main(void) {
 
   uint32_t last = 0, t0 = tusb_time_millis_api(); char ln[640];
   while (1) {
+#ifdef TONEX_DSP
+    dsp_loop_mark(0);
+#endif
     tud_task();
 #ifdef TONEX_DSP
     dsp_wdog_feed();
+    dsp_loop_mark(1);
 #endif
     static int armed = 0; static char pend = 0; static char wbuf[8]; static int wn = 0;
 #ifdef TONEX_A2_RUNTIME
@@ -566,6 +577,9 @@ int main(void) {
 #endif
     ) {
       char c = (char)tud_cdc_read_char(); int re = 0;
+#ifdef TONEX_DSP
+      dsp_loop_byte(c);
+#endif
 #ifdef TONEX_A2_RUNTIME
       if (dsp_upload_byte((uint8_t)c, &armed, &pend, &wn)) continue;
 #endif
@@ -605,7 +619,7 @@ int main(void) {
         }
         continue;
       }
-      if (pend == 'z') { // diagnostic timeout in minutes, 001..120; does not reset uptime
+      if (pend == 'z') { // diagnostic timeout in minutes, 001..999 (counted from boot); does not reset uptime
         wbuf[wn++] = c;
         if (wn == 3) {
           unsigned minutes = 0; bool valid = true;
@@ -613,7 +627,7 @@ int main(void) {
             if (wbuf[k] < '0' || wbuf[k] > '9') valid = false;
             else minutes = minutes * 10 + (unsigned)(wbuf[k] - '0');
           }
-          if (valid && minutes >= 1 && minutes <= 120) g_timeout_ms = minutes * 60000u;
+          if (valid && minutes >= 1 && minutes <= 999) g_timeout_ms = minutes * 60000u;
           pend = 0; armed = 0; wn = 0;
         }
         continue;
@@ -674,7 +688,7 @@ int main(void) {
           for (int i = 0; i < 20000; i++) { int v = (int)((QG[k].g->PSR & m) != 0); tog += (v != prev); prev = v; }
           TMR_Type *T = QP[k].t; unsigned ch = QP[k].ch;
           uint16_t c1 = T->CHANNEL[ch].CNTR; for (volatile int d = 0; d < 100; d++) {} uint16_t c2 = T->CHANNEL[ch].CNTR;
-          static char vl[200]; int n2 = snprintf(vl, sizeof vl,
+          __attribute__((section("NonCacheable"))) static char vl[200];  /* line buffers in OCRAM: DTCM image cap 0x1D000 */ int n2 = snprintf(vl, sizeof vl,
             "VERIFY %c toggles=%d level=%d cntr %u->%u ctrl=%04x sctrl=%04x comp1=%u enbl=%04x ccgr6=%08lx mux=%02lx\r\n",
             c, tog, prev, c1, c2, T->CHANNEL[ch].CTRL, T->CHANNEL[ch].SCTRL, T->CHANNEL[ch].COMP1, T->CHANNEL[0].ENBL,
             (unsigned long)CCM->CCGR6, (unsigned long)*(volatile uint32_t *)QP[k].mux);
@@ -750,7 +764,7 @@ int main(void) {
       if (c == 'n') {   // SNVS pads: mux/pad + GPIO5 regs
         CCM->CCGR1 |= (3u << 30);
         volatile uint32_t *sv = (volatile uint32_t *)0x400A8000u;
-        static char nl[200]; int n5 = snprintf(nl, sizeof nl, "SNVS mux %08lx %08lx %08lx pad %08lx %08lx %08lx GPIO5 DR=%08lx GDIR=%08lx PSR=%08lx\r\n",
+        __attribute__((section("NonCacheable"))) static char nl[200]; int n5 = snprintf(nl, sizeof nl, "SNVS mux %08lx %08lx %08lx pad %08lx %08lx %08lx GPIO5 DR=%08lx GDIR=%08lx PSR=%08lx\r\n",
           (unsigned long)sv[0], (unsigned long)sv[1], (unsigned long)sv[2], (unsigned long)sv[6], (unsigned long)sv[7], (unsigned long)sv[8],
           (unsigned long)GPIO5->DR, (unsigned long)GPIO5->GDIR, (unsigned long)GPIO5->PSR);
         tud_cdc_write(nl, (uint32_t)n5); tud_cdc_write_flush();
@@ -759,12 +773,12 @@ int main(void) {
       if (c == 'U') rails_softstart(400);                  // soft-start the analog rails (~0.4 s ramp)
       if (c == 'u') rails_softstart(1500);                 // slower ramp (~1.5 s)
       if (c == 'Q') {
-        static char ql[160]; int m = snprintf(ql, sizeof ql, "CODEC");
+        __attribute__((section("NonCacheable"))) static char ql[160]; int m = snprintf(ql, sizeof ql, "CODEC");
         for (int r = 0; r <= 0x14; r++) { int v = lpi2c_rdreg(LPI2C2, AK_ADDR, (uint8_t)r); m += snprintf(ql + m, sizeof ql - m, " %02x", v < 0 ? 0xEE : v); }
         m += snprintf(ql + m, sizeof ql - m, "\r\n"); tud_cdc_write(ql, (uint32_t)m); tud_cdc_write_flush();
       }
       if (c == 'I') {   // full codec register map 0x00-0x3F (0xEE = NACK/absent); 0x15+ keep stock's config
-        static char il[360]; int mi = snprintf(il, sizeof il, "CODECX");
+        __attribute__((section("NonCacheable"))) static char il[360]; int mi = snprintf(il, sizeof il, "CODECX");
         for (int r = 0; r <= 0x3F; r++) { int v = lpi2c_rdreg(LPI2C2, AK_ADDR, (uint8_t)r); mi += snprintf(il + mi, sizeof il - mi, " %02x", v < 0 ? 0xEE : v); }
         mi += snprintf(il + mi, sizeof il - mi, "\r\n"); tud_cdc_write(il, (uint32_t)mi); tud_cdc_write_flush();
       }
@@ -803,12 +817,18 @@ int main(void) {
     }
     uint32_t now = tusb_time_millis_api();
 #ifdef TONEX_DSP
+    dsp_loop_mark(2);
     dsp_meter_tick(now);   // optional 20 Hz UI meters (!sMT1), default off
     dsp_boot_tick(now);    // flash boot selector: clear the failed-start counter after 3 s
 #ifdef TONEX_A2_RUNTIME
     dsp_bank_tick(now);    // power-up amps: re-arm after a guard trip (max 5 per boot)
+    dsp_ir_tick();         // cab IRs: rebuild the spectra when the amps or IRs change
+    dsp_spx_tick(now);     // EQ view spectrum: one frame per editor request (!sSP1)
     dsp_ctl_tick(now);     // pedal knobs, ALT and footswitch (pedal mode / !sCT1)
 #endif
+#endif
+#ifdef TONEX_DSP
+    dsp_loop_mark(3);
 #endif
     if (now - last >= 500 && tud_cdc_connected()) {
       last = now;

@@ -1,6 +1,132 @@
-# Effects prototypes: stereo reverb, noise gate, compressor (2026-12-01)
+# Effects: stereo reverb, noise gate, compressor (2026-12-01), EQ and cab IRs (2026-12-02)
 
-## Current RAM trial: stronger hall and less metallic spring (2026-12-01)
+## Spring reverb removed (2026-12-02)
+
+The owner chose to remove the spring to free ITCM for cab IRs
+([plan](2026-12-02-plan-eq-cab-ir.md)). Gone: `fw/dsp/spring.h`, `spring_check.h`, the
+`!sVSP` lab check, the host/QEMU spring tests, `render_fx.py --spring`, and the app's
+Hall / Spring selector. `.itcm_bss` drops from 232,964 to **217,388 bytes** (15,576 bytes
+freed, ~43.5 KB of ITCM now free); `.text` (DTCM) shrinks by 2,136 bytes.
+
+Parameter **0x35 `rev_type` stays reserved** with range 0..0. A saved record with
+`rev_type = 1` restores 0 (the hall) and the rest of the record loads as before
+(`test_spring_save_loads_as_hall`). The firmware no longer reports or saves 0x35, and a
+live `!#350001` is refused. The sections below still mention the spring as history.
+
+## EQ spectrum analyzer (2026-12-03)
+
+`fw/dsp/spectrum.h` + `dsp_spx_*` in `dsp_transport.h`: two taps at the EQ's position (pre: the
+guitar after gate/compressor; post: the left/mono output after amp + IR), one just before the EQ
+and one just after it, written into two 8192-sample rings in NonCacheable OCRAM from the DSP
+interrupt (a store per sample; only while the app asks for frames). The analysis runs in the main
+loop on request: Hann window, 1024-point radix-2 FFT at full rate above 1.5 kHz and on a 23-tap
+FIR copy decimated by 4 below it, then 120 bins at 20·2^(i/12) Hz (the max of the FFT bins inside each
+1/24-octave edge, else the nearest bin).
+
+- `!sSP1`: send one frame (and start the taps); `!sSP0`: stop. Replies
+  `SPA seq=N pos=P eq=E <240 hex>` + `SPB seq=N <240 hex>` (byte = 2·(dBFS + 120)), or
+  `SPX none pos=P` when the taps have not filled yet. The app asks for ~10 frames/s only while the
+  EQ editor is open; nothing runs otherwise.
+- Cost: ~0.88 M instructions per frame in the main loop (QEMU, `fx_cost.py spectrum`), none in the
+  DSP interrupt besides the two stores.
+- **DTCM:** the image is now 0x1CFA8 of the 0x1D000 cap (88 bytes left); the console line buffers
+  moved to NonCacheable to make room. The next DTCM user must move something else out first.
+- Tests: `tools/tests/test_spectrum.py` (silence, sine level and placement, taps apart, EQ shape,
+  ring wrap, DC), `test_qemu_fx.py` (bit-identical on the M7). **Pedal:** RAM test, then a 25 min soak
+  with the analyzer streaming passed (90 % level, worst real block 85.85 %, every frame answered);
+  installed in slot A 2026-12-03 (`b4753daf…`), analyzer answers from flash.
+
+## EQ module (2026-12-02)
+
+`fw/dsp/geq.h`, one module: **low cut** (high-pass, 20-300 Hz), **10 bands** (ISO octaves 31 Hz to
+16 kHz, ±12 dB in 0.1 dB) and **high cut** (low-pass, 2-20 kHz), each cut 12 dB/oct with its own
+on/off. RBJ biquads in transposed direct form II: Butterworth cuts (Q 0.7071), peaking bands with
+Q 1.414 (about one octave). The 16 kHz band is a high shelf with its half-gain point at 11.3 kHz,
+because a 16 kHz peak at 48 kHz is squeezed against Nyquist by the bilinear transform: +12 dB on
+the slider gives +10.9 dB at 16 kHz, +11.9 dB at 20 kHz and +2.0 dB at 8 kHz. Coefficients are
+computed in thread mode with plain float math (`fx_sincos` added to `fx_math.h`; no libm) and
+double-buffered like the other effects.
+
+- **Position** (0x41): **pre** = mono, on the guitar input after gate/compressor, before both amps;
+  **post** (default) = per output channel after the amp(s) and their bass/treble, before the reverb
+  (one amp: one channel; the cab IR goes in front of it). Switching position or turning
+  the EQ on starts its filters from a clean state.
+- **Off = no code**, the block is untouched bit for bit; stages that are off or at 0 dB are skipped.
+  A stage switched in mid-stream starts clean.
+- Parameters: 0x40 on, 0x41 position, 0x42/0x43 low cut on/Hz, 0x44/0x45 high cut on/x100 Hz,
+  0x48-0x51 bands (0.1 dB). Saved with the other settings (settings records v4, EDITOR.md).
+
+| Check | Result |
+|---|---|
+| Response vs float64 reference (40 random settings + extremes, 20 Hz-20 kHz) | within 0.1 dB (where above -40 dB) |
+| Band centres 62 Hz-8 kHz at ±0.1/±6/±12 dB | within 0.05 dB (31 Hz: 0.1 dB) |
+| Cut corners at 20/80/300 Hz and 2/8/20 kHz | -3.01 dB ±0.1 |
+| Measured sine, 1 kHz band +6 dB | 6.00 ±0.05 dB |
+| Stability, all bands ±12 dB + both cuts at the ends | finite, rings down below 1e-6 within 2 s |
+| QEMU Cortex-M7, firmware flags -Os / -O3 | bit-identical to x86 |
+| Cost on QEMU, every stage on, two channels (post, stereo) | ~10,000 instructions/block (~2.5%) |
+| `!sVEQ` diagnostic CRC (host, any -O / FMA) | `c3676c76` (pedal: pending) |
+
+Pedal checks still to run (desk PC offline 2026-12-02): `kernel_lab.py --effects-only` (adds the
+`hall_max_eq_post` / `hall_max_eq_pre` cases and requires the EQ CRC) and
+`verify_pedal_settings.py` (EQ live edits, pre/post on your amps, save/restore through a v4
+record; RAM only).
+
+## Cab IRs (2026-12-02)
+
+`fw/dsp/ir_conv.h`: uniformly partitioned FFT convolution, **no added latency**. Up to **1024 taps**
+(21.3 ms at 48 kHz) = 32 partitions of 32 samples; each block does one 64-point real FFT (our own
+radix-2 code, interleaved twiddles, symmetric split; no CMSIS-DSP, no GPL), the spectral
+multiply-accumulate over the partitions, one inverse FFT and an overlap-add. Output =
+`dry × in + wet × IR(in)`. The IR spectra are built in thread mode (`irc_set`, scaled by 1/32 so the
+inverse FFT needs no extra pass).
+
+- **Routing** (`fw/passthrough/pedal_fx.h`): after the amp(s) and their bass/treble, before the
+  post EQ and the reverb. Two amps: IR A on the left (amp A), IR B on the right (amp B; the right
+  channel of a stereo IR). One amp: that amp's IR; a **stereo IR** makes the output stereo (the
+  same `g_fx_wide` switch-over as the reverb). An amp without an IR passes through unchanged.
+- **Changes are glitch-free in the safe direction:** when the amps, the mode or an IR change,
+  `dsp_ir_tick` (main loop) rebuilds the spectra while PendSV plays only the dry share (silence
+  at 100% wet) for those few blocks, then starts the convolution from a clean state.
+- **Parameters:** 0x58 on, 0x59 mix (% wet, default 100), 0x5A / 0x5B IR A / B level (0.1 dB,
+  -24..+12 dB). Saved with the other settings. Off = no code.
+- **Memory:** filters + states for two channels in ITCM, 34,064 bytes (`.itcm_bss` now 251,452 of 261,888
+  bytes, ~10 KB free). Time-domain IRs and the upload staging in OCRAM (thread mode only).
+- **Files** (`deskkit/ir_files.py`): WAV PCM 16/24/32-bit, float32, extensible; mono or stereo; any
+  rate (Kaiser-windowed resampler to 48 kHz). Leading silence trimmed (2 samples before the first
+  sample above -60 dB of the peak), cut to 1024 taps with a 64-sample fade-out, normalised to unit
+  energy (stereo: by the mean of both): one fixed level for every IR, no loudness matching beyond
+  that (the NAM native-level rule). Payload `NIR1`: 40-byte header (channels, taps, name) +
+  float32 taps (finite, |x| ≤ 8).
+- **Upload** (`fw/dsp/ir_store.h`): `!Ua` / `!Ub` + length + CRC-32 + payload (the byte after `U`
+  is a letter, so amp uploads with their digit are unaffected); reply `IRUPLOAD slot=a ready|ok|…`.
+  `!sUaA` / `!sUbA` commit, `!sUaX` / `!sUbX` clear; `!sULS` adds `IRSLOT {json}` lines. Every
+  refusal path tested, plus an ASan/UBSan fuzz run of the byte parser.
+- **Flash:** an IR block at bank offset +0x8000 (CAPTURE_BANK.md); the bank format itself is
+  unchanged, so v1 banks and older firmware keep working.
+
+| Check | Result |
+|---|---|
+| Partitioned vs direct FIR, float64 reference, 1024 taps | -133 dB error |
+| Impulse in | the IR out, from the first sample (no latency) |
+| QEMU Cortex-M7 vs x86 | bit-identical (`test_qemu_fx.py`, effect `ir`) |
+| Cost on QEMU, two channels at 1024 taps | **36,363 instructions/block (~9.1%)**; one partition ~16.2k |
+| `!sVIR` diagnostic CRC (host) | `e70fa0fc` (pedal: pending) |
+
+**CPU, the open question.** The plan estimated ~1.5% per channel; the real engine costs about
+4.5% per channel at 1024 taps (the per-block FFT pair and the 32-partition multiply-accumulate
+dominate; it went from 53k to 36.4k instructions while optimising). Two amps + every effect at its
+worst + both IRs is therefore about **69% + 2.5% (EQ) + 9% (IRs) ≈ 80%** on instruction counts, so
+the soak decides: a cap of 80% (85% passing) covers it. **Owner's decision (2026-12-02): keep the
+cost as it is and keep the full 1024 taps; no shorter IRs** (this replaces the plan's 512-tap
+fallback). One amp has lots of room.
+
+Pedal checks still to run (desk PC offline): `kernel_lab.py --effects-only` (adds
+`hall_max_eq_post_ir_stereo` and `hall_max_eq_post_ir_mono_amp_stereo_ir` with two 1024-tap IRs at
+80% wet, and requires the IR CRC), the CPU soak (now with both IRs), listening, and a bank with IRs
+loaded from RAM (`!sCBR`) before any flash write.
+
+## RAM trial: stronger hall and less metallic spring (2026-12-01)
 
 The user requested a stronger hall modulation range and a less metallic spring, approved
 trying both on the pedal, and confirmed **"Both are better"** after the RAM trial. This is the
@@ -38,8 +164,6 @@ active, 8 seconds per case:
 | Hall: Mod 0, low 1× | 66.41% | 67.27% |
 | Hall: Mod 100, rate 3×, low 1× | 67.29% | 68.12% |
 | Hall: Mod 100, rate 3×, low 2×, maximum decay/tone/wet | 67.92% | **68.76%** |
-| Spring: 2.5 s, Tone 4 kHz | 66.26% | 67.05% |
-| Spring: maximum decay/tone/wet | 66.26% | **67.08%** |
 
 All cases had zero late blocks, guard failures, RX errors and TX errors. Evidence:
 `captures/dsp/2026-12-01/reverb-retune/{four-line,two-line}.json`.
@@ -143,7 +267,6 @@ pedal (kernel_lab.py measures them with all effects on).
 | Stereo reverb | `fw/dsp/reverb.h` | pre-delay (0-40 ms) -> 4 Schroeder all-passes -> 8-line FDN (21-61 ms, mutually prime), per-line damping + RT60 gains, fast Walsh-Hadamard; L/R from orthogonal sign rows (wide even from one amp); dry untouched, wet added | 9.1k instructions (~2.3%); state 74 KB (ITCM) |
 | Noise gate | `fw/dsp/dynamics.h` | peak follower, open/close thresholds with hysteresis, hold, 1 ms open / set release, floor (range) | 1.0k (~0.25%) |
 | Compressor | `fw/dsp/dynamics.h` | feed-forward, soft knee, attack/release smoothing on gain reduction, makeup | 2.7k (~0.7%) |
-| Spring reverb | `fw/dsp/spring.h` | two springs (L/R, 33 / 39 ms transit), each 16 stretched first-order allpasses (K = 3, a = -0.72: the dispersion "chirp", 8 ms low-vs-high arrival spread) in a feedback loop with tone lowpass and decay gain, output highpass; after Valimaki, Parker & Abel (JAES 2010), our own code | 13.9k (~3.5%); state ~16 KB (ITCM) |
 All three together ~3.2% of the block. Placement: gate and compressor on the guitar input before
 the amp; reverb after the amp(s), stereo by default.
 
@@ -172,10 +295,3 @@ pedal's kernel -> stereo WAV. 2026-12-01 renders (git-ignored): `captures/confor
 - Parameters double-buffered like the EQ; the reverb state (74 KB) in ITCM; saved with the
   settings (on/off included). Editor: Effects panel. Pedal checks: verify_pedal_settings.py
   (switching, no SAI errors), kernel_lab.py (CPU with effects on). Next: your listening.
-
-## Spring reverb (2026-12-01, later)
-Reverb type selector (parameter 0x35: 0 hall, 1 spring; mix / decay / tone shared, no pre-delay).
-Verified: float64 reference -123.6 dB, RT60 1.008 / 2.487 / 5.021 s for 1 / 2.5 / 5 s, dispersion
-(group delay 57 ms at 100-200 Hz vs 48 ms at 3-12 kHz), L/R decorrelated, stable at 10 s, bit-identical
-x86 / Cortex-M7. 16 stages at a = -0.72 give the same 8 ms chirp as 24 at -0.62 for a third less CPU.
-On the pedal (RAM test): stereo + gate + compressor + spring 68.5% avg / 69.4% max, 0 late, 0 SAI errors.

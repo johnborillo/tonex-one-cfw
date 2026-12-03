@@ -1,0 +1,94 @@
+{
+  "args": {
+    "flashloader": "imxrt106x-flashloader.bin",
+    "fcfb": "fcfb.bin",
+    "stock_sector": "boot-sector-original.bin",
+    "image_a": "nam-a-spx.bin",
+    "image_b": "None",
+    "capture_bank": "None",
+    "boot_sector": "None",
+    "restore_stock": "False",
+    "known_sector": "[WindowsPath('boot-sector-nam-nam-default.bin'), WindowsPath('boot-sector-nam-tonex-default.bin')]",
+    "expect_tonex": "False",
+    "dry_run": "False",
+    "out_dir": "install-20261203-spx"
+  },
+  "steps": [
+    {
+      "step": "SNVS before",
+      "t": 8.48,
+      "lpgpr0": "0x0",
+      "lpgpr1": "0x0",
+      "lpgpr2": "0x0",
+      "lpgpr3": "0x5e1c0020"
+    },
+    {
+      "step": "flashloader ready (IK option words)",
+      "t": 12.97
+    },
+    {
+      "step": "dump before",
+      "t": 77.17,
+      "sha256": "ea468dce418a100b09c42307c632bd252197d96538189231a9af8eaad2cf2bab",
+      "fcfb_matches": true,
+      "live_boot_sector": "aba9306660138b33f8652e02a4b81c4ec8c78b1814cd53f770c46a66bcf2abe3",
+      "live_is_stock": false
+    },
+    {
+      "step": "image a written",
+      "t": 78.22,
+      "addr": "0x60fc0000",
+      "bytes": 102296,
+      "readback_ok": true,
+      "selector_accepts": true
+    },
+    {
+      "step": "dump after",
+      "t": 142.31,
+      "sha256": "d73724c2b23470bc8ee0777bf0f18fccebdee43dff535bfc6f017e24e62b7f52",
+      "equals_expected": false,
+      "changed_sectors": [
+        "0x60140000",
+        "0x60fc0000",
+        "0x60fc1000",
+        "0x60fc2000",
+        "0x60fc3000",
+        "0x60fc4000",
+        "0x60fc5000",
+        "0x60fc6000",
+        "0x60fc7000",
+        "0x60fc8000",
+        "0x60fc9000",
+        "0x60fca000",
+        "0x60fcb000",
+        "0x60fcc000",
+        "0x60fcd000",
+        "0x60fce000",
+        "0x60fcf000",
+        "0x60fd0000",
+        "0x60fd1000",
+        "0x60fd2000",
+        "0x60fd3000",
+        "0x60fd4000",
+        "0x60fd5000",
+        "0x60fd6000",
+        "0x60fd7000",
+        "0x60fd8000"
+      ],
+      "changed_count": 26
+    },
+    {
+      "step": "after-dump mismatch classified",
+      "t": 142.36,
+      "unstable_ik_sectors": [
+        "0x140000"
+      ],
+      "real_changes": []
+    },
+    {
+      "step": "reset",
+      "t": 142.36
+    }
+  ],
+  "passed": true
+}

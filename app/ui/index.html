@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ToneX One · NAM</title>
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="css/app.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><img src="img/icon.png" alt=""><div>ToneX One · NAM<small>Pedal editor</small></div></div>
+    <div class="pill" id="conn"><span class="dot" id="conndot"></span><span id="conntext">Looking for the pedal…</span></div>
+    <div class="spacer"></div>
+    <div class="seg" id="modeseg" role="radiogroup" aria-label="Amp mode">
+      <button data-mode="a" title="Amp A in both ears"><span class="sw" style="background:var(--c-a)"></span>Amp A</button>
+      <button data-mode="b" title="Amp B in both ears"><span class="sw" style="background:var(--c-b)"></span>Amp B</button>
+      <button data-mode="stereo" title="Amp A left, amp B right"><span class="sw" style="background:linear-gradient(90deg,var(--c-a) 50%,var(--c-b) 50%)"></span>A + B stereo</button>
+    </div>
+    <button class="toggle warnon" id="bypassbtn" title="Bypass: your clean guitar at the same level (ALT + footswitch on the pedal)"><span class="led"></span>Bypass</button>
+    <button class="toggle badon" id="mutebtn" title="Silence the pedal's outputs"><span class="led"></span>Mute</button>
+    <div class="spacer"></div>
+    <div class="savewrap" id="savewrap" title="">
+      <button class="btn primary" id="savebtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3"/><path d="M8 21v-7h8v7"/></svg>Save to pedal ▾</button>
+      <span class="savedot" title="Unsaved changes"></span>
+      <div class="menu" id="savemenu">
+        <button id="savequick"><b>Save settings</b><span>Instant. Mode, amp knobs and all effects, for the captures already on the pedal.</span></button>
+        <button id="savefull"><b>Save amps, cab IRs and settings…</b><span>Also stores the loaded captures and cab IRs so the pedal powers up with them (about 3 minutes).</span></button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="nav" aria-label="Pages">
+    <button class="navbtn on" data-page="rig" title="Signal chain and effects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="5" height="10" rx="1.5"/><rect x="9.5" y="7" width="5" height="10" rx="1.5"/><rect x="16.5" y="7" width="5" height="10" rx="1.5"/><path d="M7.5 12h2M14.5 12h2"/></svg>Rig</button>
+    <button class="navbtn" data-page="library" title="Captures and cab IRs on this PC"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h4v15H4zM10 5h4v15h-4z"/><path d="M16 5.8l3.8-1 3 14.4-3.8 1z"/></svg>Library</button>
+    <button class="navbtn" data-page="pedal" title="The pedal: knobs, saving, system, help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><circle cx="9" cy="7.5" r="1.6"/><circle cx="15" cy="7.5" r="1.6"/><circle cx="12" cy="16" r="2.6"/></svg>Pedal</button>
+  </nav>
+
+  <main class="main" id="main">
+    <section class="page on" id="page-rig">
+      <div class="banner" id="rigbanner"></div>
+      <div class="chainwrap">
+        <div class="chainhead"><b>Signal chain</b><span>Click a block to edit it · its light switches it on or off · drag the EQ before or after the amps</span></div>
+        <div class="chain" id="chain"></div>
+      </div>
+      <div class="editor" id="editor"></div>
+    </section>
+    <section class="page" id="page-library"></section>
+    <section class="page" id="page-pedal"></section>
+  </main>
+
+  <footer class="status" id="status">
+    <span id="busy"></span>
+    <span class="grow" id="smsg"></span>
+    <span id="sstats"></span>
+  </footer>
+</div>
+<div class="toasts" id="toasts"></div>
+<div class="modalbg" id="modalbg"><div class="modal" id="modal"></div></div>
+<input type="file" id="filepick" hidden multiple>
+</body>
+</html>

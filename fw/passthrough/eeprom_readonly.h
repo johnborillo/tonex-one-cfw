@@ -63,14 +63,39 @@ fail:
   return false;
 }
 
+/* Feeds the DSP image's watchdog while a line waits for USB room: one console pass can send
+ * several lines, each waiting up to 2 s when the host reads slowly, and at ~90% DSP load those
+ * waits added up past the 8 s watchdog (a reset seen in the CPU soak, 2026-12-02). */
+#ifndef CDC_WAIT_FEED
+#define CDC_WAIT_FEED() ((void)0)
+#endif
+/* After one line timed out the host is not reading: later lines are dropped at once unless they
+ * fit, so a pass that sends many lines waits 2 s once, not 2 s per line. */
+static bool g_cdc_stalled;
+/* Diagnostics (!sVST LOOP line): longest single send, timeouts, lines dropped while stalled. */
+static uint32_t g_cdc_send_max_ms, g_cdc_timeouts, g_cdc_drops;
+static bool eeprom_cdc_send_inner(const char *text, uint32_t length);
 static bool eeprom_cdc_send(const char *text, uint32_t length) {
+  uint32_t t = tusb_time_millis_api();
+  bool ok = eeprom_cdc_send_inner(text, length);
+  t = tusb_time_millis_api() - t;
+  if (t > g_cdc_send_max_ms) g_cdc_send_max_ms = t;
+  return ok;
+}
+static bool eeprom_cdc_send_inner(const char *text, uint32_t length) {
   uint32_t started = tusb_time_millis_api(), sent = 0;
+  if (g_cdc_stalled) {
+    tud_task();
+    if (tud_cdc_write_available() < length) { g_cdc_drops++; return false; }
+    g_cdc_stalled = false;                       /* the host drained the buffer again */
+  }
   while (sent < length) {
     tud_task();
+    CDC_WAIT_FEED();
     if (!tud_cdc_connected()) return false;
     sent += tud_cdc_write(text + sent, length - sent);
     tud_cdc_write_flush();
-    if ((uint32_t)(tusb_time_millis_api() - started) > 2000u) return false;
+    if ((uint32_t)(tusb_time_millis_api() - started) > 2000u) { g_cdc_stalled = true; g_cdc_timeouts++; return false; }
   }
   return true;
 }

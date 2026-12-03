@@ -46,6 +46,24 @@ The installer whitelist gained exactly `0x180000 + 0x10000`; everything else unc
 sha `26cf5892…`, built from the RAM-tested ELF `0dbce9df…`). The image installed by G6 does
 not load banks. First install = one run with `--image-a nam-a-bank.bin --capture-bank bank.bin`.
 
+## Cab IRs (2026-12-02)
+An optional **IR block at bank offset +0x8000** (`fw/dsp/ir_store.h`, `deskkit/ir_files.py`). The
+capture bank format is unchanged (still v1), so older banks load as before and older firmware
+ignores the block. Layout: a 32-byte header (`NIRB`, version 1, entry count, **the bank's header
+CRC**, entries length, two zero words, CRC of the first 28 bytes), then per IR: slot (0 A, 1 B),
+three zero bytes, payload length, the `NIR1` payload (the exact USB upload bytes) and a CRC over
+slot + length + payload. Up to two IRs (2 × 8,232 bytes at most); the block ends well before the
+settings area at +0xE000, and the gap after the captures must be erased (0xFF).
+- Loaded after the amps (`!sCBL` / power-up): both IR slots are cleared, then filled from the
+  block. A block for another bank (CRC), a bad header or entry leaves them empty: the amps still
+  play, without IRs. The `BANK` reply ends in `irs=ok|empty|header|bank|entry|none`.
+- Written by **Save amps to pedal** with the captures (`with_irs` before the settings record): the
+  same installer, the same whitelisted 64 KB range.
+- Tested on the host: Python builder ↔ C parser round trip; any single flipped byte anywhere in
+  the block is refused by both; a block for another bank, a slot other than A/B, a non-FF gap
+  and a bank too long for the block are refused; with no IRs the app's bank image has no block. Not yet on the pedal: an IR bank from RAM (`!sCBR`) first, then a
+  flash write only with the owner's go-ahead.
+
 ## Tested (no flash writes)
 - Host: Python builder ↔ C parser round trip, staging/commit, every CRC/NaN/mode/duplicate/range
   corruption, builder refusals, library → bank equals the app's upload bytes, app job command

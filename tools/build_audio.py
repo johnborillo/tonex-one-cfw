@@ -59,7 +59,7 @@ def main():
         for name in support:
             destination=example/name;destination.parent.mkdir(parents=True,exist_ok=True)
             shutil.copyfile(template/name,destination)
-    sources=[ROOT/'fw/passthrough'/name for name in ('main.c','board_audio.h','eeprom_readonly.h')]
+    sources=[ROOT/'fw/passthrough'/name for name in ('main.c','board_audio.h','eeprom_readonly.h','msc_disk.c')]
     if args.nam_bench:
         sources += [ROOT/'fw/dsp'/name for name in ('nam_lstm.h','nam_bench.h')]
         sources += [ROOT/'fw/dsp/_build/nam_fixture.h']
@@ -73,7 +73,7 @@ def main():
         sources += [ROOT/'fw/dsp/nam_lstm.h',ROOT/'fw/dsp/nam_synth.h',ROOT/'fw/dsp/_build/nam_fixture.h']
     runtime_a2 = args.dsp_a2 == Path('runtime')
     if runtime_a2:
-        sources += [ROOT/'fw/dsp/nam_a2.h',ROOT/'fw/dsp/a2_upload.h',ROOT/'fw/dsp/a2_bank.h',ROOT/'fw/dsp/pedal_controls.h',ROOT/'fw/dsp/pedal_settings.h',ROOT/'fw/dsp/pedal_params.h',ROOT/'fw/dsp/dynamics.h',ROOT/'fw/dsp/reverb.h',ROOT/'fw/dsp/reverb_check.h',ROOT/'fw/dsp/spring.h',ROOT/'fw/dsp/spring_check.h',ROOT/'fw/dsp/fx_math.h',ROOT/'fw/passthrough/a2_runtime.h']
+        sources += [ROOT/'fw/dsp/nam_a2.h',ROOT/'fw/dsp/a2_upload.h',ROOT/'fw/dsp/a2_bank.h',ROOT/'fw/dsp/pedal_controls.h',ROOT/'fw/dsp/pedal_settings.h',ROOT/'fw/dsp/pedal_params.h',ROOT/'fw/dsp/dynamics.h',ROOT/'fw/dsp/geq.h',ROOT/'fw/dsp/geq_check.h',ROOT/'fw/dsp/ir_conv.h',ROOT/'fw/dsp/ir_store.h',ROOT/'fw/dsp/ir_check.h',ROOT/'fw/dsp/reverb.h',ROOT/'fw/dsp/reverb_check.h',ROOT/'fw/dsp/fx_math.h',ROOT/'fw/dsp/spectrum.h',ROOT/'fw/passthrough/a2_runtime.h']
     elif args.dsp_a2:
         if args.dsp_a2.name!='nam_a2_model.h':parser.error('--dsp-a2 expects a nam_a2_model.h')
         sources += [ROOT/'fw/dsp/nam_a2.h',args.dsp_a2.resolve()]
