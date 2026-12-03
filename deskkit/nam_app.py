@@ -406,9 +406,15 @@ class Library:
 class Pedal:
     """Owns the CFW serial port. Jobs run one at a time on the worker thread."""
 
-    def __init__(self, library, elf, real_flash=None, lab=False):
+    def __init__(self, library, elf, real_flash=None, lab=False, lab_spectrum=False):
         self.library = library
         self.elf = elf
+        # --lab-spectrum (cpu_soak.py): keep the EQ analyzer running as the editor does (!sSP1
+        # ~10x/s, the next one when a frame arrives), counting frames; firmware without it ignores !sSP
+        self.lab_spectrum = lab_spectrum
+        self.spx = {'asked': 0, 'frames': 0, 'none': 0}
+        self.spx_t = 0.0
+        self.spx_outstanding = False
         self.lab = lab                         # --lab: /api/lab/console for test scripts (cpu_soak.py)
         self.real_flash = real_flash           # None = flash when the NAM runs from flash; False = test memory
         self.last_prm = 0.0
@@ -434,6 +440,8 @@ class Pedal:
         s['ir_library'] = self.library.list_irs()
         s['ir_assigned'] = {str(k): v for k, v in self.library.assigned_irs().items()}
         s['runtime'] = bool(s['slots'])          # runtime-slot firmware answers A2SLOT
+        if self.lab_spectrum:
+            s['lab_spectrum'] = dict(self.spx)
         return s
 
     def submit(self, name, fn, *args, live=False):
@@ -484,6 +492,9 @@ class Pedal:
         raw, self.pending = self.pending.split(b'\n', 1)
         line = raw.decode('ascii', errors='replace').strip()
         if line:
+            if self.lab_spectrum and line.startswith(('SPA ', 'SPX none')):
+                self.spx['frames' if line[2] == 'A' else 'none'] += 1
+                self.spx_outstanding = False
             self._line(line)
         return line or None
 
@@ -532,6 +543,13 @@ class Pedal:
             self.refresh_requested = False
             self.last_prm = time.monotonic()
             self._send('sPRM', 'sCTS')
+        if self.serial and self.lab_spectrum:
+            since = time.monotonic() - self.spx_t
+            if (not self.spx_outstanding and since > 0.09) or since > 1.5:
+                self.spx_t = time.monotonic()
+                self.spx_outstanding = True
+                self.spx['asked'] += 1
+                self._send('sSP1')
 
     def _run(self):
         last_detect = 0.0
@@ -1163,8 +1181,11 @@ def main():
                         help='Save settings goes to RAM test memory even when the NAM runs from flash')
     parser.add_argument('--lab', action='store_true',
                         help='enable /api/lab/console (allowlisted console tokens) for deskkit/cpu_soak.py')
+    parser.add_argument('--lab-spectrum', action='store_true',
+                        help='with --lab: keep the EQ analyzer streaming the whole time (cpu_soak.py --spectrum)')
     args = parser.parse_args()
-    pedal = Pedal(Library(args.library), args.elf, False if args.test_memory_saves else None, lab=args.lab)
+    pedal = Pedal(Library(args.library), args.elf, False if args.test_memory_saves else None, lab=args.lab,
+                  lab_spectrum=args.lab and args.lab_spectrum)
     pedal.start()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(pedal, HERE / 'nam_app.html'))
     server.daemon_threads = True            # open event streams do not block Ctrl+C

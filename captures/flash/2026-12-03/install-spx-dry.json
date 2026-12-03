@@ -1,0 +1,42 @@
+{
+  "args": {
+    "flashloader": "imxrt106x-flashloader.bin",
+    "fcfb": "fcfb.bin",
+    "stock_sector": "boot-sector-original.bin",
+    "image_a": "nam-a-spx.bin",
+    "image_b": "None",
+    "capture_bank": "None",
+    "boot_sector": "None",
+    "restore_stock": "False",
+    "known_sector": "[WindowsPath('boot-sector-nam-nam-default.bin'), WindowsPath('boot-sector-nam-tonex-default.bin')]",
+    "expect_tonex": "False",
+    "dry_run": "True",
+    "out_dir": "install-20261203-spx-dry"
+  },
+  "steps": [
+    {
+      "step": "SNVS before",
+      "t": 8.66,
+      "lpgpr0": "0x0",
+      "lpgpr1": "0x0",
+      "lpgpr2": "0x0",
+      "lpgpr3": "0x5e1c0020"
+    },
+    {
+      "step": "flashloader ready (IK option words)",
+      "t": 13.2
+    },
+    {
+      "step": "dump before",
+      "t": 77.34,
+      "sha256": "6778c0ce4e5808aba87a10e7adbb79dbfbc70f3ab68303b7890dbbc259848bf5",
+      "fcfb_matches": true,
+      "live_boot_sector": "aba9306660138b33f8652e02a4b81c4ec8c78b1814cd53f770c46a66bcf2abe3",
+      "live_is_stock": false
+    },
+    {
+      "step": "dry run: stop before any write",
+      "t": 77.34
+    }
+  ]
+}

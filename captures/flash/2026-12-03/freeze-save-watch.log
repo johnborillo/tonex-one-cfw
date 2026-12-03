@@ -1,0 +1,33 @@
+18:19:18 watch start 40.0 min
+18:19:18 connected COM4
+18:19:18 PRM 01=2 02=0 10=0 11=55 12=30 13=0 18=0 19=-10 1a=0 1b=0 20=0 21=-60 22=-40 28=1 29=-24 2a=4 2b=3 30=1 31=-14 32=45 36=30 37=10 38=10 33=12 34=32 40=0 41=1 42=0 43=80 44=0 45=80 48=0 49=0 4a=0 4b=0 4c=0 4d=0 4e=0 4f=0 50=0 51=0 58=0 59=100 5a=0 5b=0
+18:19:18 CTL on=1 layer=0 knobs=2437/1845/2795/1856 vol=-3dB/10 drive=0 bass=7 treble=0 ampA=0/55/30/0 ampB=0/-10/0/0 mode=2 bypass=0 fs=0 alt=0 live=1111 frozen=0
+18:19:18 uptime_ms=5082572
+18:20:18 CTL on=1 layer=0 knobs=2437/1845/2795/1856 vol=-3dB/10 drive=0 bass=7 treble=0 ampA=0/55/30/0 ampB=0/-10/0/0 mode=2 bypass=0 fs=0 alt=0 live=1111 frozen=1
+18:20:33 CTL on=1 layer=0 knobs=3292/2395/930/3552 vol=-3dB/10 drive=0 bass=7 treble=0 ampA=0/55/30/0 ampB=0/-10/0/0 mode=3 bypass=0 fs=0 alt=0 live=1111 frozen=1
+18:20:49 CTL on=1 layer=0 knobs=3292/2395/930/4094 vol=-3dB/10 drive=0 bass=7 treble=0 ampA=0/55/30/0 ampB=0/-10/0/0 mode=3 bypass=0 fs=0 alt=1 live=0000 frozen=0
+18:21:18 CTL on=1 layer=1 knobs=2554/4093/1025/4094 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/0 ampB=0/-10/0/0 mode=3 bypass=0 fs=0 alt=0 live=0000 frozen=0
+18:21:21 CTL on=1 layer=2 knobs=2554/4093/1025/4094 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/0 ampB=0/-10/0/0 mode=3 bypass=0 fs=0 alt=0 live=0000 frozen=0
+18:21:22 CTL on=1 layer=0 knobs=2554/4093/1025/4094 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/0 ampB=0/-10/0/0 mode=3 bypass=0 fs=0 alt=0 live=1100 frozen=0
+18:21:23 CTL on=1 layer=0 knobs=2554/4093/1025/4094 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/0 ampB=0/-10/0/0 mode=1 bypass=0 fs=0 alt=0 live=1100 frozen=0
+18:21:26 CTL on=1 layer=0 knobs=2554/4093/1025/4094 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/0 ampB=0/-10/0/0 mode=2 bypass=0 fs=0 alt=0 live=1100 frozen=0
+18:21:28 CTL on=1 layer=0 knobs=2554/4093/1025/4094 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/0 ampB=0/-10/0/0 mode=3 bypass=0 fs=0 alt=0 live=1100 frozen=0
+18:21:30 CTL on=1 layer=0 knobs=2554/4093/1025/4094 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/0 ampB=0/-10/0/0 mode=1 bypass=0 fs=0 alt=0 live=1100 frozen=0
+18:21:44 CTL on=1 layer=1 knobs=2554/4093/1025/2246 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/0 ampB=0/-10/0/0 mode=1 bypass=0 fs=0 alt=0 live=0001 frozen=0
+18:21:45 CTL on=1 layer=1 knobs=2554/4093/1025/3114 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/60 ampB=0/-10/0/0 mode=1 bypass=0 fs=0 alt=0 live=0001 frozen=0
+18:21:46 CTL on=1 layer=1 knobs=2554/4093/1025/4093 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/120 ampB=0/-10/0/0 mode=1 bypass=0 fs=0 alt=0 live=0001 frozen=0
+18:21:50 CTL on=1 layer=0 knobs=2554/4093/1025/4093 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/120 ampB=0/-10/0/0 mode=1 bypass=0 fs=0 alt=0 live=1100 frozen=0
+18:21:53 CTL on=1 layer=0 knobs=2554/4093/1025/4093 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/120 ampB=0/-10/0/0 mode=2 bypass=0 fs=0 alt=0 live=1100 frozen=0
+18:21:54 CTL on=1 layer=0 knobs=2554/4093/1025/4093 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/120 ampB=0/-10/0/0 mode=3 bypass=0 fs=0 alt=0 live=1100 frozen=0
+18:21:55 CTL on=1 layer=0 knobs=2554/4093/1025/4093 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/120 ampB=0/-10/0/0 mode=1 bypass=0 fs=0 alt=0 live=1100 frozen=0
+18:21:58 CTL on=1 layer=0 knobs=2554/4093/1025/4093 vol=3dB/10 drive=24 bass=7 treble=0 ampA=0/55/30/120 ampB=0/-10/0/0 mode=2 bypass=0 fs=0 alt=0 live=1100 frozen=0
+18:22:08 disconnected: ClearCommError failed (PermissionError(13, 'The device does not recognize the co
+18:22:11 disconnected: could not open port 'COM4': FileNotFoundError(2, 'The system cannot find the fil
+18:22:12 connected COM4
+18:22:12 uptime_ms=71
+18:22:12 PRM 01=2 02=0 10=0 11=55 12=30 13=120 18=0 19=-10 1a=0 1b=0 20=0 21=-60 22=-40 28=1 29=-24 2a=4 2b=3 30=1 31=-14 32=45 36=30 37=10 38=10 33=12 34=32 40=0 41=1 42=0 43=80 44=0 45=80 48=0 49=0 4a=0 4b=0 4c=0 4d=0 4e=0 4f=0 50=0 51=0 58=0 59=100 5a=0 5b=0
+18:22:12 CTL on=1 layer=0 knobs=2558/4094/1028/4094 vol=-595dB/10 drive=24 bass=-11 treble=24 ampA=0/55/30/120 ampB=0/-10/0/0 mode=2 bypass=0 fs=0 alt=0 live=1111 frozen=0
+18:22:16 CTL on=1 layer=2 knobs=2558/4094/1028/4094 vol=3dB/10 drive=24 bass=-11 treble=24 ampA=0/55/30/120 ampB=0/-10/0/0 mode=2 bypass=0 fs=0 alt=0 live=0000 frozen=0
+18:22:17 CTL on=1 layer=0 knobs=2558/4094/1028/4094 vol=3dB/10 drive=24 bass=-11 treble=24 ampA=0/55/30/120 ampB=0/-10/0/0 mode=2 bypass=0 fs=0 alt=0 live=1111 frozen=0
+18:22:17 CTL on=1 layer=0 knobs=2558/4094/1028/4094 vol=3dB/10 drive=24 bass=-11 treble=24 ampA=0/55/30/120 ampB=0/-10/0/0 mode=3 bypass=0 fs=0 alt=0 live=1111 frozen=0
+18:22:18 CTL on=1 layer=0 knobs=2558/4094/1028/4094 vol=3dB/10 drive=24 bass=-11 treble=24 ampA=0/55/30/120 ampB=0/-10/0/0 mode=1 bypass=0 fs=0 alt=0 live=1111 frozen=0

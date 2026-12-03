@@ -1,3 +1,13 @@
+**Update (2026-12-03): slot A = `b4753daf…`** (ELF `bdf1e27d…`, branch `eq-cab-ir`, uncommitted): 10-band EQ
+(pre/post), cab IRs (two 1024-tap slots), EQ spectrum analyzer (`!sSP1`). Before install: RAM test + 25 min soak with
+the analyzer streaming (90% level and the edit run passed, worst real block 85.85%, `deskkit/soak-runs/spx-1`).
+Install passed (dry run, then readback ok, selector accepts, real changes none; IK 0x140000 unstable as always);
+boots NAM from flash (`SEL pedal=1`), bank amps A/B and saved settings restored, analyzer answers from flash.
+Note: a `--dry-run` leaves the pedal in the flashloader (15a2:0073); `blhost reset` boots it before the real run.
+Pedal tests on this install (`captures/flash/2026-12-03/freeze-save-watch.log`, read-only `deskkit/pedal_watch.py`):
+freeze (ALT 3 s) ignored knob moves, ALT taps did nothing, the footswitch still changed mode; unfreeze put all
+knobs in pickup (`live=0000`). ALT + footswitch 2 s saved to flash (flash record seq 2 → 3); after a USB replug
+(`uptime_ms=71`) amp A treble +12 dB came back, unfrozen, not bypassed, master knobs at their physical positions.
 **Update (2026-12-01, late night): slot A = `fdb43950…`** (commit `95f88d4`): hall modulation + low
 decay, reworked spring, MTR `chg=` change counter for the app. Install passed (readback ok, no real
 changes); boots NAM from flash, saved settings v3 restored (new 0x36-0x38 at defaults), tx=0, guard=0.

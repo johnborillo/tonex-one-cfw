@@ -218,6 +218,7 @@ def main():
     ap.add_argument('--sample-seconds', type=float, default=10.0)
     ap.add_argument('--port', type=int, default=8799)
     ap.add_argument('--no-load', action='store_true', help='use an already RAM-loaded image')
+    ap.add_argument('--spectrum', action='store_true', help='the app keeps the EQ analyzer streaming (~10 frames/s) throughout')
     a = ap.parse_args()
     levels = [int(v) for v in a.levels.split(',')]
     a.output_dir.mkdir(parents=True, exist_ok=False)
@@ -240,7 +241,7 @@ def main():
             s.write(''.join('!' + t for t in tokens).encode())
             return loader.read_for(s, wait)
         send('O0', '~48', wait=2.5)
-        send('l-18', 'z120', 's+00', 'r0', 'm1', wait=0.8)
+        send('l-18', 'z999', 's+00', 'r0', 'm1', wait=0.8)       # RAM auto-reset after 999 min from boot (a full soak is > 2 h)
         send('sNOR', wait=1.0)                                 # ROM NOR driver for flash READS (no write)
         bank = send('sCBL', wait=3.0)
         m = re.search(r'BANK src=flash result=(\w+) mode=(\d+) count=(\d+)', bank)
@@ -258,6 +259,7 @@ def main():
     # 2. the desktop app, polling as usual; this script reads its event stream like the page
     app_log = (a.output_dir / 'app.log').open('w')
     proc = subprocess.Popen([sys.executable, str(HERE / 'nam_app.py'), '--lab', '--no-browser', '--test-memory-saves',
+                             *(['--lab-spectrum'] if a.spectrum else []),
                              '--port', str(a.port), '--library', str(a.output_dir / 'library')],
                             stdout=app_log, stderr=subprocess.STDOUT, cwd=str(HERE))
     app = App(a.port)
@@ -290,6 +292,11 @@ def main():
             except Exception as error:                         # the app lost the pedal: a failure
                 x = {'dropped': str(error)}
             x.update(t=round(time.time(), 1), run=run, events=app.events)
+            if a.spectrum:
+                try:
+                    x['spectrum'] = app.get('/api/state').get('lab_spectrum')
+                except OSError:
+                    pass
             samples_file.write(json.dumps(x) + '\n'); samples_file.flush()
             return x
 
@@ -332,6 +339,8 @@ def main():
                 xs.append(sample(name))
             j = judge(xs, k, (level - 3) / 100 * DEADLINE)
             j.update(level=level, padding_kcycles=k, app_events=app.events)
+            if a.spectrum:
+                j['spectrum'] = xs[-1].get('spectrum')
             if edits:
                 j.update(edits=n, saves=saves, edit_errors=edit_errors[:10])
                 if edit_errors or not saves:
