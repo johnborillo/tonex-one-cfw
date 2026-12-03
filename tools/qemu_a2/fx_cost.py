@@ -2,7 +2,7 @@
 """Effects on QEMU's Cortex-M7: bit-exact against the x86 build and instructions per 32-frame
 stereo block, at the firmware's -Os and with an -O3 wrapper.
     python3 tools/qemu_a2/fx_cost.py reverb [--plugin icount.so]
-Effects: reverb, geq, ir, gate, comp (see EFFECTS below)."""
+Effects: reverb, geq, ir, gate, comp, spectrum (the EQ view analyser; see EFFECTS below)."""
 import argparse, os, random, struct, subprocess, sys, tempfile
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -34,6 +34,14 @@ EFFECTS = {
     'comp': ('#include "dynamics.h"\nstatic dyn_comp_params P; static dyn_comp_state S;\n'
              '#define FX_INIT() do { dyn_comp_set(&P, -24.0f, 4.0f, 6.0f, 5.0f, 120.0f, 6.0f, 48000.0f); dyn_comp_reset(&S); } while (0)\n'
              '#define FX_PROCESS(l, r, n) dyn_comp_process(&P, &S, l, n)\n'),
+    'spectrum': ('#include "spectrum.h"\nstatic float RA[SPX_RING], RB[SPX_RING]; static spx_work W; static uint32_t E; static uint8_t BA[SPX_BINS], BB[SPX_BINS];\n'
+                 # the EQ view analyser (not audio): taps fed per block, a frame every 2048 samples; the frame's bytes
+                 # (FNV-1a hash + bins packed 3 per float) replace that block's output, so x86 vs M7 compares them
+                 'static void spx_pack(float *l, float *r) { uint32_t h = 2166136261u; for (unsigned i = 0; i < SPX_BINS; i++) { h = (h ^ BA[i]) * 16777619u; h = (h ^ BB[i]) * 16777619u; }\n'
+                 '  l[0] = (float)(h & 0xFFFFu); r[0] = (float)(h >> 16); for (unsigned k = 1; k < 32u; k++) { l[k] = (float)(BA[k - 1u] + 256u * BA[k + 30u] + 65536u * BA[k + 61u]); r[k] = (float)(BB[k - 1u] + 256u * BB[k + 30u] + 65536u * BB[k + 61u]); } }\n'
+                 '#define FX_INIT() do { E = 0; } while (0)\n'
+                 '#define FX_PROCESS(l, r, n) do { for (unsigned i_ = 0; i_ < (n); i_++) { RA[E & (SPX_RING - 1u)] = (l)[i_]; RB[E & (SPX_RING - 1u)] = (r)[i_]; E++; } '
+                 'if (E >= SPX_SPAN && E % 2048u == 0u) { spx_analyse(RA, RB, E, &W, BA, BB); spx_pack(l, r); } } while (0)\n'),
 }
 X86 = r'''#include <stdio.h>
 #include "fx_select.h"
@@ -83,7 +91,7 @@ def main():
             if a.plugin:
                 nm = subprocess.run(['arm-none-eabi-nm', '-S', str(elf)], capture_output=True, text=True).stdout
                 rng = [(int(x.split()[0], 16), int(x.split()[1], 16)) for x in nm.splitlines()
-                       if len(x.split()) == 4 and (x.split()[3] == 'fx_block' or x.split()[3].startswith(('rv_', 'dyn_', 'fx_', 'geq_', 'irc_')))]
+                       if len(x.split()) == 4 and (x.split()[3] == 'fx_block' or x.split()[3].startswith(('rv_', 'dyn_', 'fx_', 'geq_', 'irc_', 'spx_')))]
                 ins = sum(run.hot_insns(D / 'ic.txt', lo, lo + sz) for lo, sz in rng) / calls   # effect code wherever it landed
                 line += f', {ins:.0f} instructions per stereo 32-frame block ({ins / 4000:.2f}% of 400k cycles at ~1 IPC)'
             print(line, flush=True)

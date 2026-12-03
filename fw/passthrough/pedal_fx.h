@@ -22,6 +22,7 @@
 #include "geq.h"
 #include "ir_store.h"
 #include "reverb.h"
+#include "spectrum.h"
 
 static volatile bool g_gate_on, g_comp_on, g_rev_on;
 static dyn_gate_params g_gate_p[2]; static dyn_comp_params g_comp_p[2]; static rv_params g_rev_p[2];
@@ -49,6 +50,15 @@ static uint32_t g_ir_key = 0xFFFFFFFFu;  /* routing the spectra were built for *
 static unsigned g_ir_amp[2];             /* which amp's level each channel uses */
 static unsigned g_ir_playing;            /* IR slots in use (bit 0 A, bit 1 B), for !sULS */
 static float g_fx_in[DSP_BLOCK_FRAMES];
+/* Spectrum for the editor's EQ view (fw/dsp/spectrum.h, 2026-12-03): tap 0 before the EQ, tap 1
+ * after it, wherever the EQ sits (pre: the guitar input after gate/compressor; post: the left or
+ * mono output after the amp and cab IR). Fed only while the editor asks (g_spx_on); copies only. */
+__attribute__((section("NonCacheable"))) static float g_spx_ring[2][SPX_RING];
+static volatile bool g_spx_on;
+static volatile uint32_t g_spx_w;        /* samples written per tap (PendSV only) */
+static inline void dsp_spx_put(unsigned tap, const float *x) {
+  memcpy(&g_spx_ring[tap][g_spx_w & (SPX_RING - 1u)], x, DSP_BLOCK_FRAMES * sizeof(float));   /* never wraps: 32 | SPX_RING */
+}
 static volatile int g_fx_wide;           /* SAI: right word from the second output channel */
 static unsigned g_fx_wide_count;         /* PendSV: consecutive blocks with the second channel written */
 
@@ -122,12 +132,17 @@ static void dsp_fx_enable(unsigned which, bool on) {
 
 /* PendSV: the model's input block, or the original pointer when gate, compressor and pre EQ are off */
 static const float *dsp_fx_input(const float *raw) {
-  const bool eq = g_geq_on && g_geq_pos == 0u;
-  if (!g_gate_on && !g_comp_on && !eq) return raw;
+  const bool eq = g_geq_on && g_geq_pos == 0u, spx = g_spx_on && g_geq_pos == 0u;
+  if (!g_gate_on && !g_comp_on && !eq) {
+    if (spx) { dsp_spx_put(0, raw); dsp_spx_put(1, raw); g_spx_w += DSP_BLOCK_FRAMES; }
+    return raw;
+  }
   memcpy(g_fx_in, raw, sizeof g_fx_in);
   if (g_gate_on) dyn_gate_process(&g_gate_p[g_gate_cur & 1u], &g_gate_s, g_fx_in, g_fx_in, DSP_BLOCK_FRAMES);
   if (g_comp_on) dyn_comp_process(&g_comp_p[g_comp_cur & 1u], &g_comp_s, g_fx_in, DSP_BLOCK_FRAMES);
+  if (spx) dsp_spx_put(0, g_fx_in);
   if (eq) geq_process(&g_geq_p[g_geq_cur & 1u], &g_geq_s[0], g_fx_in, DSP_BLOCK_FRAMES);
+  if (spx) { dsp_spx_put(1, g_fx_in); g_spx_w += DSP_BLOCK_FRAMES; }
   return g_fx_in;
 }
 /* PendSV, after DC blocker + bass/treble: cab IR, post EQ, then reverb on out (and out2) */
@@ -150,11 +165,14 @@ static void dsp_fx_output(unsigned idx) {
       if (two_amps) for (unsigned k = 0; k < DSP_BLOCK_FRAMES; k++) r[k] *= g[3];
     }
   }
+  const bool spx = g_spx_on && g_geq_pos == 1u;
+  if (spx) dsp_spx_put(0, g_ring.out[idx]);
   if (g_geq_on && g_geq_pos == 1u) {                    /* one amp: out only (out2 is copied from it below) */
     const geq_params *q = &g_geq_p[g_geq_cur & 1u];
     geq_process(q, &g_geq_s[1], g_ring.out[idx], DSP_BLOCK_FRAMES);
     if (own2) geq_process(q, &g_geq_s[2], g_ring.out2[idx], DSP_BLOCK_FRAMES);
   }
+  if (spx) { dsp_spx_put(1, g_ring.out[idx]); g_spx_w += DSP_BLOCK_FRAMES; }
   const bool want_wide = g_rev_on || ir_wide;
   if (g_rev_on || (!two_amps && (ir_wide || g_fx_wide_count))) {
     if (!own2) memcpy(g_ring.out2[idx], g_ring.out[idx], sizeof g_ring.out2[idx]);   /* mono amp -> both sides */

@@ -13,6 +13,29 @@ Parameter **0x35 `rev_type` stays reserved** with range 0..0. A saved record wit
 (`test_spring_save_loads_as_hall`). The firmware no longer reports or saves 0x35, and a
 live `!#350001` is refused. The sections below still mention the spring as history.
 
+## EQ spectrum analyzer (2026-12-03)
+
+`fw/dsp/spectrum.h` + `dsp_spx_*` in `dsp_transport.h`: two taps at the EQ's position (pre: the
+guitar after gate/compressor; post: the left/mono output after amp + IR), one just before the EQ
+and one just after it, written into two 8192-sample rings in NonCacheable OCRAM from the DSP
+interrupt (a store per sample; only while the app asks for frames). The analysis runs in the main
+loop on request: Hann window, 1024-point radix-2 FFT at full rate above 1.5 kHz and on a 23-tap
+FIR copy decimated by 4 below it, then 120 bins at 20·2^(i/12) Hz (the max of the FFT bins inside each
+1/24-octave edge, else the nearest bin).
+
+- `!sSP1`: send one frame (and start the taps); `!sSP0`: stop. Replies
+  `SPA seq=N pos=P eq=E <240 hex>` + `SPB seq=N <240 hex>` (byte = 2·(dBFS + 120)), or
+  `SPX none pos=P` when the taps have not filled yet. The app asks for ~10 frames/s only while the
+  EQ editor is open; nothing runs otherwise.
+- Cost: ~0.88 M instructions per frame in the main loop (QEMU, `fx_cost.py spectrum`), none in the
+  DSP interrupt besides the two stores.
+- **DTCM:** the image is now 0x1CFA8 of the 0x1D000 cap (88 bytes left); the console line buffers
+  moved to NonCacheable to make room. The next DTCM user must move something else out first.
+- Tests: `tools/tests/test_spectrum.py` (silence, sine level and placement, taps apart, EQ shape,
+  ring wrap, DC), `test_qemu_fx.py` (bit-identical on the M7). **Pedal:** RAM test, then a 25 min soak
+  with the analyzer streaming passed (90 % level, worst real block 85.85 %, every frame answered);
+  installed in slot A 2026-12-03 (`b4753daf…`), analyzer answers from flash.
+
 ## EQ module (2026-12-02)
 
 `fw/dsp/geq.h`, one module: **low cut** (high-pass, 20-300 Hz), **10 bands** (ISO octaves 31 Hz to
