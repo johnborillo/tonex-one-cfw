@@ -26,8 +26,8 @@ export function createMock(q) {
   const S = {
     device: dev, message: dev === 'nam' ? 'NAM firmware connected' : dev === 'tonex' ? 'Stock ToneX firmware running' : 'Pedal not found on USB',
     busy: null, error: null, meters: {}, firmware_spectrum: true, firmware_irs: true,
-    dsp: { cpu: 87.4, rate: 48000, late: 0, mode: 'a2', stereo: true, pedal_mode: true, nam_model: 'a2lite' },
-    audio: { firmware: 'fdb43950', fifo_errors: 0, input_gain_db: 6, out: 'ON', uptime_ms: 3723000 },
+    dsp: { cpu: 68.6, rate: 48000, late: 0, mode: 'a2', stereo: true, pedal_mode: true, nam_model: 'a2lite' },
+    audio: { firmware: 'b4753daf', fifo_errors: 0, input_gain_db: 6, out: 'ON', uptime_ms: 3723000 },
     ui: { mode: 'stereo', bypass: false, muted: false, output_db: 0, trim_db: 0 },
     calibration: {}, params, pedal_save: { op: 'F', save: '0', seq: '12' }, master: { on: true, layer: 0, frozen: false, volume_db: 0, drive_db: 0, bass_db: 1, treble_db: -0.5 },
     slots: { 0: { slot: 0, valid: true, active: true, name: 'Plexi Crunch 1968' }, 1: { slot: 1, valid: true, active: true, name: 'Dumble ODS Clean' } },

@@ -16,6 +16,15 @@ A native Windows app for the NAM firmware on the ToneX One. It replaces the Pyth
 
 ## Using it
 
+![Rig page](../docs/app/rig.png)
+
+| EQ | Library | Pedal |
+|---|---|---|
+| ![EQ page](../docs/app/eq.png) | ![Library page](../docs/app/library.png) | ![Pedal page](../docs/app/pedal.png) |
+
+To retake these: serve `app/ui` (above) and screenshot `?sel=amp`, `?sel=eq` (a 1440×1190 window),
+`?page=library` and `?page=pedal` at 1440×900.
+
 | Page | What's there |
 |---|---|
 | **Rig** | The signal chain as a pedalboard: Input → Gate → Comp → [EQ] → Amp A/B → Cab A/B → [EQ] → Reverb → Output. Click a block to edit it below; its light switches it on or off; drag the EQ block to move it before or after the amps. Amps in standby (mode A or B) are dimmed. |

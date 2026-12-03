@@ -1,7 +1,7 @@
 # ToneX One NAM: pedal cheatsheet
 
-Everything on this page is on your pedal (firmware installed 2026-12-01).
-The effects (gate, compressor, reverb) are set from the desktop app; the pedal's own controls are below.
+Everything on this page is on your pedal (firmware installed 2026-12-03).
+The effects (gate, compressor, EQ, cab IRs, reverb) are set from the desktop app; the pedal's own controls are below.
 
 ---
 
@@ -94,12 +94,12 @@ total), and total drive = master drive + the amp's drive. A good routine:
 ## What gets saved (ALT + footswitch 2 s, or Save settings in the app)
 
 **Saved:** the mode (A / B / Stereo) · each amp's level, drive, bass, treble · the effects
-(gate, compressor, reverb: on/off and their settings).
+(gate, compressor, EQ, cab IR on/off/mix/levels, reverb: on/off and their settings).
 
 **Not saved:** the normal-layer knobs (they're wherever the knobs are) · bypass (every power-up
 starts active) · freeze (every power-up starts unfrozen).
 
-Saving takes about 1 ms and never interrupts the sound. Captures themselves are stored with
+Saving takes about 1 ms and never interrupts the sound. Captures and cab IR files are stored with
 **Save amps to pedal** in the app (about 3 minutes).
 
 ---
@@ -128,5 +128,5 @@ bypassed; the volume fades in briefly.
 ---
 
 ## Not on the pedal (app only)
-Loading and removing captures, the gate / compressor / reverb (hall), input
+Loading and removing captures and cab IRs, the gate / compressor / EQ / reverb (hall), input
 calibration, and **Save amps to pedal**.

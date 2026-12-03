@@ -18,10 +18,13 @@ design goal is that nothing here can brick the pedal (see Recovery), but there i
   - two amps: A, B, or stereo with A left and B right.
 - Matches desktop NAM (A2-Lite) to −126…−132 dB, i.e. numerically the same sound.
   See [docs/NAM_CONFORMANCE.md](docs/NAM_CONFORMANCE.md).
-- Powers up into your amps and settings with no computer attached.
+- Powers up into your amps, cab IRs and settings with no computer attached.
 
 **Effects** (our own, all optional and off by default)
 - Noise gate and compressor before the amp.
+- **10-band EQ** with low cut and high cut, placed before or after the amps.
+- **Cab IRs**: one per amp, the full 1024 taps, with no added latency. Load a mono or stereo
+  WAV at any sample rate; a stereo IR makes a single amp stereo.
 - After the amp, stereo reverb: a modulated **hall** with separate low decay.
 - See [docs/EFFECTS.md](docs/EFFECTS.md).
 
@@ -34,15 +37,30 @@ design goal is that nothing here can brick the pedal (see Recovery), but there i
 - Footswitch held 5 s: ToneX.
 - Cheatsheet: [docs/GESTURES.md](docs/GESTURES.md).
 
-**Desktop editor** (`deskkit/nam_app.py`, a small local web app)
-- Live edits of every parameter.
-- Instant saves to the pedal, with no reflashing.
-- Capture library and **Save amps to pedal**.
-- See [docs/EDITOR.md](docs/EDITOR.md).
+**Desktop apps** (both share one library of captures and IRs)
+- **ToneX NAM** (`app/`, native Windows app): the signal chain as a pedalboard, an EQ with a live
+  before/after spectrum streamed from the pedal, cab IR pickers with their frequency response,
+  drag-and-drop library, and the pedal's own knobs live. No prebuilt download yet: build it from
+  `app/` ([app/README.md](app/README.md)).
+- **Python editor** (`deskkit/nam_app.py`, a small local web app, any OS): the same live editing,
+  plus **Start NAM** for test runs from RAM. See [docs/EDITOR.md](docs/EDITOR.md) and
+  [docs/NAM_APP.md](docs/NAM_APP.md).
+- Both: live edits of every parameter, instant **Save settings** (no reflashing), and **Save amps
+  to pedal**, which stores captures, cab IRs and settings in flash (about 3 minutes).
+
+![The native app's Rig page: the signal chain from input through gate, compressor, amps A and B with
+their cabs, EQ and reverb to the output, with amp A and B's settings below](docs/app/rig.png)
+
+| EQ with the pedal's live spectrum | Library of captures and cab IRs | Pedal page |
+|---|---|---|
+| ![EQ page](docs/app/eq.png) | ![Library page](docs/app/library.png) | ![Pedal page](docs/app/pedal.png) |
+
+*Screenshots use the app's built-in demo pedal (`app/ui/js/mock.js`), so the names and numbers are
+examples.*
 
 Not supported:
 - Other NAM architectures: standard WaveNet and A2-Full are too heavy for the pedal's 600 MHz Cortex-M7.
-- IR loading.
+- Delay (not yet).
 - IK's own effects.
 
 ## Hardware and firmware
@@ -51,6 +69,7 @@ Not supported:
   An IK firmware update rewrites the boot header. The pedal then boots ToneX only until you
   reinstall; nothing breaks.
 - A computer with USB (Windows, macOS or Linux) and Python 3.10+ (`pip install spsdk pyserial`).
+  The native app is Windows 10/11 only; the Python tools and editor run anywhere.
 
 ## Install (summary)
 Full procedure and the safety gates behind it: [docs/FLASH_INSTALL_PLAN.md](docs/FLASH_INSTALL_PLAN.md).
@@ -63,10 +82,11 @@ Full procedure and the safety gates behind it: [docs/FLASH_INSTALL_PLAN.md](docs
 3. **Install:** `deskkit/flash_install.py` writes only the boot selector sector, the NAM image
    slot and the capture bank. These ranges are whitelisted, read back and compared. IK's code
    and data areas are never written.
-4. **Add captures:** load them in the app and press **Save amps to pedal**.
+4. **Add captures and cab IRs:** load them in either app and press **Save amps to pedal**.
 
 ## Undo
-- **ToneX for one session:** "Back to ToneX" in the app, or hold the footswitch 5 s.
+- **ToneX for one session:** "Switch to ToneX" in the native app (Pedal page), "Back to ToneX"
+  in the Python editor, or hold the footswitch 5 s.
 - **ToneX as the default again:** `flash_install.py --boot-sector boot-sector-nam-tonex-default.bin`.
 - **Stock boot header:** `flash_install.py --restore-stock`. The installer never writes IK's
   code or data, so this returns the pedal to stock behaviour. The unused NAM slots and bank
@@ -87,6 +107,8 @@ Full procedure and the safety gates behind it: [docs/FLASH_INSTALL_PLAN.md](docs
 - Build: `python3 tools/build_audio.py --dsp-a2 --output X.elf`.
 - Builds are reproducible: the same sources give the same image hash.
 - Host tests: `python3 -m unittest discover -s tools/tests -p 'test_*.py'`.
+- Desktop app: Rust + Tauri, cross-compiled for Windows from Linux; see [app/README.md](app/README.md).
+  Its tests: `cargo test -p tonex-core` (in `app/`) and `tools/tests/test_app_conformance.py`.
 
 ## How it was done
 
@@ -188,8 +210,12 @@ verified on the pedal before anything touched flash:
   data are never written. See [docs/FLASH_INSTALL_PLAN.md](docs/FLASH_INSTALL_PLAN.md).
 - **The pedal's controls**, from the pin map: knob ADCs, LEDs, footswitch and ALT.
   There's also a **settings log** in flash that survives power cuts at any byte.
-- **Our own effects** (gate, compressor, modulated hall), bit-exact between host and pedal.
-- **A desktop editor:** live editing, instant saves, a capture library.
+- **Our own effects** (gate, compressor, 10-band EQ, cab IR convolution, modulated hall),
+  bit-exact between host and pedal.
+- **An EQ spectrum analyzer:** on request, the pedal sends the app the spectrum just before and
+  just after the EQ.
+- **Two desktop editors:** a native Windows app (Rust/Tauri) and the Python web app, both with
+  live editing, instant saves and a library of captures and IRs.
 
 Throughout, the pedal stayed on a desk PC and was driven remotely from a build server, with the
 logic analyzer next to it. Every flash write was preceded by a backup and followed by a full
