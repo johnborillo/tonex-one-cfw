@@ -420,6 +420,7 @@ class Pedal:
         self.last_prm = 0.0
         self.state = new_state()
         self.state_lock = threading.Lock()
+        self.prm_asked = False
         self.jobs = queue.Queue()
         self.live_jobs = queue.Queue()
         self.refresh_requested = False
@@ -518,6 +519,7 @@ class Pedal:
             return False
         self.serial = serial.Serial(port, 115200, timeout=0.01, write_timeout=5)
         self.serial.dtr = True
+        self.prm_asked = False
         return True
 
     def _detect(self):
@@ -624,6 +626,7 @@ class Pedal:
         self._ui(mode=None, bypass=False, muted=True, output_db=0.0, trim_db=0.0)
         with self.state_lock:
             self.state['calibration'] = {}
+            self.state['params'] = {}                # new image: its own registry (asked before the restore)
         self._set(device='nam', message='NAM firmware running (muted)')
         restored = []
         for slot, capture_id in sorted(self.library.assigned().items()):
@@ -725,10 +728,11 @@ class Pedal:
         if slot not in (0, 1):
             raise ValueError('slot must be A or B')
         entry = self.library.get(capture_id)
+        amp = self._amp_tokens(slot, entry.get('input_db', 0.0), entry.get('output_db', 0.0))   # check before uploading
         blob, metadata, _ = convert_model(self.library.raw(capture_id), entry['name'], entry['name'])
         self._client().add(slot, blob, metadata)
         self.library.assign(slot, capture_id)
-        self._send(*self._amp_tokens(slot, entry.get('input_db', 0.0), entry.get('output_db', 0.0)))
+        self._send(*amp)
         if self._params_ok():
             self._send(*self._eq_tokens(slot, entry.get('bass_db', 0.0), entry.get('treble_db', 0.0)))
         self._client().slots()
@@ -830,8 +834,21 @@ class Pedal:
         import pedal_settings as ps
         return self._wait(lambda l: l.startswith('PRM') and all(ps.parse_prm(l).get(k) == v for k, v in expected.items()), seconds)
 
+    def _ensure_params(self, seconds=1.5):
+        """Ask for the registry once if it has not arrived yet (right after a RAM load or connect),
+        so drive/level go in 0.1 dB steps instead of falling back to the half-dB commands."""
+        if self._params_ok() or not self.serial or self.prm_asked:
+            return
+        self.prm_asked = True                        # once per connection: no wait per load on old firmware
+        self._send('sPRM')
+        try:
+            self._wait(lambda l: l.startswith('PRM'), seconds)
+        except TimeoutError:
+            pass                                     # older firmware without the registry
+
     def _amp_tokens(self, slot, input_db, output_db):
         """Drive / level: registry (0.1 dB) when the firmware has it, else the half-dB commands."""
+        self._ensure_params()
         if not self._params_ok():
             return amp_tokens(slot, input_db, output_db)
         import pedal_settings as ps

@@ -430,13 +430,13 @@ class AppWithFakePedalTest(unittest.TestCase):
         upload = self.pedal.submit('Uploading capture', self.pedal.job_load_slot, 0, entry['id'])
         self.pedal.start()
         try:
-            self.assertTrue(entered.wait(1))
+            self.assertTrue(entered.wait(3))          # firmware without the registry: asked once first (1.5 s)
             live = self.pedal.submit('Setting', self.pedal.job_param, 'rev_mod', 60, live=True)
             with self.assertRaisesRegex(ValueError, 'Busy uploading'):
                 live.result(0.1)
         finally:
             release.set()
-        upload.result(3)
+        upload.result(5)
         # The fake accepts a frame only after checking its full payload CRC, then commits it.
         self.assertEqual(self.fake.slots[0]['name'], 'Slow upload')
         self.assertFalse(self.fake.inbuf)
@@ -504,6 +504,25 @@ class AppWithFakePedalTest(unittest.TestCase):
         self.assertEqual(self.lib.assigned(), {0: a['id']})
         with self.assertRaises(ValueError):
             self.pedal.job_mode('b')
+
+    def test_load_before_registry_arrives_uses_tenths(self):
+        # Start NAM / fresh connect: the registry has not been read yet. A capture saved at 0.1 dB
+        # steps (native app) must still load, via the registry, not the half-dB fallback.
+        self.fake.enable_registry()
+        self.assertFalse(self.pedal._params_ok())
+        a = self.lib.add(a2_capture('Amp A'), 'a.nam')
+        self.lib.set_amp(a['id'], input_db=4.1, output_db=0.9)
+        self.pedal.job_load_slot(0, a['id'], select=False)
+        self.assertEqual((self.fake.registry[0x11], self.fake.registry[0x10]), (41, 9))
+        self.assertIsNotNone(self.fake.slots[0])
+
+    def test_load_on_firmware_without_registry_rejects_tenths_before_upload(self):
+        a = self.lib.add(a2_capture('Amp A'), 'a.nam')
+        self.lib.set_amp(a['id'], input_db=4.1)
+        with self.assertRaises(ValueError):
+            self.pedal.job_load_slot(0, a['id'], select=False)
+        self.assertNotIn(b'!U0', b''.join(self.fake.writes))     # nothing uploaded
+        self.assertIsNone(self.lib.assigned().get(0))
 
     def test_editor_bass_treble_params_readback_and_quick_save(self):
         self.fake.enable_registry(); self.fake.pedal_mode = True

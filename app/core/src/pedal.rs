@@ -153,27 +153,7 @@ impl Pedal {
         let live_blocked = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
         let shared = Arc::new(Mutex::new(state::new_state()));
-        let mut w = Worker {
-            q: queues.clone(),
-            live_blocked: live_blocked.clone(),
-            stop: stop.clone(),
-            lib: library.clone(),
-            sink,
-            connector,
-            link: None,
-            pending: Vec::new(),
-            st: state::new_state(),
-            shared: shared.clone(),
-            dirty: true,
-            last_state: Instant::now() - Duration::from_secs(1),
-            last_meters: Instant::now() - Duration::from_secs(1),
-            meters_dirty: false,
-            refresh: false,
-            last_prm: Instant::now(),
-            last_chg: None,
-            spx: Spx::default(),
-            real_flash: None,
-        };
+        let mut w = Worker::new(queues.clone(), live_blocked.clone(), stop.clone(), library.clone(), sink, connector, shared.clone());
         std::thread::Builder::new().name("pedal".into()).spawn(move || w.run()).expect("pedal thread");
         Pedal { queues, live_blocked, stop, library, shared }
     }
@@ -254,6 +234,8 @@ struct Worker {
     last_chg: Option<u64>,
     spx: Spx,
     real_flash: Option<bool>,
+    /// asked for the registry before a load on this connection (once: firmware without it never answers)
+    prm_asked: bool,
 }
 
 fn hexbytes(s: &str) -> Option<Vec<u8>> {
@@ -264,6 +246,39 @@ fn hexbytes(s: &str) -> Option<Vec<u8>> {
 }
 
 impl Worker {
+    fn new(
+        q: Arc<(Mutex<Queues>, std::sync::Condvar)>,
+        live_blocked: Arc<AtomicBool>,
+        stop: Arc<AtomicBool>,
+        lib: Arc<Library>,
+        sink: Arc<dyn Sink>,
+        connector: Box<dyn Connector>,
+        shared: Arc<Mutex<Value>>,
+    ) -> Worker {
+        Worker {
+            q,
+            live_blocked,
+            stop,
+            lib,
+            sink,
+            connector,
+            link: None,
+            pending: Vec::new(),
+            st: state::new_state(),
+            shared,
+            dirty: true,
+            last_state: Instant::now() - Duration::from_secs(1),
+            last_meters: Instant::now() - Duration::from_secs(1),
+            meters_dirty: false,
+            refresh: false,
+            last_prm: Instant::now(),
+            last_chg: None,
+            spx: Spx::default(),
+            real_flash: None,
+            prm_asked: false,
+        }
+    }
+
     fn run(&mut self) {
         let mut last_detect = Instant::now() - Duration::from_secs(5);
         while !self.stop.load(Ordering::SeqCst) {
@@ -376,6 +391,7 @@ impl Worker {
                 Ok(l) => {
                     self.link = Some(l);
                     self.st = state::new_state();
+                    self.prm_asked = false;
                     self.set_device("nam", "NAM firmware connected");
                     let _ = self.send(&["sULS", "sMT1", "Q", "sPRM", "sBTS", "sCTS"]);
                 }
@@ -510,6 +526,29 @@ impl Worker {
 
     fn params_ok(&self) -> bool {
         self.st["params"].as_object().map_or(false, |o| !o.is_empty())
+    }
+
+    /// Drive/level go in 0.1 dB steps through the registry. Right after connecting its list may not
+    /// have arrived yet: ask once and wait for it instead of falling back to the half-dB commands.
+    fn ensure_params(&mut self, secs: f64) {
+        if self.params_ok() || self.prm_asked || self.link.is_none() {
+            return;
+        }
+        self.prm_asked = true;
+        if self.send(&["sPRM"]).is_ok() {
+            let _ = self.wait(secs, |l| l.starts_with("PRM"));
+        }
+    }
+
+    /// drive/level/bass/treble tokens for a load: registry when the firmware has it, else half-dB drive/level
+    fn load_amp_tokens(&mut self, slot: usize, entry: &serde_json::Map<String, Value>) -> Result<Vec<String>, String> {
+        self.ensure_params(1.5);
+        let g = |k: &str| Library::amp_value(entry, k);
+        if self.params_ok() {
+            self.amp_tokens(slot, g("input_db"), g("output_db"), g("bass_db"), g("treble_db"))
+        } else {
+            Ok(legacy_amp_tokens(slot, g("input_db"), g("output_db"))?.to_vec())
+        }
     }
 
     fn need_params(&self) -> Result<(), String> {
@@ -781,6 +820,7 @@ impl Worker {
             return Err("the pedal is not connected (NAM firmware not found on USB)".into());
         }
         let entry = self.lib.get(id)?;
+        let amp = self.load_amp_tokens(slot, &entry)?; // checked before uploading anything
         let name = entry.get("name").and_then(Value::as_str).unwrap_or("capture").to_string();
         let c = capture::convert_model(&self.lib.raw(id)?, &name, Some(&name), None)?;
         self.slots()?; // runtime-slot firmware (old images used U/u for other things)
@@ -788,15 +828,8 @@ impl Worker {
         self.frame(slot, &c.metadata, 'u')?;
         self.action(slot, 'A')?;
         self.lib.assign(slot, Some(id))?;
-        let g = |k: &str| Library::amp_value(&entry, k);
-        if self.params_ok() {
-            let toks = self.amp_tokens(slot, g("input_db"), g("output_db"), g("bass_db"), g("treble_db"))?;
-            let refs: Vec<&str> = toks.iter().map(String::as_str).collect();
-            self.send(&refs)?;
-        } else {
-            let t = legacy_amp_tokens(slot, g("input_db"), g("output_db"))?;
-            self.send(&[&t[0], &t[1]])?;
-        }
+        let refs: Vec<&str> = amp.iter().map(String::as_str).collect();
+        self.send(&refs)?;
         self.slots()?;
         self.st["captures_changed"] = json!(true);
         if self.st["ui"]["mode"].is_null() && self.params_ok() {
@@ -1062,5 +1095,95 @@ mod tests {
         assert_eq!(output_tokens(4.0).unwrap(), ["l-12".to_string(), "v1c".to_string()]);
         assert_eq!(legacy_amp_tokens(1, 0.0, -1.5).unwrap(), ["sF30".to_string(), "sH2d".to_string()]);
         assert_eq!(recommend_gain(-20.0, 0).unwrap(), 12);
+    }
+
+    /// fake console: answers !sPRM with `prm` (None = firmware without the registry), counts the asks
+    struct FakeLink {
+        prm: Option<&'static str>,
+        out: Vec<u8>,
+        asks: Arc<Mutex<usize>>,
+    }
+    impl Read for FakeLink {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.out.len().min(b.len());
+            b[..n].copy_from_slice(&self.out[..n]);
+            self.out.drain(..n);
+            Ok(n)
+        }
+    }
+    impl Write for FakeLink {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            if String::from_utf8_lossy(b).contains("!sPRM") {
+                *self.asks.lock().unwrap() += 1;
+                if let Some(p) = self.prm {
+                    self.out.extend_from_slice(format!("{p}\r\n").as_bytes());
+                }
+            }
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Link for FakeLink {
+        fn set_dtr(&mut self, _: bool) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    struct NoUsb;
+    impl Connector for NoUsb {
+        fn scan(&mut self) -> Option<u16> {
+            None
+        }
+        fn open(&mut self) -> Result<Box<dyn Link>, String> {
+            Err("none".into())
+        }
+    }
+    struct NoSink;
+    impl Sink for NoSink {
+        fn state(&self, _: &Value) {}
+        fn meters(&self, _: &Value) {}
+        fn spectrum(&self, _: &Value) {}
+    }
+
+    fn worker(prm: Option<&'static str>, tag: &str) -> (Worker, Arc<Mutex<usize>>) {
+        let dir = std::env::temp_dir().join(format!("tonex-core-test-{tag}-{}", std::process::id()));
+        let lib = Arc::new(Library::open(&dir).unwrap());
+        let q = Arc::new((Mutex::new(Queues { live: VecDeque::new(), jobs: VecDeque::new() }), std::sync::Condvar::new()));
+        let shared = Arc::new(Mutex::new(state::new_state()));
+        let mut w = Worker::new(q, Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), lib, Arc::new(NoSink), Box::new(NoUsb), shared);
+        let asks = Arc::new(Mutex::new(0));
+        w.link = Some(Box::new(FakeLink { prm, out: Vec::new(), asks: asks.clone() }));
+        (w, asks)
+    }
+
+    #[test]
+    fn load_before_registry_arrives_uses_tenths() {
+        // Right after connecting, before the PRM answer: a capture saved at 0.1 dB steps still loads.
+        let (mut w, asks) = worker(Some("PRM 01=2 02=0 10=0 11=0 12=0 13=0 18=0 19=0 1a=0 1b=0"), "prm");
+        let mut e = serde_json::Map::new();
+        e.insert("input_db".into(), json!(4.1));
+        e.insert("output_db".into(), json!(0.9));
+        let t = w.load_amp_tokens(0, &e).unwrap();
+        assert_eq!(t[0], params::set_token(0x11, 41).unwrap()); // a_drive +4.1 dB
+        assert_eq!(t[1], params::set_token(0x10, 9).unwrap()); // a_level +0.9 dB
+        assert_eq!(*asks.lock().unwrap(), 1);
+        w.load_amp_tokens(1, &e).unwrap();
+        assert_eq!(*asks.lock().unwrap(), 1); // known now: not asked again
+    }
+
+    #[test]
+    fn firmware_without_registry_is_asked_once() {
+        let (mut w, asks) = worker(None, "noprm");
+        let mut e = serde_json::Map::new();
+        e.insert("input_db".into(), json!(-1.5));
+        let t0 = Instant::now();
+        assert_eq!(w.load_amp_tokens(1, &e).unwrap(), vec!["sF2d".to_string(), "sH30".to_string()]);
+        assert!(t0.elapsed() >= Duration::from_millis(1400));
+        let t1 = Instant::now();
+        e.insert("input_db".into(), json!(4.1));
+        assert!(w.load_amp_tokens(1, &e).is_err()); // half-dB commands cannot take 0.1 dB steps
+        assert!(t1.elapsed() < Duration::from_millis(200)); // no second wait
+        assert_eq!(*asks.lock().unwrap(), 1);
     }
 }
