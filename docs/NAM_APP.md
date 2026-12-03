@@ -6,6 +6,25 @@ localhost only). Double-click **`NAM App.bat`** in the desk kit (`%USERPROFILE%\
 The app connects to installed NAM firmware or a RAM test session. Unplugging after a RAM test
 returns to the installed firmware.
 
+## Native app (Tauri, 2026-12-03)
+
+`app/` is a native Windows editor with the same pedal protocol and file formats (Rust, checked
+byte for byte against the desk kit by `tools/tests/test_app_conformance.py`); see
+[app/README.md](../app/README.md). The Python app stays as it is; both use the same library.
+
+- **Rig page:** the signal chain as a pedalboard (Input → Gate → Comp → [EQ] → Amp A/B → Cab A/B →
+  [EQ] → Reverb → Output). Lanes A and B show which amp is playing in each mode; each effect's
+  light switches it; the EQ block is dragged before or after the amps (0x41).
+- **EQ analyzer:** the firmware streams two 120-bin spectra (1/12 octave, 20 Hz-19 kHz) taken
+  just before and just after the EQ, wherever it sits (`!sSP1`, see EFFECTS.md). The app draws
+  the input in grey, the output in blue and the EQ curve (same biquads as `geq.h`) on top, with
+  draggable band dots, painting across bands, LC/HC handles and faders.
+- **Compressor / gate:** live transfer curve with your playing as a dot, gain reduction, gate
+  open/closed against its threshold. **Cab IRs:** picker and frequency response for each cab.
+- **Library:** drag and drop `.nam` / `.wav` anywhere. **Pedal page:** the pedal's knobs live
+  (layer, freeze), the two saves, system info, the GESTURES cheatsheet.
+- Not ported: *Start NAM* (RAM test loads stay with `desk_load.py`).
+
 ## Live state and hall controls (2026-12-01)
 
 The latest combined RAM trial includes the wider two-line hall and retuned spring; the

@@ -82,6 +82,10 @@ current mode, so they come back after a power cycle without the PC.
   flash), then a supervised test on the pedal.
 
 ## 3. App catches up with the pedal
+**Status 2026-12-03: native Tauri app built** (`app/`, [app/README.md](../app/README.md)): signal-chain
+view, EQ with live before/after spectrum, cab IR pickers with response plots, drag-and-drop library,
+live pedal knobs. Spectrum firmware soaked and installed in slot A (2026-12-03); freeze and pedal save
+re-tested on it.
 **Status 2026-12-01: editor-style app built** (live per-amp bass/treble, read-back of knob tweaks,
 connects to the flash NAM, instant Save settings via the pedal's own log, Save amps also writes
 bass/treble). Real-flash self-save waits for the supervised test: [EDITOR.md](EDITOR.md).
