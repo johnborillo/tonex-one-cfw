@@ -1,7 +1,8 @@
 """The native app (app/core, Rust) against the Python desk kit: capture upload payloads, cab IR
 payloads (WAV parsing, resampling, trimming, normalising), the Save amps bank image and the
 console tokens must be byte-identical, and both must refuse the same inputs.
-Skipped where cargo is missing (PATH or /data-storage/toolchains/cargo)."""
+Uses cargo from PATH as it is set up (CI, a normal rustup install); else the build server's toolchain
+in /data-storage/toolchains (or TONEX_TOOLCHAINS). Skipped where neither exists."""
 import json
 import math
 import os
@@ -23,8 +24,21 @@ import nam_app  # noqa: E402
 import pedal_settings as ps  # noqa: E402
 from test_prepare_a2_model import a2_model  # noqa: E402
 
-CARGO_HOME = Path(os.environ.get('CARGO_HOME', '/data-storage/toolchains/cargo'))
-CARGO = shutil.which('cargo') or (str(CARGO_HOME / 'bin/cargo') if (CARGO_HOME / 'bin/cargo').exists() else None)
+def _cargo():
+    """-> (cargo, env): the one on PATH with the environment untouched, else the build server's own
+    toolchain (rustup kept outside $HOME) with CARGO_HOME / RUSTUP_HOME pointing at it."""
+    found = shutil.which('cargo')
+    if found:
+        return found, None
+    tools = Path(os.environ.get('TONEX_TOOLCHAINS', '/data-storage/toolchains'))
+    if not (tools / 'cargo/bin/cargo').exists():
+        return None, None
+    env = dict(os.environ, CARGO_HOME=str(tools / 'cargo'), RUSTUP_HOME=str(tools / 'rustup'))
+    env['PATH'] = str(tools / 'cargo/bin') + os.pathsep + env.get('PATH', '')
+    return str(tools / 'cargo/bin/cargo'), env
+
+
+CARGO, CARGO_ENV = _cargo()
 
 
 def wav(chans, rate, kind='int16'):
@@ -50,9 +64,7 @@ def cab(n, seed, delay=0, decay=0.004):
 class AppConformance(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        env = dict(os.environ, CARGO_HOME=str(CARGO_HOME), RUSTUP_HOME=os.environ.get('RUSTUP_HOME', '/data-storage/toolchains/rustup'))
-        env['PATH'] = str(CARGO_HOME / 'bin') + os.pathsep + env.get('PATH', '')
-        subprocess.run([CARGO, 'build', '-q', '--release', '-p', 'tonex-core', '--bin', 'tonex-conform'], cwd=ROOT / 'app', env=env, check=True, timeout=1200)
+        subprocess.run([CARGO, 'build', '-q', '--release', '-p', 'tonex-core', '--bin', 'tonex-conform'], cwd=ROOT / 'app', env=CARGO_ENV, check=True, timeout=1200)
         cls.exe = ROOT / 'app/target/release/tonex-conform'
         cls.tmp = tempfile.TemporaryDirectory()
         cls.d = Path(cls.tmp.name)
