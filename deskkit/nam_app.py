@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """ToneX One NAM desktop app: local helper + browser UI (http://127.0.0.1:8765).
 
+DEPRECATED (2026-12-03): use the native ToneX NAM app (app/, see app/README.md). This one is kept
+for developer tools: cpu_soak.py drives it with --lab, and Start NAM does RAM test loads.
+
 Run from the desk kit folder (next to desk_load.py, capture_upload.py, ...):
     python nam_app.py                 # opens the UI in your browser
     python nam_app.py --no-browser    # helper only
@@ -1208,6 +1211,7 @@ def main():
     server.daemon_threads = True            # open event streams do not block Ctrl+C
     url = f'http://127.0.0.1:{args.port}/'
     print(f'ToneX One NAM app: {url}  (library: {args.library}; Ctrl+C to quit)', flush=True)
+    print('Note: this Python editor is deprecated; use the ToneX NAM app (see app/README.md).', flush=True)
     if not args.no_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:

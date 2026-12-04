@@ -20,6 +20,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
           python -m pip install numpy
+      - name: Rust stable (desktop app core; the conformance test builds it)
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo --version
+      - name: Desktop app core tests
+        run: cargo test --manifest-path app/Cargo.toml -p tonex-core
       - name: Host tests
         run: python -m unittest discover -s tools/tests -p 'test_*.py' -v
 

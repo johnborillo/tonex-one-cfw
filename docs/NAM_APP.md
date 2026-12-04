@@ -1,5 +1,9 @@
 # ToneX One NAM desktop app
 
+> **Deprecated (2026-12-03):** the Python editor described here is replaced by the native
+> **ToneX NAM** app ([app/README.md](../app/README.md)). It still works and shares the same library;
+> it stays for developer tools (`cpu_soak.py`) and RAM test loads (*Start NAM*).
+
 Local app for the user's PC: a Python helper (`deskkit/nam_app.py`) drives the pedal
 and serves a browser UI (`deskkit/nam_app.html`) at `http://127.0.0.1:8765` (bound to
 localhost only). Double-click **`NAM App.bat`** in the desk kit (`%USERPROFILE%\tonex`).

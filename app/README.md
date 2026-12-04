@@ -1,7 +1,8 @@
 # ToneX NAM: desktop editor (Tauri)
 
-A native Windows app for the NAM firmware on the ToneX One. It replaces the Python browser app
-(`deskkit/nam_app.py`), which keeps working; both share the same library folder.
+A native Windows app for the NAM firmware on the ToneX One, and the editor to use. It replaces the
+Python browser app (`deskkit/nam_app.py`), which is **deprecated**: it still works and shares the same
+library folder, and stays for developer tools (`cpu_soak.py`) and RAM test loads.
 
 - `core/`: Rust crate `tonex-core`, the pedal protocol and all file formats, byte for byte the
   same as the Python desk kit (`tools/tests/test_app_conformance.py` checks that):
@@ -15,6 +16,15 @@ A native Windows app for the NAM firmware on the ToneX One. It replaces the Pyth
   (`?device=absent|tonex`, `?page=library|pedal`, `?sel=amp|cab|gate|comp|rev|in|out`).
 
 ## Using it
+
+![Rig page](../docs/app/rig.png)
+
+| EQ | Library | Pedal |
+|---|---|---|
+| ![EQ page](../docs/app/eq.png) | ![Library page](../docs/app/library.png) | ![Pedal page](../docs/app/pedal.png) |
+
+To retake these: serve `app/ui` (above) and screenshot `?sel=amp`, `?sel=eq` (a 1440×1190 window),
+`?page=library` and `?page=pedal` at 1440×900.
 
 | Page | What's there |
 |---|---|

@@ -92,8 +92,8 @@ inverse FFT needs no extra pass).
   -24..+12 dB). Saved with the other settings. Off = no code.
 - **Memory:** filters + states for two channels in ITCM, 34,064 bytes (`.itcm_bss` now 251,452 of 261,888
   bytes, ~10 KB free). Time-domain IRs and the upload staging in OCRAM (thread mode only).
-- **Files** (`deskkit/ir_files.py`): WAV PCM 16/24/32-bit, float32, extensible; mono or stereo; any
-  rate (Kaiser-windowed resampler to 48 kHz). Leading silence trimmed (2 samples before the first
+- **Files** (`deskkit/ir_files.py`): WAV PCM 16/24/32-bit, float32, extensible; mono or stereo; 44.1,
+  48, 88.2 or 96 kHz (Kaiser-windowed resampler to 48 kHz). Leading silence trimmed (2 samples before the first
   sample above -60 dB of the peak), cut to 1024 taps with a 64-sample fade-out, normalised to unit
   energy (stereo: by the mean of both): one fixed level for every IR, no loudness matching beyond
   that (the NAM native-level rule). Payload `NIR1`: 40-byte header (channels, taps, name) +
