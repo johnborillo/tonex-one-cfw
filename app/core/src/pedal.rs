@@ -14,6 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const VID_NAM: u16 = 0xCAFE;
+/// The guided installer (deskkit/tonex_nam_installer.py packed by tools/make_installer.py); it copies
+/// itself into the kit folder, and Save amps runs `<it> flash-install ...` (no Python needed).
+pub const INSTALLER_EXE: &str = "ToneX-NAM-Installer.exe";
 pub const VID_TONEX: u16 = 0x1963;
 
 /// A serial link to the pedal (the real port, or a fake in tests)
@@ -86,7 +89,8 @@ pub enum Job {
     Amp { slot: usize, input_db: Option<f64>, output_db: Option<f64>, bass_db: Option<f64>, treble_db: Option<f64>, native: bool },
     FxReset,
     SaveSettings,
-    SaveToPedal { kit: PathBuf, python: PathBuf },
+    /// python: used only when the kit has no ToneX-NAM-Installer.exe (developers' desk kit)
+    SaveToPedal { kit: PathBuf, python: Option<PathBuf> },
     LoadSlot { slot: usize, id: String },
     RemoveSlot(usize),
     Rename { id: String, name: String },
@@ -904,12 +908,28 @@ impl Worker {
         Ok(Value::Object(f))
     }
 
-    fn job_save_to_pedal(&mut self, kit: PathBuf, python: PathBuf) -> Reply {
-        let needed = ["flash_install.py", "imxrt106x-flashloader.bin", "fcfb.bin", "boot-sector-original.bin"];
+    fn job_save_to_pedal(&mut self, kit: PathBuf, python: Option<PathBuf>) -> Reply {
+        let needed = ["imxrt106x-flashloader.bin", "fcfb.bin", "boot-sector-original.bin"];
         let missing: Vec<&str> = needed.iter().copied().filter(|n| !kit.join(n).exists()).collect();
         if !missing.is_empty() {
-            return Err(format!("the desk kit folder {} is missing: {}", kit.display(), missing.join(", ")));
+            return Err(format!("the kit folder {} is missing {}: run the ToneX NAM installer once", kit.display(), missing.join(", ")));
         }
+        // The installer exe (copied into the kit by the installer) runs flash_install itself; else Python + the desk kit.
+        let exe = kit.join(INSTALLER_EXE);
+        let mut cmd = if exe.exists() {
+            let mut c = std::process::Command::new(&exe);
+            c.arg("flash-install");
+            c
+        } else {
+            let py = python.ok_or("neither the ToneX NAM installer nor Python was found: run the installer once")?;
+            if !kit.join("flash_install.py").exists() {
+                return Err(format!("{} has no flash_install.py", kit.display()));
+            }
+            let mut c = std::process::Command::new(py);
+            c.arg(kit.join("flash_install.py"));
+            c
+        };
+        let runner = if exe.exists() { exe.display().to_string() } else { "Python".to_string() };
         let image = bank::from_library(&self.lib, &state::prm_pairs(&self.st))?;
         if bank::entries_summary(&image)?.is_empty() {
             return Err("load a capture into A or B first".into());
@@ -922,12 +942,10 @@ impl Worker {
         let out = kit.join("pedal-saves").join(format!("{stamp}-{n}"));
         std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
         std::fs::write(out.join("bank.bin"), &image).map_err(|e| e.to_string())?;
-        let mut cmd = std::process::Command::new(&python);
         cmd.current_dir(&kit)
-            .arg(kit.join("flash_install.py"))
-            .args(["--flashloader"]).arg(kit.join(needed[1]))
-            .args(["--fcfb"]).arg(kit.join(needed[2]))
-            .args(["--stock-sector"]).arg(kit.join(needed[3]))
+            .args(["--flashloader"]).arg(kit.join(needed[0]))
+            .args(["--fcfb"]).arg(kit.join(needed[1]))
+            .args(["--stock-sector"]).arg(kit.join(needed[2]))
             .args(["--capture-bank"]).arg(out.join("bank.bin"))
             .args(["--out-dir"]).arg(out.join("install"));
         let mut known: Vec<PathBuf> = std::fs::read_dir(&kit).map_err(|e| e.to_string())?.filter_map(|e| e.ok().map(|e| e.path()))
@@ -944,7 +962,7 @@ impl Worker {
         self.close();
         self.set_device("loading", "Saving amps to the pedal (about 3 minutes, do not unplug)...");
         self.publish(true);
-        let res = cmd.output().map_err(|e| format!("could not run {} ({e})", python.display()))?;
+        let res = cmd.output().map_err(|e| format!("could not run {runner} ({e})"))?;
         let stdout = String::from_utf8_lossy(&res.stdout).to_string();
         let log = format!("{stdout}{}", String::from_utf8_lossy(&res.stderr));
         let _ = std::fs::write(out.join("log.txt"), &log);

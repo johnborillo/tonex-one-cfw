@@ -40,110 +40,59 @@ Not supported: other NAM architectures (standard WaveNet and A2-Full are too hea
 
 ## Getting started
 
-> **Before you start:** there are no ready-made downloads yet, so for now you build the firmware
-> and the app from this repository. The installer also only accepts a pedal whose boot header
-> matches the ToneX firmware this was developed on (which ToneX version that is still needs
-> documenting); on any other pedal it stops before writing anything.
+> **Before you start:** there are no ready-made downloads yet, so for now the installer and the
+> app are built from this repository (see [Building the installer](#building-the-installer)).
+> The installer only accepts a pedal whose boot header matches the ToneX firmware this was
+> developed on (which ToneX version that is still needs documenting); on any other pedal it stops
+> before writing anything.
 
 ### What you need
 
-- A ToneX One, a USB cable, and a Windows 10/11 PC. The app is Windows-only; the command-line
-  tools below also run on macOS and Linux.
-- [Python](https://www.python.org/downloads/) 3.12 (installed for your user, so the app finds it),
-  then `pip install spsdk pyserial`.
-- IK's **TONEX** app installed: two files come from it, and this repository can't include them.
-- For building: the ARM GCC toolchain and TinyUSB for the firmware ([fw/BUILD.md](fw/BUILD.md)),
-  and Rust with Tauri for the app ([app/README.md](app/README.md)).
+- A ToneX One, its USB cable, and a Windows 10/11 PC.
+- IK's **TONEX** app installed (you probably have it already). The installer takes two files from
+  it, which this repository can't include.
+- **ToneX-NAM-Installer.exe** and the **ToneX NAM** app's setup file.
 
-### 1. Build the firmware and the app
+No Python, no command line, and no folders to set up.
 
-From the repository folder:
+### 1. Run the installer
 
-```bash
-python3 tools/build_audio.py --dsp-a2 --output nam.elf
-python3 tools/make_nam_image.py nam.elf nam-a.bin
-python3 tools/build_selector.py
-```
+Plug in the pedal, close the ToneX NAM app if it's open, and double-click
+**ToneX-NAM-Installer.exe**. Choose **1) Install or update NAM on my pedal**. It then:
 
-That gives the NAM firmware (`nam.elf`, and `nam-a.bin` for flash) and the boot sectors in
-`fw/boot_selector/_build/`. Then build the app's installer as described in
-[app/README.md](app/README.md#building).
+1. finds IK's TONEX app and takes the two files it needs;
+2. backs up your whole pedal (read-only, a few minutes) and checks that it's compatible;
+3. offers to **try NAM first**: it runs from the pedal's memory, nothing is written, and
+   unplugging brings ToneX back;
+4. asks before installing, checks everything once more without writing (a dry run), then
+   installs (about a minute). It writes only the boot header and the NAM slot, reads both back,
+   and never touches IK's code or data. If any check fails, it stops and says so.
 
-### 2. Set up the kit folder
+The pedal then starts in NAM every time it powers up. Everything the installer makes, including
+your pedal's backup, goes in the folder `%USERPROFILE%\tonex`: keep it, it's what lets you undo
+the install later.
 
-Make a folder `%USERPROFILE%\tonex` on the PC. The app looks for it there, and the commands
-below run inside it. Copy in:
+### 2. Install the app
 
-- everything in this repository's `deskkit/` folder;
-- `nam.elf`, `nam-a.bin` and the `boot-sector-nam-*.bin` files from step 1;
-- from the `Firmware` folder of IK's TONEX app: `imxrt106x-flashloader.bin` and
-  `ik202-fw-application_encrypted.bin`.
+Run the **ToneX NAM** setup file. When the app opens, the Pedal page shows the pedal and its
+firmware.
 
-Then make `fcfb.bin`, the flash settings the installer needs (the first 512 bytes of IK's firmware
-file):
+### 3. Add your amps and cab IRs
 
-```bash
-python -c "open('fcfb.bin','wb').write(open('ik202-fw-application_encrypted.bin','rb').read(512))"
-```
-
-Finally, run the app installer from step 1.
-
-### 3. Back up your pedal
-
-With the pedal plugged in as usual, in the kit folder:
-
-```bash
-python flash_readonly.py --flashloader imxrt106x-flashloader.bin --fcfb fcfb.bin --out dump.bin
-```
-
-This only reads. Keep `dump.bin` (16 MB) somewhere safe: it's a complete copy of your pedal's
-flash. Then copy the original boot sector out of it; the installer uses it to check your pedal and
-to undo the install:
-
-```bash
-python -c "f=open('dump.bin','rb'); f.seek(0x1000); open('boot-sector-original.bin','wb').write(f.read(0x1000))"
-```
-
-Unplug the pedal and plug it back in.
-
-### 4. Try it first, without installing
-
-This runs NAM from the pedal's memory; nothing is written, and unplugging brings ToneX back.
-Close the app if it's open, then:
-
-```bash
-python desk_load.py --elf nam.elf
-```
-
-Open the **ToneX NAM** app. On the **Library** page, drop in a `.nam` capture and load it into
-amp A, then play. If you hear nothing, check that **Mute** at the top isn't on.
-
-### 5. Install
-
-Close the app, keep the pedal plugged in, and do a dry run first. It makes a full backup and runs
-every check, but writes nothing:
-
-```bash
-python flash_install.py --flashloader imxrt106x-flashloader.bin --fcfb fcfb.bin --stock-sector boot-sector-original.bin --image-a nam-a.bin --boot-sector boot-sector-nam-nam-default.bin --dry-run --out-dir install-dry
-```
-
-If its last line says `dry run: stop before any write` (no error above it), unplug and replug the
-pedal, then run the same command without `--dry-run` and with a new folder, e.g.
-`--out-dir install-1`. It ends with `INSTALL STEP PASSED`. The installer writes only the boot
-selector sector and the NAM slot, reads everything back, and never touches IK's code or data; if
-any check fails, it stops and says so. The pedal then starts in NAM at every power-up.
-
-The full procedure and its safety checks: [docs/FLASH_INSTALL_PLAN.md](docs/FLASH_INSTALL_PLAN.md).
-
-### 6. Add your amps and cab IRs
-
-1. Open the app. **Library**: drop in `.nam` captures and `.wav` cab IRs, and load them into A and B.
+1. **Library**: drop in `.nam` captures and `.wav` cab IRs, and load them into A and B.
 2. **Rig**: set up the amps, cabs, EQ and effects; everything you change plays right away.
 3. **Save to pedal → Save amps, cab IRs and settings** stores it all in the pedal's flash (about
    3 minutes; keep the pedal plugged in). The pedal now starts with them, no computer needed.
 
 Later changes to settings save instantly with **Save to pedal → Save settings**, or on the pedal
-with ALT + footswitch held 2 s. Only new captures or IRs need the 3-minute save.
+with ALT + footswitch held 2 s. Only new captures or IRs need the 3-minute save. If you hear
+nothing, check that **Mute** at the top of the app isn't on.
+
+**Updating** to a newer release: run the new installer and choose 1 again; your saved amps and
+settings stay.
+
+Prefer the command line, or not on Windows? The same steps by hand:
+[docs/MANUAL_INSTALL.md](docs/MANUAL_INSTALL.md).
 
 ## Using the pedal
 
@@ -180,17 +129,12 @@ names and numbers are examples.)*
 
 - **For one session:** hold the footswitch 5 s, or use **Switch to ToneX** on the app's Pedal page.
   The next power-up starts NAM again.
-- **ToneX by default, NAM still installed:** in the kit folder,
-
-  ```bash
-  python flash_install.py --flashloader imxrt106x-flashloader.bin --fcfb fcfb.bin --stock-sector boot-sector-original.bin --boot-sector boot-sector-nam-tonex-default.bin --known-sector boot-sector-nam-nam-default.bin --out-dir tonex-default-1
-  ```
-
-- **Completely stock boot:** the same with `--restore-stock` instead of `--boot-sector …`, e.g.
-  `--restore-stock --known-sector boot-sector-nam-nam-default.bin --known-sector boot-sector-nam-tonex-default.bin --out-dir restore-1`.
-  The installer never writes IK's code or data, so this returns the pedal to stock behaviour; the
-  unused NAM slot stays in otherwise-free flash.
-- Not done yet: a tested full-flash restore from your backup (`dump.bin`).
+- **ToneX by default, NAM still installed:** run the installer and choose
+  **2) Make ToneX the default**. Choose 1 later to make NAM the default again.
+- **Completely stock boot:** run the installer and choose **3) Restore the original ToneX boot
+  header**. The installer never writes IK's code or data, so this returns the pedal to stock
+  behaviour; the unused NAM slot stays in otherwise-free flash.
+- Not done yet: a tested full-flash restore from your backup.
 
 ## Recovery
 
@@ -207,6 +151,10 @@ names and numbers are examples.)*
 
 ## For developers
 
+- **Installer:** `deskkit/tonex_nam_installer.py`, packed into one exe with PyInstaller (see
+  [Building the installer](#building-the-installer)). It bundles our firmware and boot selector
+  code only; IK's files come from the user's TONEX app, and the boot sectors are made on the
+  user's PC from their own pedal's backup.
 - **Firmware:** arm-none-eabi-gcc and TinyUSB (fetched, plus `fw/patches/tinyusb-local.patch`);
   see [fw/BUILD.md](fw/BUILD.md). Builds are reproducible: the same sources give the same image
   hash.
@@ -216,6 +164,19 @@ names and numbers are examples.)*
 - **Desk kit** (`deskkit/`): command-line tools for loading, installing, soaking and checking.
   `nam_app.py`, the earlier Python editor, is **deprecated**: use the app. It stays for
   `cpu_soak.py` and RAM test loads.
+
+### Building the installer
+
+```bash
+python3 tools/make_installer.py stage        # Linux or Windows: firmware, flash image, selector code
+python tools/make_installer.py exe           # Windows, after: pip install pyinstaller spsdk pyserial
+```
+
+`stage` writes `dist/installer/firmware/` with a `manifest.json` (file names, SHA-256, version);
+`exe` packs it with the installer into `dist/installer/ToneX-NAM-Installer.exe`. Build the app's
+setup file as described in [app/README.md](app/README.md#building). Running the installer from
+source works too: `python deskkit/tonex_nam_installer.py --firmware dist/installer/firmware`
+(add `--dry-run` to stop after the checks, before anything is written).
 
 ## How it was done
 

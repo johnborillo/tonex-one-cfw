@@ -54,6 +54,42 @@ def pack(image, slot_len=0x20000, load=0x20000000):
     return head + struct.pack('<I', zlib.crc32(head)) + image
 
 
+IMAGE_A, IMAGE_B, SLOT_LEN, LOAD_ADDR = 0x60FC0000, 0x60FE0000, 0x20000, 0x20000000
+IK_VECTORS, GPR17 = 0x60002000, 0xFFFFAAAA
+
+
+def config_block(default_mode, image_a=IMAGE_A, image_b=IMAGE_B, tonex_vectors=IK_VECTORS, max_attempts=2):
+    """The selector's 64-byte config (0 = ToneX by default, 1 = NAM by default), CRC-protected."""
+    words = [CFG_MAGIC, default_mode, max_attempts, image_a, image_b, SLOT_LEN, LOAD_ADDR,
+             tonex_vectors, GPR17] + [0] * 6
+    body = struct.pack('<15I', *words)
+    return body + struct.pack('<I', zlib.crc32(body))
+
+
+def build_sector(ik, code, cfg, entry):
+    """IK's IVT + boot data + DCD (bytes 0..0x467, from this pedal's own original sector) with the
+    IVT entry pointed at our selector code; selector at 0x500, config at 0xF00, rest erased."""
+    s = bytearray(b'\xff' * 0x1000)
+    s[:DCD_END] = ik[:DCD_END]
+    struct.pack_into('<I', s, 4, entry)
+    s[SEL_OFF:SEL_OFF + len(code)] = code
+    s[CFG_OFF:CFG_OFF + 64] = cfg
+    return bytes(s)
+
+
+def nam_sector(stock, code, default_mode):
+    """The NAM boot sector for flash, made on the user's PC from the pedal's own original sector
+    (no IK bytes are shipped) and our selector code (selector-flash.bin). Raises ValueError if the
+    result is anything the installer would refuse."""
+    if len(stock) != 0x1000 or len(code) > CFG_OFF - SEL_OFF or default_mode not in (0, 1):
+        raise ValueError('bad original sector or selector code')
+    s = build_sector(stock, code, config_block(default_mode), SECTOR_ADDR + SEL_OFF)
+    problems = nam_sector_problems(s, stock)
+    if problems:
+        raise ValueError('; '.join(problems))
+    return s
+
+
 def nam_sector_problems(sector, stock):
     """Why a NAM boot sector must not be written (empty list = acceptable)."""
     p = []

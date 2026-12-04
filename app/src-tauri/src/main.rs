@@ -80,9 +80,8 @@ async fn save_settings(app: State<'_, App>) -> Result<Value, String> {
 }
 #[tauri::command]
 async fn save_to_pedal(app: State<'_, App>) -> Result<Value, String> {
-    let kit = kit_dir().ok_or("the desk kit folder (with flash_install.py) was not found; see app/README.md")?;
-    let python = find_python().ok_or("Python was not found (the pedal installer is a Python tool from the desk kit)")?;
-    run(&app, Job::SaveToPedal { kit, python }, 900).await
+    let kit = kit_dir().ok_or("the kit folder was not found: run the ToneX NAM installer once (it sets it up)")?;
+    run(&app, Job::SaveToPedal { kit, python: find_python() }, 900).await
 }
 #[tauri::command]
 async fn load_slot(app: State<'_, App>, slot: usize, id: String) -> Result<Value, String> {
@@ -172,7 +171,7 @@ fn reload_library(app: State<'_, App>) -> Value {
     app.pedal.snapshot()
 }
 
-/// The desk kit folder (flash_install.py and its files) used by Save amps to pedal
+/// The kit folder (set up by the installer; or a developer's desk kit) used by Save amps to pedal
 fn kit_dir() -> Option<PathBuf> {
     let mut c: Vec<PathBuf> = Vec::new();
     if let Some(k) = std::env::var_os("TONEX_KIT") {
@@ -181,7 +180,7 @@ fn kit_dir() -> Option<PathBuf> {
     if let Some(h) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
         c.push(PathBuf::from(h).join("tonex"));
     }
-    c.into_iter().find(|d| d.join("flash_install.py").exists())
+    c.into_iter().find(|d| d.join(tonex_core::pedal::INSTALLER_EXE).exists() || d.join("flash_install.py").exists())
 }
 
 fn find_python() -> Option<PathBuf> {

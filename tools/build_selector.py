@@ -29,6 +29,7 @@ SRC = ROOT / 'fw/boot_selector'
 OUT = SRC / '_build'
 sys.path.insert(0, str(ROOT / 'deskkit'))
 from flash_g3_boot_sector import check_sector_layout   # noqa: E402
+import sel_image   # noqa: E402
 
 FLASH_SECTOR = 0x60001000
 SEL_OFF, CFG_OFF, DCD_END = 0x500, 0xF00, 0x468
@@ -74,20 +75,8 @@ def link(base, name):
     return code
 
 
-def config(default_mode, image_a, image_b, tonex_vectors, max_attempts=2):
-    words = [0x3143534E, default_mode, max_attempts, image_a, image_b, SLOT_LEN, LOAD_ADDR,
-             tonex_vectors, GPR17] + [0] * 6
-    body = struct.pack('<15I', *words)
-    return body + struct.pack('<I', zlib.crc32(body))
-
-
-def sector(ik, code, cfg, entry):
-    s = bytearray(b'\xff' * 0x1000)
-    s[:DCD_END] = ik[:DCD_END]
-    struct.pack_into('<I', s, 4, entry)                     # IVT entry -> our vector table
-    s[SEL_OFF:SEL_OFF + len(code)] = code
-    s[CFG_OFF:CFG_OFF + 64] = cfg
-    return bytes(s)
+config = sel_image.config_block      # same code the installer uses on the user's PC
+sector = sel_image.build_sector
 
 
 def sdp_ivt(entry):
@@ -96,13 +85,26 @@ def sdp_ivt(entry):
         struct.pack('<3I', RAM_SECTOR, 0x2000, 0)
 
 
+def stock_sector(path):
+    """IK's original boot sector: a 4 KB sector file, or bytes 0x1000-0x1FFF of a 16 MB stock backup."""
+    data = Path(path).read_bytes()
+    ik = data[0x1000:0x2000] if len(data) == 0x1000000 else data
+    if len(ik) != 0x1000 or hashlib.sha256(ik).hexdigest()[:8] != 'ea2f5463':
+        raise SystemExit(f'{path}: not the expected IK boot-header sector (or a stock backup containing it)')
+    return ik
+
+
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--stock', type=Path, help='your original boot sector or a stock flash backup; without it only '
+                    'the selector code is built (the installer makes the sectors on your PC)')
+    a = ap.parse_args()
     OUT.mkdir(exist_ok=True)
     (OUT / 'ram-test').mkdir(exist_ok=True)
     report = {'host_tests': host_tests()}
-    ik = (ROOT / 'backups/flash-readonly-20261130.bin').read_bytes()[0x1000:0x2000]
-    if hashlib.sha256(ik).hexdigest()[:8] != 'ea2f5463':
-        raise SystemExit('unexpected IK boot-header sector in the backup')
+    default = ROOT / 'backups/flash-readonly-20261130.bin'      # the developer's own backup, if present
+    src = a.stock or (default if default.exists() else None)
     flash_base, ram_base = FLASH_SECTOR + SEL_OFF, RAM_SECTOR + SEL_OFF
     fcode, rcode = link(flash_base, 'selector-flash'), link(ram_base, 'selector-ram')
     if len(fcode) != len(rcode):
@@ -111,7 +113,14 @@ def main():
     if any(not (4 <= i < 64) for i in diff):
         raise SystemExit(f'code is not position-independent: words differ at {[hex(i) for i in diff]}')
     report['selector'] = {'bytes': len(fcode), 'differing_words_flash_vs_ram': [hex(i) for i in diff],
-                          'code_sha256_after_vectors': hashlib.sha256(fcode[64:]).hexdigest()}
+                          'code_sha256_after_vectors': hashlib.sha256(fcode[64:]).hexdigest(),
+                          'selector_flash_bin': hashlib.sha256(fcode).hexdigest()}
+    if src is None:
+        report['sectors'] = 'skipped: no --stock given (selector-flash.bin is what the installer needs)'
+        (OUT / 'selector.json').write_text(json.dumps(report, indent=2) + '\n')
+        print(json.dumps(report, indent=2))
+        return
+    ik = stock_sector(src)
 
     for mode, name in ((0, 'tonex-default'), (1, 'nam-default')):
         s = sector(ik, fcode, config(mode, FLASH_IMAGE_A, FLASH_IMAGE_B, IK_VECTORS), flash_base)
