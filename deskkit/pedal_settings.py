@@ -12,7 +12,7 @@ import zlib
 
 # ---- registry (fw/dsp/pedal_params.h): id -> (name, min, max, default); values int16
 PARAMS = {
-    0x01: ('mode', 1, 3, 3), 0x02: ('bypass', 0, 1, 0),
+    0x01: ('mode', 1, 3, 3), 0x02: ('bypass', 0, 1, 0), 0x03: ('out_level', 0, 180, 0),
     0x10: ('a_level', -240, 240, 0), 0x11: ('a_drive', -240, 240, 0), 0x12: ('a_bass', -120, 120, 0), 0x13: ('a_treble', -120, 120, 0),
     0x18: ('b_level', -240, 240, 0), 0x19: ('b_drive', -240, 240, 0), 0x1A: ('b_bass', -120, 120, 0), 0x1B: ('b_treble', -120, 120, 0),
     0x20: ('gate_on', 0, 1, 0), 0x21: ('gate_threshold', -90, -20, -60), 0x22: ('gate_range', -80, -6, -40),
@@ -32,7 +32,7 @@ PARAMS = {
 EQ_BANDS = tuple(range(0x48, 0x52))
 BY_NAME = {v[0]: k for k, v in PARAMS.items()}
 AMP_DB = {0x10, 0x11, 0x12, 0x13, 0x18, 0x19, 0x1A, 0x1B}          # per-amp dB: 0.1 dB units (half-dB in v2 records)
-TENTHS = AMP_DB | {0x32, 0x37, 0x38, 0x45, 0x5A, 0x5B} | set(EQ_BANDS)                  # 0.1 units (dB, s, Hz, x; the high cut in kHz)
+TENTHS = AMP_DB | {0x03, 0x32, 0x37, 0x38, 0x45, 0x5A, 0x5B} | set(EQ_BANDS)                  # 0.1 units (dB, s, Hz, x; the high cut in kHz)
 # the rest are plain integers: on/off, mode, whole dB, ratio, kHz, ms
 MODES = {'a': 1, 'b': 2, 'stereo': 3}
 

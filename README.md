@@ -28,6 +28,9 @@ cabs, EQ and reverb to the output, with both amps' settings below](docs/app/rig.
   - stereo **hall reverb** with modulation and a separate low decay.
 
   Details: [docs/EFFECTS.md](docs/EFFECTS.md).
+- **Output level for where you plug in:** the saved **Pedal output** setting plays captures at
+  their native level (headphones, an amp's input) or up to +18 dB louder, for line level (an
+  effects loop, a line input).
 - **The ToneX NAM app** (Windows): the signal chain as a pedalboard, an EQ that shows the pedal's
   sound live, a drag-and-drop library for captures and IRs, and one-click saving to the pedal.
 - **No computer needed to play.** The pedal powers up with your amps, cab IRs and settings, and

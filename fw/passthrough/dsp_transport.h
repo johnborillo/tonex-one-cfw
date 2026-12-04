@@ -71,6 +71,8 @@ static volatile unsigned g_eq_cur;
 static volatile bool g_eq_on;
 static pc_bq_state g_eq_st[2][2];
 static volatile float g_vol_gain = 1.0f;
+static int16_t g_out_level;                /* saved output level (PP_OUT_LEVEL), 0.1 dB, 0..180 */
+static volatile float g_out_level_gain = 1.0f;   /* its gain: 1.0 at 0 leaves the path bit-identical */
 static bool g_slot_quiet;               /* controls/bank actions: no CDC replies (never block) */
 _Static_assert(NAM_A2_WEIGHTS == A2_UPLOAD_FLOATS && NAM_A2_C == 3, "runtime slots require A2-Lite");
 #define NAM_A2_MODELS 2
@@ -112,7 +114,9 @@ static volatile int g_a2_trim_hd;
  *   !sGxx / !sHxx = slot A / B output (level; only while a model plays, so bypass stays at
  *                   the master level). Runtime values: the desktop app re-applies them. */
 static volatile int16_t g_slot_in_t[2], g_slot_out_t[2];   /* per-amp drive / level, 0.1 dB (-240..240) */
-static float g_a2_in_l[DSP_BLOCK_FRAMES], g_a2_in_r[DSP_BLOCK_FRAMES];   /* PendSV only */
+/* PendSV only; written in full before each use, so they live in the NOLOAD upper DTCM (like g_a2_state)
+ * and leave loaded DTCM room below the loader IVT (2026-12-04) */
+__attribute__((section(".dtcm_hi"))) static float g_a2_in_l[DSP_BLOCK_FRAMES], g_a2_in_r[DSP_BLOCK_FRAMES];
 #ifdef TONEX_A2_RUNTIME
 #define DSP_MONO_SLOT g_a2_selected
 #else
@@ -579,6 +583,7 @@ static void dsp_sai_isr(const volatile int32_t *rx, volatile int32_t *tx, unsign
   float out_gain = dsp_shift_gain(g_shift);
 #ifdef TONEX_A2_RUNTIME
   out_gain *= g_vol_gain;                          /* pedal volume knob (1.0 unless controls are on) */
+  out_gain *= g_out_level_gain;                    /* saved output level (1.0 = native -18 dB) */
 #endif
 #ifdef TONEX_DSP_A2
   const int stereo = g_proc_nam == 2 && g_a2_stereo;

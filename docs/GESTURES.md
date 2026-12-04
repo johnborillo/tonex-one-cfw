@@ -64,6 +64,10 @@ ALT taps do nothing while **bypassed** or **frozen**. The footswitch keeps worki
 These follow where the knobs physically sit, also at power-up. They are **not saved**: they're
 your quick "for this song" tweaks.
 
+The big knob works on top of the **Pedal output** setting (the app's Output block, saved with the
+pedal): 0 dB is the native capture level, for headphones and an amp's input; up to +18 dB is line
+level, for an effects loop or a line input. The knob's "native level" point moves with it.
+
 ### Amp layer (knob LEDs blinking): that amp's own settings
 
 | Knob | Controls | Range |

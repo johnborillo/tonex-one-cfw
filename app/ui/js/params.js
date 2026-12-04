@@ -4,6 +4,7 @@ const dB = (v) => `${v > 0 ? '+' : ''}${(+v).toFixed(1)} dB`;
 const dB0 = (v) => `${v > 0 ? '+' : ''}${Math.round(v)} dB`;
 
 export const P = {
+  out_level: { label: 'Pedal output', min: 0, max: 18, step: 0.5, def: 0, fmt: dB, help: 'Saved with the pedal. 0 dB = native level; +18 dB = line level (effects loops, line inputs)' },
   gate_on: { def: 0 },
   gate_threshold: { label: 'Threshold', min: -90, max: -20, step: 1, def: -60, fmt: dB0, help: 'Below this level the gate closes' },
   gate_range: { label: 'Range', min: -80, max: -6, step: 1, def: -40, fmt: dB0, help: 'How far it turns the noise down when closed' },

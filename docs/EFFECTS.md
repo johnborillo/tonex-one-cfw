@@ -1,6 +1,31 @@
 # Effects: stereo reverb, noise gate, compressor (2026-12-01), EQ and cab IRs (2026-12-02)
 
-## Spring reverb removed (2026-12-02)
+## Pedal output level (2026-12-04)
+
+Owner request after a user ran the pedal in a Pod Go effects loop: about 18 dB quieter with the
+loop on. The cause is the fixed native output gain (sample gain −18 dB, chosen for headphone
+listening on 2026-11-30); the big knob only adds up to +6 dB on top of it.
+
+- **Parameter 0x03 `out_level`**: 0.1 dB, 0..180 (0..+18 dB), default 0. Saved with the pedal's
+  settings; records from before it restore 0 (native). Not touched by "Reset all effects".
+- **In the audio path** (`dsp_transport.h`): one more factor on the output gain, after the big
+  knob's, `dsp_gain_t[v + 240]` (the same 0.1 dB table as the per-amp levels). At 0 the factor is
+  exactly 1.0, so the default path is bit-identical to before.
+- **App:** a Pedal output card in the Output editor (knob plus Native / Line level buttons); the
+  Output block shows the value next to Stereo/Mono when it is above 0. Greyed out on firmware
+  without the parameter.
+- **Memory:** the loaded DTCM image had 88 bytes left below the loader IVT; this change needed 96.
+  The two PendSV input scratch buffers (`g_a2_in_l/r`, 256 bytes, written in full before each use)
+  moved to the NOLOAD upper DTCM with `g_a2_state`: 248 bytes free now.
+- **Pedal RAM test** (stereo pair, saved bank, 48 kHz): +18 dB raised the output peaks by
+  +19.3 / +17.7 dB (L / R, medians of 8 idle-noise readings each; the expected 18.0 within the
+  noise-peak scatter), no clips, `proc_max` unchanged (~252.6k cycles), late 0, guard 0; values
+  181 and -1 refused. The RAM save/restore round trip was not run on the pedal (host tests
+  cover the record code, including an older record restoring 0).
+- **Installed** in slot A (owner's go-ahead): ELF `871b9739…`, image `289b4585…` (102,388 bytes);
+  dry run then install passed, only the 25 slot A sectors changed, boots NAM from flash with
+  both saved amps and settings (`03=0` reported).
+
 
 The owner chose to remove the spring to free ITCM for cab IRs
 ([plan](2026-12-02-plan-eq-cab-ir.md)). Gone: `fw/dsp/spring.h`, `spring_check.h`, the
