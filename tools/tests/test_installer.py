@@ -163,6 +163,44 @@ class NoKeyboard(unittest.TestCase):
                 inst.wait_pedal(quiet_s=0)
 
 
+class EndTry(unittest.TestCase):
+    """After "Try it first" the RAM NAM is left with a plain reset, never the one-shot "ToneX next"
+    request: on a stock pedal nothing clears that flag, so the first boot after the install was ToneX
+    (seen on the pedal 2026-12-03, SNVS state 0x5e1c0120 before the install)."""
+
+    def test_plain_reset_not_tonex_next(self):
+        sent = []
+
+        class FakeSerial:
+            def __init__(self, *a, **k):
+                self.dtr = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def write(self, b):
+                sent.append(b)
+
+        ports = iter(['COM4', 'COM4', None])
+        fake_dl = mock.MagicMock(port_for=lambda vid: next(ports, None) if vid == 0xcafe else None)
+        with mock.patch.dict(sys.modules, {'desk_load': fake_dl, 'serial': mock.MagicMock(Serial=FakeSerial)}), \
+                mock.patch.object(inst, 'wait_pedal', return_value='tonex') as wp, \
+                mock.patch.object(inst.time, 'sleep'):
+            inst.end_try()
+        self.assertEqual(sent, [b'!O0!q'])
+        self.assertNotIn(b'BTT', b''.join(sent))
+        wp.assert_called_once()
+
+    def test_nothing_running_from_ram(self):
+        fake_dl = mock.MagicMock(port_for=lambda vid: None)
+        with mock.patch.dict(sys.modules, {'desk_load': fake_dl}), mock.patch.object(inst, 'wait_pedal') as wp:
+            inst.end_try()
+        wp.assert_not_called()
+
+
 class Logging(unittest.TestCase):
     def test_tool_chatter_goes_to_the_log(self):
         def chatty(argv):

@@ -72,7 +72,7 @@ Windows may say "Windows protected your PC": click **More info → Run anyway**.
 3. offers to **try NAM first**: it runs from the pedal's memory, nothing is written, and
    unplugging brings ToneX back. Open the app to load a capture and play;
 4. asks before installing, checks everything once more without writing (a dry run), then
-   installs (about a minute). It writes only the boot header and the NAM slot, reads both back,
+   installs (2-3 minutes). It writes only the boot header and the NAM slot, reads both back,
    and never touches IK's code or data. If any check fails, it stops and says so.
 
 The pedal then starts in NAM every time it powers up. Everything the installer makes, including
