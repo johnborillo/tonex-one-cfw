@@ -131,6 +131,13 @@ class Dispatch(unittest.TestCase):
             self.assertEqual(inst.dispatch(['flash-install', '--dry-run']), 0)
         m.assert_called_once_with(['--dry-run'])
 
+    def test_frozen_exe_runs_its_own_sdphost(self):
+        import desk_load
+        with mock.patch.object(desk_load.shutil, 'which', return_value=r'C:\Python\Scripts\sdphost.exe'):
+            self.assertEqual(desk_load.sdphost(), [r'C:\Python\Scripts\sdphost.exe'])
+            with mock.patch.object(sys, 'frozen', True, create=True):
+                self.assertEqual(desk_load.sdphost(), [sys.executable, '-m', 'spsdk.apps.sdphost'])
+
 
 class NoKeyboard(unittest.TestCase):
     """Input that has ended (a closed or piped console) must stop the wizard, never spin."""

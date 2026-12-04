@@ -28,8 +28,17 @@ from stock showed `0x5e1c0020` before the install and the pedal came straight ba
 amps. Recording the how-to video then cycled stock → NAM three more times through the exe (option 3 off camera,
 option 1 from an empty kit with "Try it first"): every restore and install passed, and the pedal ended in NAM with
 both saved amps each time. The real write takes 2-3 minutes (whole-flash reads before and after); the installer
-said "about a minute" and now says "2-3 minutes". Not yet run through the installer: option 2 (ToneX default),
-and the app's Save amps via the exe.
+said "about a minute" and now says "2-3 minutes".
+The last two paths (owner's go-ahead, 2026-12-04, kit `C:\ToneX-NAM`): **Save amps through the exe**, clicked
+in the current app build (portable, `TONEX_KIT` pointing at the kit, which has the exe and no Python files): the
+app ran `ToneX-NAM-Installer.exe flash-install ...`, which ran its own `-m spsdk.apps.sdphost`; capture bank
+written (57600 bytes, readback ok), no flash changes (same amps as stored), `INSTALL STEP PASSED`, "Saved", pedal
+back in NAM (172 s). It also showed `desk_load.sdphost()` preferring an `sdphost` on PATH (the desk PC's Python);
+the frozen exe now always runs its own. **Option 2** (ToneX default): dry run, then the boot sector only
+(`0x60001000`, readback ok, the one changed sector), stock ToneX enumerated, `passed` (151 s). **Option 1** then
+put NAM back as the default (no try): again only `0x60001000` changed, and the whole flash hash equals the one
+before option 2 (`0786a702…`); NAM from flash with both saved amps. The installed app on the desk PC (0.1.0 of
+2026-12-03 18:34) predates the exe support and still uses Python; a release must ship the current app build.
 **Update (2026-12-03): slot A = `b4753daf…`** (ELF `bdf1e27d…`, branch `eq-cab-ir`, uncommitted): 10-band EQ
 (pre/post), cab IRs (two 1024-tap slots), EQ spectrum analyzer (`!sSP1`). Before install: RAM test + 25 min soak with
 the analyzer streaming (90% level and the edit run passed, worst real block 85.85%, `deskkit/soak-runs/spx-1`).
