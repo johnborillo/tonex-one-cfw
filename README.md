@@ -55,15 +55,22 @@ Not supported: other NAM architectures (standard WaveNet and A2-Full are too hea
 
 No Python, no command line, and no folders to set up.
 
-### 1. Run the installer
+### 1. Install the app
 
-Plug in the pedal, close the ToneX NAM app if it's open, and double-click
-**ToneX-NAM-Installer.exe**. Choose **1) Install or update NAM on my pedal**. It then:
+Run the **ToneX NAM** setup file. You'll use the app to try NAM before installing it, and
+afterwards to add your amps.
+
+### 2. Run the installer
+
+Plug in the pedal, close the ToneX NAM app and IK's TONEX app if they're open (the installer
+reminds you), and double-click **ToneX-NAM-Installer.exe**. The installer isn't signed yet, so
+Windows may say "Windows protected your PC": click **More info → Run anyway**. Choose
+**1) Install or update NAM on my pedal**. It then:
 
 1. finds IK's TONEX app and takes the two files it needs;
 2. backs up your whole pedal (read-only, a few minutes) and checks that it's compatible;
 3. offers to **try NAM first**: it runs from the pedal's memory, nothing is written, and
-   unplugging brings ToneX back;
+   unplugging brings ToneX back. Open the app to load a capture and play;
 4. asks before installing, checks everything once more without writing (a dry run), then
    installs (about a minute). It writes only the boot header and the NAM slot, reads both back,
    and never touches IK's code or data. If any check fails, it stops and says so.
@@ -72,14 +79,9 @@ The pedal then starts in NAM every time it powers up. Everything the installer m
 your pedal's backup, goes in the folder `%USERPROFILE%\tonex`: keep it, it's what lets you undo
 the install later.
 
-### 2. Install the app
-
-Run the **ToneX NAM** setup file. When the app opens, the Pedal page shows the pedal and its
-firmware.
-
 ### 3. Add your amps and cab IRs
 
-1. **Library**: drop in `.nam` captures and `.wav` cab IRs, and load them into A and B.
+1. Open the app. **Library**: drop in `.nam` captures and `.wav` cab IRs, and load them into A and B.
 2. **Rig**: set up the amps, cabs, EQ and effects; everything you change plays right away.
 3. **Save to pedal → Save amps, cab IRs and settings** stores it all in the pedal's flash (about
    3 minutes; keep the pedal plugged in). The pedal now starts with them, no computer needed.

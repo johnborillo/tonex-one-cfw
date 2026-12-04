@@ -135,10 +135,25 @@ class NoKeyboard(unittest.TestCase):
     """Input that has ended (a closed or piped console) must stop the wizard, never spin."""
 
     def test_app_open_and_no_input_stops(self):
-        with mock.patch.object(inst, 'app_running', return_value=True), \
-                mock.patch('builtins.input', side_effect=EOFError), mock.patch('sys.stdout', io.StringIO()):
-            with self.assertRaisesRegex(inst.Stop, 'still open'):
+        with mock.patch.object(inst, 'open_apps', return_value=[('TONEX.exe', "IK's TONEX app")]), \
+                mock.patch('builtins.input', side_effect=EOFError), mock.patch('sys.stdout', io.StringIO()) as out:
+            with self.assertRaisesRegex(inst.Stop, "IK's TONEX app is still open"):
                 inst.wait_app_closed()
+        self.assertIn("IK's TONEX app is open. Close it", out.getvalue())
+
+    def test_waits_until_every_pedal_app_is_closed(self):
+        both = [('tonex-nam-app.exe', 'the ToneX NAM app'), ('TONEX.exe', "IK's TONEX app")]
+        with mock.patch.object(inst, 'open_apps', side_effect=[both, both[1:], []]), \
+                mock.patch('builtins.input', return_value=''), mock.patch('sys.stdout', io.StringIO()) as out:
+            inst.wait_app_closed()
+        self.assertIn("the ToneX NAM app and IK's TONEX app are open. Close them", out.getvalue())
+
+    def test_open_apps_reads_tasklist(self):
+        csv = ('"System Idle Process","0","Services","0","8 K"\n"TONEX.exe","4242","Console","1","300,000 K"\n'
+               '"tonex-nam-app.exe","77","Console","1","90,000 K"\n')
+        with mock.patch.object(inst.os, 'name', 'nt'), \
+                mock.patch.object(inst.subprocess, 'run', return_value=mock.Mock(stdout=csv)):
+            self.assertEqual([n for _, n in inst.open_apps()], ['the ToneX NAM app', "IK's TONEX app"])
 
     def test_no_pedal_and_no_input_stops(self):
         with mock.patch.object(inst, 'pedal_state', return_value=None), \
@@ -190,7 +205,7 @@ class WholeInstall(unittest.TestCase):
                                                'flash_readonly': mock.MagicMock(dump=fake_dump)}), \
                     mock.patch.object(inst, 'ik_candidates', return_value=[ik]), \
                     mock.patch.object(inst, 'wait_pedal', return_value='tonex'), \
-                    mock.patch.object(inst, 'app_running', return_value=False), \
+                    mock.patch.object(inst, 'open_apps', return_value=[]), \
                     mock.patch.object(inst.time, 'sleep'), \
                     mock.patch('builtins.input', lambda *_: next(answers)), \
                     mock.patch('sys.stdout', io.StringIO()) as out:
@@ -226,7 +241,7 @@ class WholeInstall(unittest.TestCase):
             with mock.patch.dict(sys.modules, {'flash_install': fake_fi, 'flash_readonly': mock.MagicMock(dump=fake_dump)}), \
                     mock.patch.object(inst, 'ik_candidates', return_value=[ik]), \
                     mock.patch.object(inst, 'wait_pedal', return_value='tonex'), \
-                    mock.patch.object(inst, 'app_running', return_value=False), \
+                    mock.patch.object(inst, 'open_apps', return_value=[]), \
                     mock.patch('sys.stdout', io.StringIO()):
                 with self.assertRaisesRegex(inst.Stop, 'Nothing was written'):
                     inst.do_install(kit, fw)

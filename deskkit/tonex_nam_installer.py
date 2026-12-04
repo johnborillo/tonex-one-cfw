@@ -36,6 +36,9 @@ FLASHLOADER, IK_IMAGE = 'imxrt106x-flashloader.bin', 'ik202-fw-application_encry
 ORIGINAL = 'boot-sector-original.bin'
 NAM_DEFAULT, TONEX_DEFAULT = 'boot-sector-nam-nam-default.bin', 'boot-sector-nam-tonex-default.bin'
 APP_EXE = 'tonex-nam-app.exe'
+# apps that talk to the pedal over USB; any of them open can make the backup or install fail
+PEDAL_APPS = [(APP_EXE, 'the ToneX NAM app'), ('TONEX.exe', "IK's TONEX app"),
+              ('TONEX Editor.exe', "IK's TONEX Editor")]
 CHECK_ONLY = False          # --dry-run: every step up to and including flash_install's dry run; no writes
 
 
@@ -145,18 +148,25 @@ def pause(text='Press Enter to continue.'):
         return False
 
 
-def app_running():
+def open_apps():
+    """Apps that can hold the pedal's USB connection and are open now: [(exe, how to call it)]."""
     if os.name != 'nt':
-        return False
-    r = subprocess.run(['tasklist', '/FI', f'IMAGENAME eq {APP_EXE}'], capture_output=True, text=True)
-    return APP_EXE.lower() in r.stdout.lower()
+        return []
+    r = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, text=True)
+    running = {line.split('","')[0].strip('"').lower() for line in r.stdout.splitlines() if line.startswith('"')}
+    return [(exe, name) for exe, name in PEDAL_APPS if exe.lower() in running]
 
 
 def wait_app_closed():
-    while app_running():
-        say('The ToneX NAM app is open. Close it (it uses the pedal\'s USB connection), then press Enter.')
+    while True:
+        apps = open_apps()
+        if not apps:
+            return
+        names = ' and '.join(name for _, name in apps)
+        say(f'{names} {"is" if len(apps) == 1 else "are"} open. Close {"it" if len(apps) == 1 else "them"} '
+            f'(they use the pedal\'s USB connection), then press Enter.')
         if not pause(''):
-            raise Stop('The ToneX NAM app is still open. Nothing was written.')
+            raise Stop(f'{names} {"is" if len(apps) == 1 else "are"} still open. Nothing was written.')
 
 
 def pedal_state():
@@ -327,8 +337,9 @@ def do_install(kit, fw_dir):
         wait_pedal()
         with logged(kit / 'logs' / f'try-{stamp()}.log'):
             desk_load.load(str(kit / m['nam_elf']['file']))
-        say('   NAM is running. Open the ToneX NAM app, load a capture into amp A on the Library page and')
-        say('   play (turn off Mute at the top if it is on). Close the app when you are done.')
+        say('   NAM is running. Open the ToneX NAM app (install it first if you haven\'t), load a capture')
+        say('   into amp A on the Library page and play (turn off Mute at the top if it is on).')
+        say('   Close the app when you are done.')
         pause('   Press Enter here when you are done trying.')
     say()
     if not ask('5. Install NAM on the pedal now? This writes to its flash (IK\'s own areas are never '
@@ -338,7 +349,8 @@ def do_install(kit, fw_dir):
                                                       '--boot-sector', str(kit / NAM_DEFAULT)]), 'nam')
     say()
     say('Done! Your pedal now starts in NAM every time it powers up.')
-    say('Next: open the ToneX NAM app to add your amps and cab IRs, then Save to pedal.')
+    say('Next: open the ToneX NAM app (install it if you haven\'t yet) to add your amps and cab IRs,')
+    say('then Save to pedal.')
     say('Hold the footswitch 5 s any time for ToneX (until the next power-up).')
 
 
