@@ -1,3 +1,8 @@
+**Update (2026-12-04): slot A = `289b4585…`** (ELF `871b9739…`, branch `output-level`): saved pedal output
+level, parameter 0x03 (0..+18 dB on top of the native −18 dB; [EFFECTS.md](EFFECTS.md)). RAM test first, then
+through the installer exe's `flash-install` in the kit `C:\ToneX-NAM`: dry run passed, install passed (image A
+102,388 bytes, readback ok, selector accepts, boot sector already NAM, changed only `0x60fc0000`-`0x60fd8000`).
+Boots NAM from flash with both saved amps and settings.
 **Update (2026-12-03, later): guided installer** (`deskkit/tonex_nam_installer.py`, packed as
 `ToneX-NAM-Installer.exe` by `tools/make_installer.py`). Same tools underneath (`flash_readonly.dump`, then
 `flash_install` dry run, then the real run), with every safety check unchanged. It takes the flashloader

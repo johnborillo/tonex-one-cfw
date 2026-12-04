@@ -18,6 +18,7 @@ const fn p(id: u8, name: &'static str, min: i16, max: i16, default: i16, tenths:
 pub static PARAMS: &[Param] = &[
     p(0x01, "mode", 1, 3, 3, false),
     p(0x02, "bypass", 0, 1, 0, false),
+    p(0x03, "out_level", 0, 180, 0, true),
     p(0x10, "a_level", -240, 240, 0, true),
     p(0x11, "a_drive", -240, 240, 0, true),
     p(0x12, "a_bass", -120, 120, 0, true),

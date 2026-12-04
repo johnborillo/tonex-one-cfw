@@ -39,7 +39,7 @@ async function pump(key) {
 }
 export function setParam(name, value) {
   if (hasParams() && !supports(name)) {
-    if (performance.now() - lastFwToast > 4000) { lastFwToast = performance.now(); toast(`The firmware on the pedal has no ${needFw(name)} yet: install the EQ/IR firmware first.`, 'warn'); }
+    if (performance.now() - lastFwToast > 4000) { lastFwToast = performance.now(); toast(`The firmware on the pedal has no ${needFw(name)} yet: install the latest NAM firmware first.`, 'warn'); }
     return;
   }
   local.set(name, { v: value, t: performance.now() });
@@ -83,6 +83,6 @@ export async function start() {
 export const connected = () => !!(S && S.device === 'nam');
 export const hasParams = () => !!(S && S.params && Object.keys(S.params).length);
 /** the firmware on the pedal knows this parameter (its PRM report lists only what it has) */
-export const supports = (name) => hasParams() && (!/^(eq_|ir_)/.test(name) || name in S.params);
-const needFw = (name) => (/^eq_/.test(name) ? 'EQ' : /^ir_/.test(name) ? 'cab IR' : name);
+export const supports = (name) => hasParams() && (!/^(eq_|ir_|out_level)/.test(name) || name in S.params);
+const needFw = (name) => (/^eq_/.test(name) ? 'EQ' : /^ir_/.test(name) ? 'cab IR' : name === 'out_level' ? 'output level setting' : name);
 let lastFwToast = -1e9;

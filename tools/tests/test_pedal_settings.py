@@ -166,6 +166,18 @@ class Settings(unittest.TestCase):
         self.assertEqual(ps.to_value('rev_mod_rate', 2.3), (0x37, 23))
         self.assertEqual(ps.to_value('rev_low', 1.5), (0x38, 15))
 
+    def test_save_before_output_level_restores_native(self):
+        """A record from before the output level setting (0x03, 2026-12-04) restores 0 dB (native);
+        a saved +18 dB comes back as 180 tenths."""
+        old = {k: d[3] for k, d in ps.PARAMS.items() if k != 0x03}
+        rec = v3_record({k: v for k, v in old.items() if k < 0x36}, 1)
+        for i, b in enumerate(rec):
+            self.c.sim_area().contents[i] = b
+        self.assertEqual(self.c.restore_param(BANK, 0x03), 0)
+        self.assertEqual(ps.to_value('out_level', 18), (0x03, 180))
+        self.assertFalse(ps.valid(0x03, 181))
+        self.assertFalse(ps.valid(0x03, -1))
+
     def test_spring_save_loads_as_hall(self):
         """A record saved while the (removed) spring was selected: rev_type = 1 restores the hall (0)
         and every other value in the record still loads."""

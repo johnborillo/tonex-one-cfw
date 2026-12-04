@@ -28,6 +28,7 @@ static bool dsp_param_get(unsigned id, int *v) {
   switch (id) {
     case PP_MODE: *v = (int)g_bank_mode; return g_bank_mode >= 1u && g_bank_mode <= 3u;
     case PP_BYPASS: *v = g_ctl_bypass ? 1 : 0; return g_bank_mode >= 1u && g_bank_mode <= 3u;
+    case PP_OUT_LEVEL: *v = g_out_level; return true;
     case PP_A_LEVEL: case PP_B_LEVEL: *v = g_slot_out_t[amp]; return true;          /* 0.1 dB */
     case PP_A_DRIVE: case PP_B_DRIVE: *v = g_slot_in_t[amp]; return true;
     case PP_A_BASS: case PP_B_BASS: *v = dsp_clamp_hd(g_amp_bass_t[amp], 120); return true;
@@ -70,6 +71,7 @@ static bool dsp_param_set(unsigned id, int v) {
       if (!dsp_ps_mode_ok((unsigned)v)) return false;
       if ((unsigned)v != g_bank_mode || g_ctl_bypass) { g_bank_mode = (unsigned)v; g_ctl_bypass = false; dsp_ctl_select((unsigned)v); }
       break;
+    case PP_OUT_LEVEL: g_out_level = (int16_t)v; g_out_level_gain = v ? dsp_gain_t[v + 240] : 1.0f; break;
     case PP_A_LEVEL: case PP_B_LEVEL: g_slot_out_t[amp] = (int16_t)v; break;
     case PP_A_DRIVE: case PP_B_DRIVE: g_slot_in_t[amp] = (int16_t)v; break;
     case PP_A_BASS: case PP_B_BASS: g_amp_bass_t[amp] = v; dsp_ctl_eq(); break;

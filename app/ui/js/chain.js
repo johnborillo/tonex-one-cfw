@@ -149,7 +149,8 @@ export function update() {
   // on the playing amp makes L and R differ, as the firmware does (dsp_fx_output)
   const sel = mode === 'b' ? 1 : 0, selIr = S.irs && S.irs[sel];
   const wide = mode === 'stereo' || (ok && !!param('rev_on')) || (ok && supports('ir_on') && !!param('ir_on') && selIr && selIr.valid && selIr.channels === 2);
-  B.out.sum.innerHTML = `<b>${!mode ? '–' : wide ? 'Stereo' : 'Mono'}</b>`;
+  const ol = param('out_level');                  // saved pedal output above native: shown next to the mode
+  B.out.sum.innerHTML = `<b>${!mode ? '–' : wide ? 'Stereo' : 'Mono'}</b>${ol ? ` ${f1(ol)}` : ''}`;
   B.out.el.title = !mode ? '' : mode === 'stereo' ? 'Amp A left, amp B right' : wide ? `Amp ${'AB'[sel]} on both sides; the ${param('rev_on') ? 'reverb' : 'stereo cab IR'} makes it stereo` : `Amp ${'AB'[sel]}, the same on both sides (turn on the reverb or load a stereo cab IR for width)`;
   B.out.sub.textContent = S.ui && S.ui.muted ? 'muted' : S.ui ? `${f1(S.ui.output_db)} dB` : '';
   B.out.el.classList.toggle('muted', !!(S.ui && S.ui.muted));

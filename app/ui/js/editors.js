@@ -357,14 +357,29 @@ function inEd(body) {
 function outEd(body) {
   const l = vmeter('L'), r = vmeter('R');
   const k = knob({ ...OUTPUT, big: true, value: output(), onInput: (v) => setOutput(v) });
+  const lvl = pk('out_level', { big: true });
+  const preset = (v, t) => h('button.btn.small', { onclick: () => { setParam('out_level', v); lvl.set(v); } }, t);
+  const presets = [preset(0, 'Native (0 dB)'), preset(18, 'Line level (+18 dB)')];
+  const lvlNote = h('p.note');
   const clips = h('span.num');
-  body.append(h('div.cols', { style: { gridTemplateColumns: 'auto 1fr' } },
+  body.append(h('div.cols', { style: { gridTemplateColumns: 'auto 1fr 1fr' } },
     h('div.card', h('h3', 'Level'), h('div.meterbox', scale(), l.el, r.el)),
+    h('div.card', h('h3', 'Pedal output'), h('div.knobs', lvl.el),
+      h('div.row', { style: { gap: '8px', marginTop: '8px' } }, ...presets),
+      h('p.note', 'Saved in the pedal (Save settings). 0 dB is the native capture level: right for headphones and an amp\'s input. ',
+        'Through an effects loop or into a line input, turn it up toward +18 dB (line level). The pedal\'s big knob still works on top.'),
+      lvlNote),
     h('div.card', h('h3', 'Volume'), h('div.knobs', k.el),
       h('p.note', 'A volume trim while you work in the app (it is not stored in the pedal). The amps play at their native capture level, the same for every capture, so switching captures does not jump in volume. ',
         'On stage, the pedal\'s big knob is the master volume.'), h('p.note', 'Clipped samples since power-up: ', clips))));
   return {
-    update() { if (!k.busy) k.set(output()); k.disable(!connected()); },
+    update() {
+      if (!k.busy) k.set(output()); k.disable(!connected());
+      const ok = connected() && supports('out_level');
+      if (!lvl.busy) lvl.update();
+      lvl.disable(!ok); presets.forEach((b) => { b.disabled = !ok; });
+      lvlNote.textContent = connected() && hasParams() && !supports('out_level') ? 'Needs the latest NAM firmware on the pedal.' : '';
+    },
     meters(x) { l.set(x.l ?? -120); r.set(x.r ?? -120); clips.textContent = x.clips ?? 0; },
   };
 }
