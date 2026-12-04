@@ -46,3 +46,6 @@ captures/conformance/**/wav/
 
 # NAM core example DI for ab_record.py (MIT, copied from tools/_deps/nam-core/example_audio/input.wav)
 deskkit/di.wav
+
+# Installer build output (tools/make_installer.py)
+/dist/

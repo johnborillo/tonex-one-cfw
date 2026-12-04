@@ -116,7 +116,7 @@ class Session:
         return bytes(data)
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--flashloader', type=Path, required=True)
     ap.add_argument('--fcfb', type=Path, required=True)
@@ -132,7 +132,7 @@ def main():
     ap.add_argument('--expect-tonex', action='store_true', help='after reset, stock ToneX must enumerate')
     ap.add_argument('--dry-run', action='store_true', help='all checks and the BEFORE dump, no writes')
     ap.add_argument('--out-dir', type=Path, required=True)
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     out = a.out_dir
     out.mkdir(parents=True, exist_ok=False)
 
@@ -210,6 +210,8 @@ def main():
                 raise SystemExit('refusing a NAM-default sector with no valid NAM image: nothing written')
         if a.dry_run:
             step('dry run: stop before any write')
+            mb.reset(reopen=False)                 # nothing written: back to normal boot, no replug needed
+            step('reset')
             return
 
         for k, img in images.items():

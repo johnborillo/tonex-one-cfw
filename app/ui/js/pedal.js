@@ -104,7 +104,7 @@ export function initPedal() {
       ['Late blocks', d.late ?? '–'], ['Audio errors', a.fifo_errors ?? '–'], ['Up time', up],
       ['Cab IRs', S.firmware_irs ? 'supported' : '–'], ['EQ analyzer', S.firmware_spectrum ? 'supported' : '–'],
       ['App', kit ? kit.version : '–'], ['Library', kit ? kit.library : S.library_root || '–'],
-      ['Installer kit', kit ? kit.kit || 'not found (Save amps needs it)' : '–'], ['Python', kit ? kit.python || 'not found (Save amps needs it)' : '–'],
+      ['Kit folder', kit ? kit.kit || 'not found: run the ToneX NAM installer once' : '–'],
     ];
     sys.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', k), h('dd', String(v))]));
   }

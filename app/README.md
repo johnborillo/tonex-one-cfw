@@ -42,9 +42,11 @@ firmware). A dot on the Save button means unsaved changes.
 
 - Windows 10/11 with WebView2 (the installer bootstraps it if missing).
 - The pedal with the NAM firmware (USB vendor `0xCAFE`); the stock ToneX (`0x1963`) is recognised.
-- For **Save amps** only: the desk kit folder `%USERPROFILE%\tonex` (or `TONEX_KIT`) with
-  `flash_install.py`, the flashloader, `fcfb.bin` and `boot-sector-original.bin`, and Python 3.12
-  (`%LOCALAPPDATA%\Programs\Python\Python3*` or `TONEX_PYTHON`).
+- For **Save amps** only: the kit folder `%USERPROFILE%\tonex` (or `TONEX_KIT`) that the
+  installer sets up: `ToneX-NAM-Installer.exe` (which the app runs as `flash-install ...`), the
+  flashloader, `fcfb.bin`, `boot-sector-original.bin` and the NAM boot sectors. No Python needed.
+  A kit set up by hand works too: `flash_install.py` there plus Python 3.12
+  (`%LOCALAPPDATA%\Programs\Python\Python3*` or `TONEX_PYTHON`), used when the exe isn't there.
 - Library: `%USERPROFILE%\tonex\nam_library` (`index.json`, shared with the Python app).
 
 Not ported from the Python app: *Start NAM* (RAM test loads). Use `desk_load.py` for those.

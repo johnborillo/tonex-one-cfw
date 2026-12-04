@@ -79,40 +79,50 @@ def read_registers():
     return values
 
 
-def main():
+def dump(flashloader, fcfb_path, out, registers=True, progress=print):
+    """Read-only 16 MB dump to `out` (refuses to overwrite). Returns the report dict."""
+    out = Path(out)
+    if out.exists():
+        raise SystemExit(f'{out} exists; refusing to overwrite a dump')
+    fcfb = Path(fcfb_path).read_bytes()
+    if len(fcfb) != 512 or fcfb[:4] != b'FCFB':
+        raise SystemExit('fcfb.bin must be the 512-byte FCFB (starts with "FCFB")')
+    enter_sdp()
+    report = {'registers': read_registers()} if registers else {}
+    run('sdphost', SDP + ['write-file', '0x20000000', flashloader])
+    run('sdphost', SDP + ['jump-address', '0x20000400'])
+    deadline = time.monotonic() + 15
+    while 'Current Version' not in run('blhost', BL + ['get-property', '1'], timeout=10, check=False):
+        if time.monotonic() > deadline:
+            raise SystemExit('flashloader (15a2:0073) did not start')
+        time.sleep(0.5)
+    run('blhost', BL + ['write-memory', '0x20200000', fcfb_path])      # RAM only
+    run('blhost', BL + ['configure-memory', '9', '0x20200000'])
+    progress('reading 16 MB (a few minutes)...')
+    run('blhost', BL + ['read-memory', hex(FLASH), hex(FLASH_SIZE), out, '9'], timeout=1800)
+    data = out.read_bytes()
+    if len(data) != FLASH_SIZE:
+        raise SystemExit(f'short dump: {len(data)} bytes')
+    report['sha256'] = hashlib.sha256(data).hexdigest()
+    report['fcfb_matches'] = data[:512] == fcfb
+    run('blhost', BL + ['reset'], check=False)
+    out.with_suffix('.json').write_text(json.dumps(report, indent=2) + '\n')
+    return report
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--flashloader', type=Path, required=True)
     parser.add_argument('--fcfb', type=Path, required=True, help="this unit's FCFB (first 512 B of its stock flash)")
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--registers-only', action='store_true')
-    args = parser.parse_args()
-    if args.out.exists():
-        raise SystemExit(f'{args.out} exists; refusing to overwrite a dump')
-    fcfb = args.fcfb.read_bytes()
-    if len(fcfb) != 512 or fcfb[:4] != b'FCFB':
-        raise SystemExit('fcfb.bin must be the 512-byte FCFB (starts with "FCFB")')
-    enter_sdp()
-    report = {'registers': read_registers()}
-    print(json.dumps(report['registers'], indent=2), flush=True)
-    if not args.registers_only:
-        run('sdphost', SDP + ['write-file', '0x20000000', args.flashloader])
-        run('sdphost', SDP + ['jump-address', '0x20000400'])
-        deadline = time.monotonic() + 15
-        while 'Current Version' not in run('blhost', BL + ['get-property', '1'], timeout=10, check=False):
-            if time.monotonic() > deadline:
-                raise SystemExit('flashloader (15a2:0073) did not start')
-            time.sleep(0.5)
-        run('blhost', BL + ['write-memory', '0x20200000', args.fcfb])      # RAM only
-        run('blhost', BL + ['configure-memory', '9', '0x20200000'])
-        print('reading 16 MB (several minutes)...', flush=True)
-        run('blhost', BL + ['read-memory', hex(FLASH), hex(FLASH_SIZE), args.out, '9'], timeout=1800)
-        data = args.out.read_bytes()
-        if len(data) != FLASH_SIZE:
-            raise SystemExit(f'short dump: {len(data)} bytes')
-        report['sha256'] = hashlib.sha256(data).hexdigest()
-        report['fcfb_matches'] = data[:512] == fcfb
-        run('blhost', BL + ['reset'], check=False)
-    args.out.with_suffix('.json').write_text(json.dumps(report, indent=2) + '\n')
+    args = parser.parse_args(argv)
+    if args.registers_only:
+        enter_sdp()
+        print(json.dumps(read_registers(), indent=2), flush=True)
+        return
+    report = dump(args.flashloader, args.fcfb, args.out)
+    print(json.dumps(report.get('registers', {}), indent=2))
     print(json.dumps({k: v for k, v in report.items() if k != 'registers'}, indent=2))
     print('Read-only dump complete; the pedal returns to stock ToneX (unplug/replug if not).')
 
