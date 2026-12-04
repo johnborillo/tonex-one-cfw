@@ -11,7 +11,12 @@ empty kit made a 16 MB read-only backup in 83 s, saw NAM already installed and s
 sector; with the original sector in the kit it built both boot sectors (`aba93066…`, `122e46d9…`, equal to the
 live ones) and the dry run passed (80 s, pedal back in NAM by itself). That run found two packaging bugs, now
 fixed: libusbsio's DLL wasn't bundled (`--collect-all libusbsio`), and spsdk's stderr notes reached the screen.
-**The real write through the installer is not yet tested.**
+Real install through the exe (owner's go-ahead, same firmware as installed, slot A): 224 s including the
+dry run; image A written (102296 bytes, readback ok, selector accepts), boot sector already NAM (not
+rewritten), after-dump real changes none (IK 0x140000 unstable as always), `INSTALL STEP PASSED`. The pedal
+booted NAM from flash with both saved amps (A "TF DC30 CH2 EF86 1 - Top Boost", B "61 Pro Amp H30 OD"),
+stereo and A's +3.0 dB output intact. Not yet run through the installer: a first install on a stock pedal,
+options 2-4, and the app's Save amps via the exe.
 **Update (2026-12-03): slot A = `b4753daf…`** (ELF `bdf1e27d…`, branch `eq-cab-ir`, uncommitted): 10-band EQ
 (pre/post), cab IRs (two 1024-tap slots), EQ spectrum analyzer (`!sSP1`). Before install: RAM test + 25 min soak with
 the analyzer streaming (90% level and the edit run passed, worst real block 85.85%, `deskkit/soak-runs/spx-1`).
