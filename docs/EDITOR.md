@@ -1,5 +1,9 @@
 # Desktop editor: live edits, instant saves (2026-12-01)
 
+> **Deprecated (2026-12-03):** the Python editor described here is replaced by the native
+> **ToneX NAM** app ([app/README.md](../app/README.md)). It still works and shares the same library;
+> it stays for developer tools (`cpu_soak.py`) and RAM test loads (*Start NAM*).
+
 Goal (user): edit the pedal like TONEX Editor: tweak, switch, enable/disable live, and save
 without flashing firmware or waiting minutes.
 
