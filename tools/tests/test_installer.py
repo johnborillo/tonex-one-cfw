@@ -100,7 +100,8 @@ class Sectors(unittest.TestCase):
             self.assertEqual(inst.classify_sector(stock, False), 'unknown')      # flash settings differ
 
     def test_reproduces_the_installed_sectors(self):
-        backup = Path('/data-storage/projects/tonex-one-cfw/backups/flash-readonly-20261130.bin')
+        # your own read-only flash backup (git-ignored backups/, or TONEX_BACKUP)
+        backup = Path(os.environ.get('TONEX_BACKUP', ROOT / 'backups/flash-readonly-20261130.bin'))
         code = ROOT / 'fw/boot_selector/_build/selector-flash.bin'
         if not (backup.exists() and code.exists()):
             self.skipTest('needs the developer backup and a built selector')
