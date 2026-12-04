@@ -293,6 +293,27 @@ def prepare(kit, fw_dir, need_backup_ok=True):
     return m
 
 
+def end_try():
+    """Stop NAM running from RAM with a plain reset (`!q`), before the install's checks take over.
+    Not desk_load.leave_cfw: its "ToneX next" request (`!sBTT`) is meant for a pedal with our boot
+    selector installed. On a stock pedal nothing clears that one-shot flag, so it would outlive the
+    install and make the first boot after it ToneX. A plain reset boots whatever is in flash: ToneX
+    on a stock pedal, NAM where the selector is installed; either is a normal start for the install."""
+    import desk_load
+    import serial
+    port = desk_load.port_for(0xcafe)
+    if not port:
+        return
+    with serial.Serial(port, 115200, timeout=0.2) as s:
+        s.dtr = True
+        s.write(b'!O0!q')                       # output off, then reset
+    t0 = time.time()
+    while time.time() - t0 < 5 and desk_load.port_for(0xcafe):
+        time.sleep(0.25)
+    time.sleep(1)
+    wait_pedal()
+
+
 def install_args(kit, m, extra):
     return ['--flashloader', str(kit / FLASHLOADER), '--fcfb', str(kit / 'fcfb.bin'),
             '--stock-sector', str(kit / ORIGINAL),
@@ -314,13 +335,16 @@ def flash_steps(kit, label, extra, expect):
         raise Stop('dry run only: nothing was written.')
     time.sleep(2)
     wait_pedal()
-    say('   writing (about a minute). Do not unplug the pedal ...')
+    say('   writing and checking (2-3 minutes). Do not unplug the pedal ...')
     run_tool(flash_install.main, extra + ['--out-dir', str(kit / 'installs' / f'{t}-{label}')], log)
     vid = 0xcafe if expect == 'nam' else 0x1963
     t0 = time.time()
     while time.time() - t0 < 40 and not desk_load.port_for(vid):
         time.sleep(0.5)
     if not desk_load.port_for(vid):
+        if expect == 'nam' and desk_load.port_for(0x1963):
+            raise Stop('the install passed, but your pedal started ToneX this one time. Unplug it and plug '
+                       f'it back in: it starts in NAM from now on. Details: {log}')
         raise Stop(f'the install passed, but the pedal did not come back as {expect.upper()} yet. Unplug it '
                    f'and plug it back in. Details: {log}')
     return log
@@ -341,6 +365,8 @@ def do_install(kit, fw_dir):
         say('   into amp A on the Library page and play (turn off Mute at the top if it is on).')
         say('   Close the app when you are done.')
         pause('   Press Enter here when you are done trying.')
+        wait_app_closed()
+        end_try()
     say()
     if not ask('5. Install NAM on the pedal now? This writes to its flash (IK\'s own areas are never '
                'touched).', default=False):
@@ -466,6 +492,12 @@ def main(argv=None):
     CHECK_ONLY = a.dry_run
     if a.kit:
         os.environ['TONEX_KIT'] = a.kit
+    if os.name == 'nt':
+        try:                                    # the window says what it is (not the exe's path)
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleTitleW('ToneX NAM installer')
+        except (AttributeError, OSError):
+            pass
     code = interactive(kit_dir(), firmware_dir(a.firmware))
     if FROZEN:
         pause('Press Enter to close this window.')

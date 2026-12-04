@@ -15,8 +15,21 @@ Real install through the exe (owner's go-ahead, same firmware as installed, slot
 dry run; image A written (102296 bytes, readback ok, selector accepts), boot sector already NAM (not
 rewritten), after-dump real changes none (IK 0x140000 unstable as always), `INSTALL STEP PASSED`. The pedal
 booted NAM from flash with both saved amps (A "TF DC30 CH2 EF86 1 - Top Boost", B "61 Pro Amp H30 OD"),
-stereo and A's +3.0 dB output intact. Not yet run through the installer: a first install on a stock pedal,
-options 2-4, and the app's Save amps via the exe.
+stereo and A's +3.0 dB output intact.
+First install from stock through the exe (owner's go-ahead, same evening): option 3 restored the stock
+boot header (243 s, boot sector readback ok, no real changes, stock ToneX enumerated). Then option 1 from
+an **empty kit**, saying yes to "Try it first": backup, classified stock, original sector kept, sectors
+built (`aba93066…`/`122e46d9…`), RAM try, dry run, install, all passed (341 s). On the first attempt the
+pedal then started ToneX once: leaving the RAM try went through `desk_load.leave_cfw`, whose `!sBTT`
+("ToneX next") nothing clears on a stock pedal (no selector yet), so the flag (SNVS `0x5e1c0120`) outlived
+the install and the new selector honoured it. The flash was right (option 4's read-only backup + reset then
+booted NAM, `SEL st=5e1c0000 pedal=1`). Fix: the installer ends the try with a plain reset (`!q`); rerun
+from stock showed `0x5e1c0020` before the install and the pedal came straight back in NAM with both saved
+amps. Recording the how-to video then cycled stock → NAM three more times through the exe (option 3 off camera,
+option 1 from an empty kit with "Try it first"): every restore and install passed, and the pedal ended in NAM with
+both saved amps each time. The real write takes 2-3 minutes (whole-flash reads before and after); the installer
+said "about a minute" and now says "2-3 minutes". Not yet run through the installer: option 2 (ToneX default),
+and the app's Save amps via the exe.
 **Update (2026-12-03): slot A = `b4753daf…`** (ELF `bdf1e27d…`, branch `eq-cab-ir`, uncommitted): 10-band EQ
 (pre/post), cab IRs (two 1024-tap slots), EQ spectrum analyzer (`!sSP1`). Before install: RAM test + 25 min soak with
 the analyzer streaming (90% level and the edit run passed, worst real block 85.85%, `deskkit/soak-runs/spx-1`).
