@@ -23,7 +23,8 @@ def port_for(vid):
     return None
 
 def sdphost():
-    exe = shutil.which("sdphost")
+    """The installer exe carries its own spsdk (it runs `-m`); never a different one found on PATH."""
+    exe = None if getattr(sys, "frozen", False) else shutil.which("sdphost")
     if exe:
         return [exe]
     return [sys.executable, "-m", "spsdk.apps.sdphost"]
