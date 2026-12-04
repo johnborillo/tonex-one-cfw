@@ -201,7 +201,7 @@ def wait_pedal(quiet_s=20):
 def logged(path):
     """Tool output (JSON steps, spsdk chatter) goes to a log file, not the user's screen."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, 'a', encoding='utf-8') as f, contextlib.redirect_stdout(f):
+    with open(path, 'a', encoding='utf-8') as f, contextlib.redirect_stdout(f), contextlib.redirect_stderr(f):
         yield
 
 

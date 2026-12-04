@@ -147,6 +147,19 @@ class NoKeyboard(unittest.TestCase):
                 inst.wait_pedal(quiet_s=0)
 
 
+class Logging(unittest.TestCase):
+    def test_tool_chatter_goes_to_the_log(self):
+        def chatty(argv):
+            print('json step')
+            print('Note: memoryId is not required', file=sys.stderr)
+        with tempfile.TemporaryDirectory() as t, mock.patch('sys.stdout', io.StringIO()) as out, \
+                mock.patch('sys.stderr', io.StringIO()) as err:
+            log = Path(t) / 'logs' / 'x.log'
+            inst.run_tool(chatty, [], log)
+            self.assertEqual((out.getvalue(), err.getvalue()), ('', ''))
+            self.assertIn('memoryId', log.read_text())
+
+
 class WholeInstall(unittest.TestCase):
     """First install on a stock pedal, every pedal-facing call faked."""
 

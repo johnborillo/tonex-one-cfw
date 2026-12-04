@@ -6,7 +6,12 @@ and `fcfb.bin` from the user's TONEX app, backs up the pedal, accepts only the k
 reproduces the two live sectors byte for byte), so the download holds none of IK's bytes. Menu: install or
 update, ToneX default, restore stock, backup only. Tested: unit tests with fakes, the exe built on the desk
 PC (spsdk 3.14.1, PyInstaller 6.22.3), its `-m spsdk.apps.*` stand-in, finding IK's files, `fcfb.bin`
-identical to the hand-made one, and a clean stop when the app is open. **Not yet run against the pedal.**
+identical to the hand-made one, and a clean stop when the app is open. On the pedal (exe, `--dry-run`): an
+empty kit made a 16 MB read-only backup in 83 s, saw NAM already installed and stopped asking for the original
+sector; with the original sector in the kit it built both boot sectors (`aba93066…`, `122e46d9…`, equal to the
+live ones) and the dry run passed (80 s, pedal back in NAM by itself). That run found two packaging bugs, now
+fixed: libusbsio's DLL wasn't bundled (`--collect-all libusbsio`), and spsdk's stderr notes reached the screen.
+**The real write through the installer is not yet tested.**
 **Update (2026-12-03): slot A = `b4753daf…`** (ELF `bdf1e27d…`, branch `eq-cab-ir`, uncommitted): 10-band EQ
 (pre/post), cab IRs (two 1024-tap slots), EQ spectrum analyzer (`!sSP1`). Before install: RAM test + 25 min soak with
 the analyzer streaming (90% level and the edit run passed, worst real block 85.85%, `deskkit/soak-runs/spx-1`).

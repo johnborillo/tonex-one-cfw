@@ -66,7 +66,9 @@ def exe(a):
     cmd = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--console',
            '--name', 'ToneX-NAM-Installer', '--distpath', OUT, '--workpath', OUT / 'pyi-build',
            '--specpath', OUT, '--paths', DESKKIT, '--add-data', f'{fw}{sep}firmware',
-           '--collect-all', 'spsdk', '--hidden-import', 'serial.tools.list_ports']
+           '--collect-all', 'spsdk',
+           '--collect-all', 'libusbsio',    # sdphost/blhost's USB library: its DLLs live in libusbsio/bin/
+           '--hidden-import', 'serial.tools.list_ports']
     for m in MODULES:
         cmd += ['--hidden-import', m]
     run(cmd + [DESKKIT / 'tonex_nam_installer.py'])
